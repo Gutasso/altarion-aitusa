@@ -1,5 +1,4 @@
 @echo off
-chcp 65001 >nul
 echo ============================================================
 echo   Atualizador Git - Modulo Altarion ^& Aitusa (Foundry VTT)
 echo ============================================================

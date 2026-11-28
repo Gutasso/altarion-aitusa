@@ -4150,7 +4150,8 @@
 
 body.coria-hub-menu-open #coria-echoes-floating-btn,
 body.coria-hub-menu-open #coria-plague-floating-btn,
-body.coria-hub-menu-open #flinn-portent-floating-btn {
+body.coria-hub-menu-open #flinn-portent-floating-btn,
+body.coria-hub-menu-open #coria-workshop-floating-btn {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -4158,7 +4159,8 @@ body.coria-hub-menu-open #flinn-portent-floating-btn {
 
 #coria-echoes-floating-btn,
 #coria-plague-floating-btn,
-#flinn-portent-floating-btn {
+#flinn-portent-floating-btn,
+#coria-workshop-floating-btn {
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
@@ -4166,11 +4168,138 @@ body.coria-hub-menu-open #flinn-portent-floating-btn {
 
 #coria-echoes-floating-btn.coria-floating-dragging,
 #coria-plague-floating-btn.coria-floating-dragging,
-#flinn-portent-floating-btn.coria-floating-dragging {
+#flinn-portent-floating-btn.coria-floating-dragging,
+#coria-workshop-floating-btn.coria-floating-dragging {
   cursor: grabbing !important;
   transition: none !important;
   transform: scale(1.06) !important;
   opacity: 0.92;
+}
+
+/* ============================================================================
+ * Coria Campaign Skill Workshop — Floating Button & Embedded AppV2 Window
+ * ============================================================================ */
+
+#coria-workshop-floating-btn {
+  position: fixed;
+  bottom: 158px;
+  left: 15px;
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, rgba(61, 45, 29, 0.96), rgba(26, 20, 31, 0.98));
+  border: 2px solid #e5b869;
+  border-radius: 50%;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 12px rgba(229, 184, 105, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2147483640;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#coria-workshop-floating-btn i {
+  color: #fde68a;
+  font-size: 22px;
+}
+
+#coria-workshop-floating-btn:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 22px rgba(229, 184, 105, 0.92);
+}
+
+.coria-workshop-window .window-content {
+  padding: 0 !important;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+  background: #0e0c11;
+}
+
+.coria-workshop-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.coria-workshop-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, #2b221a, #1b1613);
+  border-bottom: 1.5px solid rgba(202, 169, 114, 0.4);
+  flex-shrink: 0;
+}
+
+.coria-workshop-bar-left,
+.coria-workshop-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.coria-workshop-world-pill {
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(14, 12, 18, 0.78);
+  border: 1px solid rgba(202, 169, 114, 0.38);
+  color: #f3ece0;
+  font-size: 11.5px;
+}
+
+.coria-workshop-world-pill strong {
+  color: #fde68a;
+}
+
+.coria-workshop-url-pill {
+  font-size: 11px;
+  color: #b5a898;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coria-ws-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(202, 169, 114, 0.42);
+  background: rgba(40, 32, 26, 0.9);
+  color: #f3ece0;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.coria-ws-btn.primary {
+  background: linear-gradient(135deg, #8a6434, #634621);
+  border-color: #e5b869;
+  color: #fff9ec;
+}
+
+.coria-ws-btn:hover {
+  filter: brightness(1.16);
+}
+
+.coria-workshop-frame-wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: #0e0c11;
+}
+
+.coria-workshop-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
 }
 
 #flinn-portent-floating-btn.coria-floating-dragging .flinn-portent-btn-label {
