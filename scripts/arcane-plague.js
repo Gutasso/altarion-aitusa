@@ -2162,7 +2162,7 @@ export class ArcanePlagueManager {
               <div class="coria-dispersion-text">
                 <strong>Arcane Blade (${onHitDice > 0 ? `+${onHitDice}d8 Force no acerto` : `+0d8 no acerto [Nível ${charLvl}]`} + ${moveDice}d8 Force se mover)</strong>
                 <span>
-                  Envolve o alvo em energia arcana; gera opção no chat para rolar e aplicar os ${moveDice}d8 Force caso o alvo se mova.
+                  Aplica status effect no alvo até o início do seu próximo turno; ao se mover, rola e aplica automaticamente ${moveDice}d8 Force com card de Undo/Re-apply.
                 </span>
               </div>
             </label>
@@ -2386,7 +2386,8 @@ export class ArcanePlagueManager {
     Hooks.on("dnd5e.rollDamageV2", async (rolls, data) => {
       if (!Array.isArray(rolls) || rolls.length === 0) return;
 
-      // 1. Altarion: Arcane Blade (minimalist English card to roll and apply movement damage)
+      // 1. Altarion: Arcane Blade — automatically applies "Arcane Blade (Sheathed)" status effect to hit target(s)
+      //    until the start of Altarion's next turn; moving triggers automatic roll + damage + Undo/Re-apply chat card!
       const arcaneBladeRoll = rolls.find(r => r?.options?.altarionArcaneBlade);
       if (arcaneBladeRoll) {
         const actorId = arcaneBladeRoll.options?.altarionActorId;
@@ -2397,23 +2398,10 @@ export class ArcanePlagueManager {
         const moveDice = Math.max(1, Number(arcaneBladeRoll.options?.moveDice || 1));
 
         if (altarion) {
-          await AltarionAutomationManager.sendMinimalistFeatureCard(altarion, {
-            icon: "fa-bolt",
-            title: `Arcane Blade — Sheathed in Arcane Energy (${moveDice}d8 Force)`,
-            bodyHtml: `
-              The target hit by <strong>${foundry.utils.escapeHTML(altarion.name)}</strong>'s <strong>Ancestral Weapon</strong> is sheathed in unstable arcane energy until the start of ${foundry.utils.escapeHTML(altarion.name)}'s next turn.<br>
-              &bull; <strong>Movement Trigger:</strong> If the target willingly moves 5 feet or more before then, click below to roll <strong>${moveDice}d8 Force damage</strong>:
-            `,
-            buttonsHtml: `
-              <button type="button" class="coria-blade-move-roll-btn coria-min-card-btn-primary"
-                      data-formula="${moveDice}d8"
-                      data-dmg-type="force"
-                      data-blade-name="Arcane Blade"
-                      data-actor-id="${altarion.id}"
-                      style="width:100%;">
-                <i class="fas fa-dice-d20"></i> Roll Movement Damage (${moveDice}d8 Force)
-              </button>
-            `
+          await AltarionAutomationManager.handleArcaneBladeHitTrigger(altarion, {
+            moveDice,
+            damageType: "force",
+            bladeName: "Arcane Blade"
           });
         }
       }

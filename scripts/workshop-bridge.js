@@ -1,9 +1,11 @@
 /**
  * CoriaWorkshopBridge — Foundry VTT v13 Integration for Coria Campaign Skill Workshop (`coriaworkshop.com`)
  *
- * - Embeds the Workshop inside a resizable ApplicationV2 window (`iframe` with `?world=<game.world.id>`).
- * - Adds a draggable floating scene button (`#coria-workshop-floating-btn`) using `CoriaFloatingDragManager`,
- *   fully compatible with `coria-hub` menu hiding and persistent client positions.
+ * - Fullscreen cinematic overlay matching `coria-hub` (edge-to-edge 100vw x 100vh + signature 90-deg spinning close button).
+ * - Automatically hides Foundry floating buttons while open (matching `coria-hub-menu-open`).
+ * - Smart URL reachability probe with automatic local fallback (`http://localhost:3450`) when the public domain
+ *   is not yet reachable, plus a sleek dark-themed Diagnostic Panel instead of a blank white screen.
+ * - Adds a draggable floating scene button (`#coria-workshop-floating-btn`) using `CoriaFloatingDragManager`.
  * - Provides GM-only per-world (`game.world.id`) character/item synchronization to the Workshop API,
  *   strictly excluding all `*_Backup` and `*_Bakcup` sheets so test worlds and campaign worlds stay 100% isolated.
  */
@@ -12,6 +14,7 @@ import { isIgnoredBackupActor } from "./sync-guard.js";
 
 const MODULE_ID = "altarion-aitusa";
 const DEFAULT_WORKSHOP_URL = "https://coriaworkshop.com";
+const LOCAL_FALLBACK_URL = "http://localhost:3450";
 
 function resolveCharacterKey(actor) {
   if (!actor || isIgnoredBackupActor(actor)) return null;
@@ -35,7 +38,7 @@ function stripHtmlShort(html, maxLen = 320) {
   return plain.length > maxLen ? `${plain.slice(0, maxLen - 1).trim()}…` : plain;
 }
 
-function getWorkshopBaseUrl() {
+function getConfiguredWorkshopUrl() {
   try {
     const val = String(game.settings.get(MODULE_ID, "workshopUrl") || "").trim();
     return (val || DEFAULT_WORKSHOP_URL).replace(/\/+$/, "");
@@ -52,115 +55,37 @@ function getWorkshopSyncToken() {
   }
 }
 
-let CoriaWorkshopAppClass = null;
-
-function getWorkshopAppClass() {
-  if (CoriaWorkshopAppClass) return CoriaWorkshopAppClass;
-  const BaseAppV2 = foundry?.applications?.api?.ApplicationV2;
-  if (!BaseAppV2) return null;
-
-  CoriaWorkshopAppClass = class CoriaWorkshopApp extends BaseAppV2 {
-    static DEFAULT_OPTIONS = {
-      id: "coria-skill-workshop-app",
-      classes: ["coria-dialog", "coria-workshop-window"],
-      tag: "section",
-      window: {
-        title: "Coria Campaign Skill Workshop",
-        icon: "fas fa-wand-magic-sparkles",
-        resizable: true,
-        minimizable: true
-      },
-      position: {
-        width: Math.min(1380, Math.max(920, Math.round(window.innerWidth * 0.88))),
-        height: Math.min(860, Math.max(600, Math.round(window.innerHeight * 0.86)))
-      }
-    };
-
-    async _renderHTML() {
-      const baseUrl = getWorkshopBaseUrl();
-      const worldId = encodeURIComponent(game.world?.id || "curated-default");
-      const iframeSrc = `${baseUrl}/?world=${worldId}&embedded=foundry`;
-      const isGm = Boolean(game.user?.isGM);
-
-      const wrapper = document.createElement("div");
-      wrapper.className = "coria-workshop-shell";
-      wrapper.innerHTML = `
-        <div class="coria-workshop-bar">
-          <div class="coria-workshop-bar-left">
-            <span class="coria-workshop-world-pill">
-              <i class="fas fa-globe"></i> World: <strong>${foundry.utils.escapeHTML(game.world?.id || "local")}</strong>
-            </span>
-            <span class="coria-workshop-url-pill" title="${foundry.utils.escapeHTML(baseUrl)}">
-              ${foundry.utils.escapeHTML(baseUrl)}
-            </span>
-          </div>
-          <div class="coria-workshop-bar-right">
-            ${
-              isGm
-                ? `<button type="button" class="coria-ws-btn primary" data-ws-action="sync-world" title="Exporta as 5 fichas ativas deste world (ignorando _Backup) para a Workshop">
-                     <i class="fas fa-cloud-upload-alt"></i> Sincronizar World
-                   </button>`
-                : ""
-            }
-            <button type="button" class="coria-ws-btn" data-ws-action="refresh-vfx" title="Atualizar cache de animações VFX salvas na Workshop">
-              <i class="fas fa-sparkles"></i> Atualizar VFX
-            </button>
-            <button type="button" class="coria-ws-btn" data-ws-action="reload-iframe" title="Recarregar Workshop">
-              <i class="fas fa-sync"></i>
-            </button>
-            <button type="button" class="coria-ws-btn" data-ws-action="open-external" title="Abrir no navegador externo">
-              <i class="fas fa-external-link-alt"></i>
-            </button>
-          </div>
-        </div>
-        <div class="coria-workshop-frame-wrap">
-          <iframe class="coria-workshop-iframe"
-                  src="${foundry.utils.escapeHTML(iframeSrc)}"
-                  allow="clipboard-read; clipboard-write"
-                  referrerpolicy="no-referrer-when-downgrade"></iframe>
-        </div>
-      `;
-      return wrapper;
+async function probeWorkshopHealth(baseUrl, timeoutMs = 2400) {
+  const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
+  if (!clean) return { ok: false, url: clean, reason: "URL vazia" };
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(`${clean}/api/health?t=${Date.now()}`, {
+      method: "GET",
+      mode: "cors",
+      cache: "no-store",
+      ...(controller ? { signal: controller.signal } : {})
+    });
+    if (!res.ok) {
+      return { ok: false, url: clean, reason: `HTTP ${res.status}` };
     }
-
-    _replaceHTML(result, content) {
-      content.replaceChildren(result);
-    }
-
-    _onRender(_context, _options) {
-      const root = this.element;
-      if (!root) return;
-      const iframe = root.querySelector(".coria-workshop-iframe");
-
-      root.querySelector('[data-ws-action="sync-world"]')?.addEventListener("click", async () => {
-        const ok = await CoriaWorkshopBridge.syncCurrentWorldToWorkshop({ silent: false });
-        if (ok && iframe) {
-          iframe.src = iframe.src;
-        }
-      });
-
-      root.querySelector('[data-ws-action="refresh-vfx"]')?.addEventListener("click", async () => {
-        await globalThis.CoriaWorkshopVfx?.refreshCache?.({ notify: true });
-      });
-
-      root.querySelector('[data-ws-action="reload-iframe"]')?.addEventListener("click", () => {
-        if (iframe) iframe.src = iframe.src;
-      });
-
-      root.querySelector('[data-ws-action="open-external"]')?.addEventListener("click", () => {
-        const baseUrl = getWorkshopBaseUrl();
-        const worldId = encodeURIComponent(game.world?.id || "curated-default");
-        window.open(`${baseUrl}/?world=${worldId}`, "_blank", "noopener");
-      });
-    }
-  };
-
-  return CoriaWorkshopAppClass;
+    const data = await res.json().catch(() => ({}));
+    return { ok: Boolean(data?.ok !== false), url: clean, data };
+  } catch (err) {
+    const msg = err?.name === "AbortError" ? "Tempo limite esgotado" : (err?.message || "Servidor inacessível");
+    return { ok: false, url: clean, reason: msg };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export class CoriaWorkshopBridge {
   static _initialized = false;
-  static _appInstance = null;
+  static _overlayEl = null;
+  static _escListener = null;
+  static _resolvedBaseUrl = null;
+  static _usedLocalFallback = false;
 
   static init() {
     if (this._initialized) return;
@@ -171,11 +96,16 @@ export class CoriaWorkshopBridge {
       if (!game.settings.settings?.has(`${MODULE_ID}.workshopUrl`)) {
         game.settings.register(MODULE_ID, "workshopUrl", {
           name: "Coria Skill Workshop — URL do Servidor",
-          hint: "Endereço da Coria Campaign Skill Workshop (padrão: https://coriaworkshop.com; para testes locais use http://localhost:3450).",
+          hint: "Endereço público ou local da Workshop (ex.: https://coriaworkshop.com, link de túnel HTTPS ou http://localhost:3450). Se o domínio público estiver offline, o Foundry tenta automaticamente http://localhost:3450.",
           scope: "world",
           config: true,
           type: String,
-          default: DEFAULT_WORKSHOP_URL
+          default: DEFAULT_WORKSHOP_URL,
+          onChange: () => {
+            this._resolvedBaseUrl = null;
+            this._usedLocalFallback = false;
+            globalThis.CoriaWorkshopVfx?.refreshCache?.({ notify: false });
+          }
         });
       }
       if (!game.settings.settings?.has(`${MODULE_ID}.workshopSyncToken`)) {
@@ -204,7 +134,62 @@ export class CoriaWorkshopBridge {
 
     Hooks.once("ready", () => {
       this.injectFloatingButton();
+      // Background non-blocking resolution so VFX cache knows immediately if localhost fallback is active
+      this.resolveReachableBaseUrl({ force: true }).catch(() => {});
     });
+  }
+
+  static getEffectiveBaseUrl() {
+    return (this._resolvedBaseUrl || getConfiguredWorkshopUrl()).replace(/\/+$/, "");
+  }
+
+  /**
+   * Probes configured URL first; if unreachable (e.g. unregistered domain NXDOMAIN),
+   * automatically tries `http://localhost:3450` so local Foundry sessions never see a blank white screen.
+   */
+  static async resolveReachableBaseUrl({ force = false } = {}) {
+    if (!force && this._resolvedBaseUrl) {
+      return {
+        ok: true,
+        url: this._resolvedBaseUrl,
+        configuredUrl: getConfiguredWorkshopUrl(),
+        usedLocalFallback: this._usedLocalFallback
+      };
+    }
+
+    const configuredUrl = getConfiguredWorkshopUrl();
+    const primary = await probeWorkshopHealth(configuredUrl, 2400);
+    if (primary.ok) {
+      this._resolvedBaseUrl = primary.url;
+      this._usedLocalFallback = false;
+      return { ok: true, url: primary.url, configuredUrl, usedLocalFallback: false };
+    }
+
+    const isAlreadyLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configuredUrl);
+    if (!isAlreadyLocal) {
+      const localProbe = await probeWorkshopHealth(LOCAL_FALLBACK_URL, 1800);
+      if (localProbe.ok) {
+        this._resolvedBaseUrl = localProbe.url;
+        this._usedLocalFallback = true;
+        return {
+          ok: true,
+          url: localProbe.url,
+          configuredUrl,
+          usedLocalFallback: true,
+          primaryError: primary.reason
+        };
+      }
+    }
+
+    this._resolvedBaseUrl = null;
+    this._usedLocalFallback = false;
+    return {
+      ok: false,
+      url: configuredUrl,
+      configuredUrl,
+      usedLocalFallback: false,
+      primaryError: primary.reason
+    };
   }
 
   static injectFloatingButton() {
@@ -219,17 +204,229 @@ export class CoriaWorkshopBridge {
     globalThis.CoriaMakeFloatingButtonDraggable?.(btn, "coria-workshop");
   }
 
-  static openWorkshop() {
-    const AppClass = getWorkshopAppClass();
-    if (!AppClass) {
-      const baseUrl = getWorkshopBaseUrl();
-      window.open(`${baseUrl}/?world=${encodeURIComponent(game.world?.id || "curated-default")}`, "_blank", "noopener");
+  static closeWorkshop() {
+    if (this._escListener) {
+      window.removeEventListener("keydown", this._escListener, true);
+      this._escListener = null;
+    }
+    const existing = this._overlayEl || document.getElementById("coria-workshop-fullscreen-overlay");
+    if (existing) {
+      existing.classList.remove("is-open");
+      setTimeout(() => {
+        try {
+          existing.remove();
+        } catch (_e) {}
+      }, 220);
+    }
+    this._overlayEl = null;
+    document.body?.classList.remove("coria-workshop-fullscreen-open");
+  }
+
+  static async openWorkshop() {
+    if (document.getElementById("coria-workshop-fullscreen-overlay")) {
       return;
     }
-    if (!this._appInstance) {
-      this._appInstance = new AppClass();
-    }
-    this._appInstance.render({ force: true });
+
+    const worldId = game.world?.id || "curated-default";
+    const isGm = Boolean(game.user?.isGM);
+    const configuredUrl = getConfiguredWorkshopUrl();
+
+    const overlay = document.createElement("div");
+    overlay.id = "coria-workshop-fullscreen-overlay";
+    overlay.innerHTML = `
+      <div class="coria-workshop-fs-backdrop"></div>
+      <div class="coria-workshop-fs-shell">
+        <header class="coria-workshop-fs-bar">
+          <div class="coria-workshop-bar-left">
+            <span class="coria-workshop-fs-title">
+              <i class="fas fa-wand-magic-sparkles"></i>
+              <strong>Coria Campaign Skill Workshop</strong>
+            </span>
+            <span class="coria-workshop-world-pill">
+              <i class="fas fa-globe"></i> World: <strong>${foundry.utils.escapeHTML(worldId)}</strong>
+            </span>
+            <span class="coria-workshop-url-pill is-probing" data-ws-url-pill title="${foundry.utils.escapeHTML(configuredUrl)}">
+              <i class="fas fa-spinner fa-spin"></i> Conectando...
+            </span>
+          </div>
+          <div class="coria-workshop-bar-right">
+            ${
+              isGm
+                ? `<button type="button" class="coria-ws-btn primary" data-ws-action="sync-world" title="Exporta as 5 fichas ativas deste world (ignorando _Backup) para a Workshop">
+                     <i class="fas fa-cloud-upload-alt"></i> Sincronizar World
+                   </button>`
+                : ""
+            }
+            <button type="button" class="coria-ws-btn" data-ws-action="refresh-vfx" title="Atualizar cache de animações VFX salvas na Workshop">
+              <i class="fas fa-sparkles"></i> Atualizar VFX
+            </button>
+            <button type="button" class="coria-ws-btn" data-ws-action="reload-iframe" title="Recarregar Workshop">
+              <i class="fas fa-sync"></i>
+            </button>
+            <button type="button" class="coria-ws-btn" data-ws-action="open-external" title="Abrir no navegador externo">
+              <i class="fas fa-external-link-alt"></i>
+            </button>
+            <button type="button" id="coria-workshop-close-btn" class="coria-workshop-global-close-btn" title="Fechar Workshop (Esc)">
+              <i class="fas fa-times"></i>
+            </button>
+          </div>
+        </header>
+        <div class="coria-workshop-frame-wrap" data-ws-stage>
+          <div class="coria-workshop-loading-pane">
+            <i class="fas fa-wand-magic-sparkles fa-spin"></i>
+            <p>Conectando ao servidor da <strong>Coria Campaign Skill Workshop</strong>...</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+    document.body.classList.add("coria-workshop-fullscreen-open");
+    this._overlayEl = overlay;
+
+    requestAnimationFrame(() => overlay.classList.add("is-open"));
+
+    this._escListener = ev => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        this.closeWorkshop();
+      }
+    };
+    window.addEventListener("keydown", this._escListener, true);
+
+    overlay.querySelector("#coria-workshop-close-btn")?.addEventListener("click", () => this.closeWorkshop());
+
+    const mountStage = async ({ forceProbe = true, overrideUrl = null } = {}) => {
+      const stage = overlay.querySelector("[data-ws-stage]");
+      const urlPill = overlay.querySelector("[data-ws-url-pill]");
+      if (!stage || !urlPill) return;
+
+      urlPill.className = "coria-workshop-url-pill is-probing";
+      urlPill.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Conectando...`;
+
+      let res;
+      if (overrideUrl) {
+        const p = await probeWorkshopHealth(overrideUrl, 2400);
+        res = {
+          ok: p.ok,
+          url: p.url,
+          configuredUrl: getConfiguredWorkshopUrl(),
+          usedLocalFallback: p.url === LOCAL_FALLBACK_URL && getConfiguredWorkshopUrl() !== LOCAL_FALLBACK_URL,
+          primaryError: p.reason
+        };
+        if (p.ok) {
+          this._resolvedBaseUrl = p.url;
+          this._usedLocalFallback = res.usedLocalFallback;
+        }
+      } else {
+        res = await this.resolveReachableBaseUrl({ force: forceProbe });
+      }
+
+      if (res.ok) {
+        const activeUrl = res.url;
+        const iframeSrc = `${activeUrl}/?world=${encodeURIComponent(worldId)}&embedded=foundry`;
+        urlPill.className = `coria-workshop-url-pill ${res.usedLocalFallback ? "is-fallback" : "is-online"}`;
+        urlPill.title = res.usedLocalFallback
+          ? `${res.configuredUrl} inacessível — conectado automaticamente via ${activeUrl}`
+          : activeUrl;
+        urlPill.innerHTML = res.usedLocalFallback
+          ? `<i class="fas fa-check-circle"></i> ${foundry.utils.escapeHTML(activeUrl)} <em>(fallback local)</em>`
+          : `<i class="fas fa-check-circle"></i> ${foundry.utils.escapeHTML(activeUrl)}`;
+
+        stage.innerHTML = `
+          <iframe class="coria-workshop-iframe"
+                  src="${foundry.utils.escapeHTML(iframeSrc)}"
+                  allow="clipboard-read; clipboard-write"
+                  referrerpolicy="no-referrer-when-downgrade"></iframe>
+        `;
+        return;
+      }
+
+      // Offline / NXDOMAIN sleek diagnostic panel instead of blank white iframe
+      urlPill.className = "coria-workshop-url-pill is-offline";
+      urlPill.title = res.configuredUrl;
+      urlPill.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Offline: ${foundry.utils.escapeHTML(res.configuredUrl)}`;
+
+      const isPublicDomain = /coriaworkshop\.com/i.test(res.configuredUrl);
+      stage.innerHTML = `
+        <div class="coria-workshop-offline-panel">
+          <div class="coria-workshop-offline-card">
+            <div class="coria-workshop-offline-icon"><i class="fas fa-plug-circle-exclamation"></i></div>
+            <h2>Não foi possível conectar à Coria Campaign Skill Workshop</h2>
+            <p class="coria-ws-off-sub">
+              O Foundry tentou acessar <code>${foundry.utils.escapeHTML(res.configuredUrl)}</code>
+              ${!isPublicDomain ? "" : ` e o fallback local <code>${LOCAL_FALLBACK_URL}</code>`}, mas nenhum servidor respondeu.
+            </p>
+            <div class="coria-ws-off-hints">
+              <div><strong>Por que <code>coriaworkshop.com</code> deu erro?</strong><br>
+                O domínio <code>coriaworkshop.com</code> ainda não foi registrado/apontado na internet (<code>DNS_PROBE_FINISHED_NXDOMAIN</code>). Rodar o servidor no seu PC abre apenas <code>http://localhost:3450</code>.
+              </div>
+              <div><strong>Para usar localmente no seu PC agora:</strong><br>
+                1. Execute <code>iniciar-workshop.bat</code> na pasta do Workshop.<br>
+                2. Clique em <strong>Conectar ao Localhost (3450)</strong> abaixo.
+              </div>
+              <div><strong>Para o Mestre e os jogadores acessarem de fora (PC ou celular):</strong><br>
+                Inicie um túnel HTTPS público gratuito (ex.: Cloudflare Tunnel) ou hospede o Workshop na nuvem e cole a URL HTTPS em <em>Configurações do Módulo &rarr; Coria Skill Workshop — URL do Servidor</em>.
+              </div>
+            </div>
+            <div class="coria-ws-off-actions">
+              <button type="button" class="coria-ws-btn primary" data-ws-diag="retry">
+                <i class="fas fa-rotate-right"></i> Tentar Novamente
+              </button>
+              <button type="button" class="coria-ws-btn" data-ws-diag="use-local">
+                <i class="fas fa-desktop"></i> Conectar ao Localhost (3450)
+              </button>
+              ${
+                isGm
+                  ? `<button type="button" class="coria-ws-btn" data-ws-diag="save-local">
+                       <i class="fas fa-save"></i> Salvar Localhost como URL Padrão
+                     </button>`
+                  : ""
+              }
+            </div>
+          </div>
+        </div>
+      `;
+
+      stage.querySelector('[data-ws-diag="retry"]')?.addEventListener("click", () => mountStage({ forceProbe: true }));
+      stage.querySelector('[data-ws-diag="use-local"]')?.addEventListener("click", () =>
+        mountStage({ forceProbe: true, overrideUrl: LOCAL_FALLBACK_URL })
+      );
+      stage.querySelector('[data-ws-diag="save-local"]')?.addEventListener("click", async () => {
+        try {
+          await game.settings.set(MODULE_ID, "workshopUrl", LOCAL_FALLBACK_URL);
+          ui.notifications?.info?.(`[Coria Workshop] URL salva como ${LOCAL_FALLBACK_URL}.`);
+          await mountStage({ forceProbe: true, overrideUrl: LOCAL_FALLBACK_URL });
+        } catch (err) {
+          ui.notifications?.warn?.(`Não foi possível salvar configuração: ${err.message}`);
+        }
+      });
+    };
+
+    overlay.querySelector('[data-ws-action="sync-world"]')?.addEventListener("click", async () => {
+      const ok = await this.syncCurrentWorldToWorkshop({ silent: false });
+      const iframe = overlay.querySelector(".coria-workshop-iframe");
+      if (ok && iframe) {
+        iframe.src = iframe.src;
+      }
+    });
+
+    overlay.querySelector('[data-ws-action="refresh-vfx"]')?.addEventListener("click", async () => {
+      await globalThis.CoriaWorkshopVfx?.refreshCache?.({ notify: true });
+    });
+
+    overlay.querySelector('[data-ws-action="reload-iframe"]')?.addEventListener("click", () => {
+      const iframe = overlay.querySelector(".coria-workshop-iframe");
+      if (iframe) iframe.src = iframe.src;
+      else mountStage({ forceProbe: true });
+    });
+
+    overlay.querySelector('[data-ws-action="open-external"]')?.addEventListener("click", () => {
+      const baseUrl = this.getEffectiveBaseUrl();
+      window.open(`${baseUrl}/?world=${encodeURIComponent(worldId)}`, "_blank", "noopener");
+    });
+
+    await mountStage({ forceProbe: true });
   }
 
   /**
@@ -242,7 +439,8 @@ export class CoriaWorkshopBridge {
       return false;
     }
 
-    const baseUrl = getWorkshopBaseUrl();
+    const probe = await this.resolveReachableBaseUrl({ force: false });
+    const baseUrl = probe.ok ? probe.url : getConfiguredWorkshopUrl();
     const syncToken = getWorkshopSyncToken();
     const worldId = game.world?.id || "foundry-world";
     const worldTitle = game.world?.title || worldId;
@@ -320,7 +518,7 @@ export class CoriaWorkshopBridge {
       console.warn("[Altarion & Aitusa] Workshop world sync failed:", err);
       if (!silent) {
         ui.notifications?.warn?.(
-          `[Coria Workshop] Falha ao sincronizar world "${worldId}": ${err.message}. Verifique a URL e o Token nas configurações do módulo.`
+          `[Coria Workshop] Falha ao sincronizar world "${worldId}": ${err.message}. Verifique se o servidor está ativo ou ajuste a URL nas configurações do módulo.`
         );
       }
       return false;

@@ -1,0 +1,77 @@
+{
+  "worldId": "curated-default",
+  "exportedAt": "2026-11-28T23:00:00.000Z",
+  "characters": {
+    "altarion": {
+      "arcane-blade": {
+        "itemKey": "arcane-blade",
+        "normalizedNameKey": "arcane-blade",
+        "foundryId": null,
+        "itemName": "Arcane Blade",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Arcane Blade (Padrão)",
+            "trail": {
+              "animationId": "custom:arcane-blade-slash-hd",
+              "animationName": "Arcane Blade — Horizontal Greatsword Slash (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-slash-hd.png",
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-slash-hd.png",
+              "animationMode": "horizontal-slash",
+              "proceduralStyle": "horizontal-slash",
+              "scale": 1.15,
+              "speed": 1.0,
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "area": {
+              "animationId": "custom:arcane-blade-impact-hd",
+              "animationName": "Arcane Blade — Impacto de Energia Arcana (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-impact-hd.png",
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-impact-hd.png",
+              "animationMode": "arcane-impact",
+              "proceduralStyle": "arcane-impact",
+              "scale": 0.9,
+              "speed": 1.0,
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            }
+          },
+          "movement": {
+            "variantKey": "movement",
+            "variantLabel": "Arcane Blade (Dano de Movimentação)",
+            "trail": null,
+            "area": {
+              "animationId": "custom:arcane-blade-explosion-hd",
+              "animationName": "Arcane Blade — Explosão de Movimentação (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-explosion-hd.png",
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-explosion-hd.png",
+              "animationMode": "arcane-explosion",
+              "proceduralStyle": "arcane-explosion",
+              "scale": 1.15,
+              "speed": 1.0,
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

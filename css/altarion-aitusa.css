@@ -4208,15 +4208,48 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
   box-shadow: 0 0 22px rgba(229, 184, 105, 0.92);
 }
 
-.coria-workshop-window .window-content {
-  padding: 0 !important;
-  overflow: hidden !important;
-  display: flex;
-  flex-direction: column;
-  background: #0e0c11;
+/* Hide all floating scene buttons whenever the fullscreen Workshop overlay is open */
+body.coria-workshop-fullscreen-open #coria-echoes-floating-btn,
+body.coria-workshop-fullscreen-open #coria-plague-floating-btn,
+body.coria-workshop-fullscreen-open #flinn-portent-floating-btn,
+body.coria-workshop-fullscreen-open #coria-workshop-floating-btn,
+body.coria-workshop-fullscreen-open #coria-hub-floating-btn {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
-.coria-workshop-shell {
+#coria-workshop-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 2147483645;
+  display: flex;
+  flex-direction: column;
+  background: #0a0e17;
+  opacity: 0;
+  transform: scale(1.02);
+  transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1), transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+#coria-workshop-fullscreen-overlay.is-open {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.coria-workshop-fs-backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 40%, rgba(28, 22, 42, 0.85) 0%, rgba(8, 10, 16, 0.98) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.coria-workshop-fs-shell {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -4224,28 +4257,45 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
   min-height: 0;
 }
 
-.coria-workshop-bar {
+.coria-workshop-fs-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 10px;
-  background: linear-gradient(180deg, #2b221a, #1b1613);
-  border-bottom: 1.5px solid rgba(202, 169, 114, 0.4);
+  gap: 12px;
+  height: 54px;
+  padding: 0 16px;
+  background: linear-gradient(180deg, rgba(24, 20, 29, 0.98), rgba(14, 12, 18, 0.98));
+  border-bottom: 1.5px solid rgba(202, 169, 114, 0.38);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
   flex-shrink: 0;
+}
+
+.coria-workshop-fs-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #fde68a;
+  font-size: 13.5px;
+  letter-spacing: 0.4px;
+  margin-right: 6px;
+}
+
+.coria-workshop-fs-title i {
+  color: #e5b869;
+  font-size: 15px;
 }
 
 .coria-workshop-bar-left,
 .coria-workshop-bar-right {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .coria-workshop-world-pill {
-  padding: 3px 8px;
+  padding: 4px 9px;
   border-radius: 5px;
-  background: rgba(14, 12, 18, 0.78);
+  background: rgba(14, 12, 18, 0.82);
   border: 1px solid rgba(202, 169, 114, 0.38);
   color: #f3ece0;
   font-size: 11.5px;
@@ -4256,26 +4306,52 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
 }
 
 .coria-workshop-url-pill {
-  font-size: 11px;
-  color: #b5a898;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.coria-ws-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 4px 9px;
   border-radius: 5px;
+  font-size: 11px;
+  color: #b5a898;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  max-width: 310px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coria-workshop-url-pill.is-online {
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.32);
+  background: rgba(20, 83, 45, 0.25);
+}
+
+.coria-workshop-url-pill.is-fallback {
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.38);
+  background: rgba(113, 63, 18, 0.28);
+}
+
+.coria-workshop-url-pill.is-offline {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.38);
+  background: rgba(127, 29, 29, 0.3);
+}
+
+.coria-ws-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 5px;
   border: 1px solid rgba(202, 169, 114, 0.42);
-  background: rgba(40, 32, 26, 0.9);
+  background: rgba(40, 32, 26, 0.92);
   color: #f3ece0;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  transition: all 0.2s ease;
 }
 
 .coria-ws-btn.primary {
@@ -4285,7 +4361,34 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
 }
 
 .coria-ws-btn:hover {
-  filter: brightness(1.16);
+  filter: brightness(1.18);
+  transform: translateY(-1px);
+}
+
+/* Signature Coria-Hub style spinning close button (90-degree rotate + red glow on hover) */
+.coria-workshop-global-close-btn {
+  margin-left: 6px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #bbb;
+  font-size: 1.15rem;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(10px);
+  transition: all 0.3s ease;
+}
+
+.coria-workshop-global-close-btn:hover {
+  background: #ff3333;
+  border-color: #ff3333;
+  color: #ffffff;
+  transform: rotate(90deg) scale(1.1);
+  box-shadow: 0 0 20px rgba(255, 51, 51, 0.48);
 }
 
 .coria-workshop-frame-wrap {
@@ -4293,6 +4396,7 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
   min-height: 0;
   width: 100%;
   background: #0e0c11;
+  position: relative;
 }
 
 .coria-workshop-iframe {
@@ -4300,6 +4404,85 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
   height: 100%;
   border: none;
   display: block;
+}
+
+.coria-workshop-loading-pane,
+.coria-workshop-offline-panel {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  color: #f3ece0;
+  text-align: center;
+}
+
+.coria-workshop-loading-pane i {
+  font-size: 36px;
+  color: #e5b869;
+  margin-bottom: 14px;
+}
+
+.coria-workshop-offline-card {
+  max-width: 680px;
+  width: 100%;
+  padding: 28px 30px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(28, 22, 34, 0.96), rgba(14, 12, 20, 0.98));
+  border: 1.5px solid rgba(229, 184, 105, 0.42);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72);
+  text-align: left;
+}
+
+.coria-workshop-offline-icon {
+  font-size: 34px;
+  color: #f87171;
+  margin-bottom: 10px;
+}
+
+.coria-workshop-offline-card h2 {
+  margin: 0 0 8px 0;
+  font-size: 20px;
+  color: #fde68a;
+  border: none;
+}
+
+.coria-ws-off-sub {
+  margin: 0 0 16px 0;
+  color: #d6ccc2;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.coria-ws-off-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: rgba(8, 7, 13, 0.65);
+  border: 1px solid rgba(202, 169, 114, 0.24);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #e2d8cc;
+  margin-bottom: 18px;
+}
+
+.coria-ws-off-hints code,
+.coria-ws-off-sub code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(229, 184, 105, 0.14);
+  color: #fde68a;
+  font-size: 12px;
+}
+
+.coria-ws-off-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 #flinn-portent-floating-btn.coria-floating-dragging .flinn-portent-btn-label {

@@ -120,6 +120,9 @@ export class CoriaWorkshopVfx {
   }
 
   static getWorkshopBaseUrl() {
+    if (typeof globalThis.CoriaWorkshopBridge?.getEffectiveBaseUrl === "function") {
+      return globalThis.CoriaWorkshopBridge.getEffectiveBaseUrl();
+    }
     try {
       const val = String(game.settings.get(MODULE_ID, "workshopUrl") || "").trim();
       return (val || DEFAULT_WORKSHOP_URL).replace(/\/+$/, "");
@@ -128,9 +131,12 @@ export class CoriaWorkshopVfx {
     }
   }
 
-  static resolveMediaUrl(rawUrl) {
+  static resolveMediaUrl(rawUrl, fallbackUrl = null) {
+    // Prefer bundled local Foundry module asset whenever available for instant 0ms zero-CORS playback!
+    const fb = String(fallbackUrl || "").trim();
+    if (fb && fb.startsWith("modules/")) return fb;
     const s = String(rawUrl || "").trim();
-    if (!s) return null;
+    if (!s) return fb || null;
     if (/^https?:\/\//i.test(s)) return s;
     if (s.startsWith("/foundry-assets/altarion-aitusa/")) {
       return `modules/altarion-aitusa/${s.slice("/foundry-assets/altarion-aitusa/".length)}`;
@@ -150,6 +156,9 @@ export class CoriaWorkshopVfx {
 
   static async refreshCache({ notify = false } = {}) {
     const worldId = game.world?.id || "curated-default";
+    if (typeof globalThis.CoriaWorkshopBridge?.resolveReachableBaseUrl === "function") {
+      await globalThis.CoriaWorkshopBridge.resolveReachableBaseUrl({ force: false }).catch(() => {});
+    }
     const baseUrl = this.getWorkshopBaseUrl();
     const syncToken = (() => {
       try {
@@ -330,7 +339,8 @@ export class CoriaWorkshopVfx {
     const effOffY = (Number(config.offsetY ?? 0) || 0) * scaleGridFactor;
     const isLoop = Boolean(config.loop);
     const style = config.proceduralStyle || (channel === "trail" ? "bolt" : "nova");
-    const mediaUrl = this.resolveMediaUrl(config.mediaUrl);
+    const mode = String(config.animationMode || "").trim();
+    const mediaUrl = this.resolveMediaUrl(config.mediaUrl, config.foundryFallbackUrl);
 
     const dx = (to?.x ?? 0) - (from?.x ?? 0);
     const dy = (to?.y ?? 0) - (from?.y ?? 0);
@@ -348,10 +358,64 @@ export class CoriaWorkshopVfx {
     let videoEl = null;
     let sprite = null;
     let graphics = null;
+    let choreo = null;
     let elapsedSec = 0;
-    const baseDurationSec = channel === "trail" ? 0.85 : 1.35;
 
-    if ((config.mediaType === "image" || config.mediaType === "video") && mediaUrl) {
+    const isChoreoImage = Boolean(
+      config.mediaType === "image" &&
+        mediaUrl &&
+        ["horizontal-slash", "arcane-impact", "arcane-explosion"].includes(mode)
+    );
+    const baseDurationSec =
+      mode === "horizontal-slash"
+        ? 0.92
+        : mode === "arcane-impact"
+          ? 0.66
+          : mode === "arcane-explosion"
+            ? 1.15
+            : channel === "trail"
+              ? 0.85
+              : 1.35;
+
+    if (isChoreoImage) {
+      const tex = PIXI.Texture.from(mediaUrl);
+      const rig = new PIXI.Container();
+      holder.addChild(rig);
+
+      const makeLayerSprite = (tintHex = null) => {
+        const sp = new PIXI.Sprite(tex);
+        sp.anchor.set(0.5, 0.5);
+        if (PIXI.BLEND_MODES?.ADD !== undefined) sp.blendMode = PIXI.BLEND_MODES.ADD;
+        if (tintHex) sp.tint = tintHex;
+        return sp;
+      };
+
+      const mainSp = makeLayerSprite();
+      const echo1 = makeLayerSprite(mode === "horizontal-slash" ? 0xf472b6 : 0xe879f9);
+      const echo2 = mode === "horizontal-slash" ? makeLayerSprite(0x9333ea) : null;
+      const fxG = new PIXI.Graphics();
+      if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
+
+      if (echo2) rig.addChild(echo2);
+      rig.addChild(echo1);
+      rig.addChild(mainSp);
+      rig.addChild(fxG);
+
+      const sparkCount = mode === "arcane-impact" ? 12 : 24;
+      const sparks = [];
+      for (let i = 0; i < sparkCount; i++) {
+        const s1 = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+        const s2 = Math.sin(i * 78.233 + 1.618) * 43758.5453;
+        const s3 = Math.sin(i * 39.425 + 9.21) * 43758.5453;
+        sparks.push({
+          f1: s1 - Math.floor(s1),
+          f2: s2 - Math.floor(s2),
+          f3: s3 - Math.floor(s3),
+          isPink: i % 2 === 0
+        });
+      }
+      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode };
+    } else if ((config.mediaType === "image" || config.mediaType === "video") && mediaUrl) {
       if (config.mediaType === "video") {
         videoEl = document.createElement("video");
         videoEl.src = mediaUrl;
@@ -388,6 +452,7 @@ export class CoriaWorkshopVfx {
       holder.destroy({ children: true });
     };
 
+    const customTint = config.tint ? hexToPixiInt(config.tint, 0xffffff) : null;
     const colorInt = config.tint
       ? hexToPixiInt(config.tint, getDefaultStyleColor(style))
       : getDefaultStyleColor(style);
@@ -397,6 +462,186 @@ export class CoriaWorkshopVfx {
     const onTick = (delta) => {
       if (destroyed) return;
       elapsedSec += (delta / 60) * effSpeed;
+
+      if (choreo) {
+        const normT = elapsedSec / baseDurationSec;
+        if (!isLoop && normT >= 1) {
+          stop();
+          return;
+        }
+        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode } = choreo;
+        const texW = Math.max(64, mainSp.texture?.width || 1024);
+        const p = isLoop ? normT % 1 : Math.min(1, Math.max(0, normT));
+        fxG.clear();
+
+        if (cMode === "horizontal-slash") {
+          const targetPx = Math.max(150 * scaleGridFactor, Math.min(270 * scaleGridFactor, dist > 12 ? dist * 1.45 : 185 * scaleGridFactor)) * (Number(config.scale ?? 1) || 1);
+          const baseScale = targetPx / texW;
+          rig.x = dist > 12 ? dist * 0.72 : 0;
+          rig.y = 0;
+
+          const swingP = Math.min(1, p / 0.36);
+          const swingEase = 1 - Math.pow(1 - swingP, 3);
+          const baseRot = -Math.PI / 2;
+          const sweepStart = -1.18;
+          const sweepEnd = 0.74;
+          const curSweep = sweepStart + (sweepEnd - sweepStart) * swingEase;
+
+          const enterAlpha = p < 0.06 ? p / 0.06 : 1;
+          const mainFade = p < 0.34 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.34) / 0.66), 1.45);
+          mainSp.rotation = baseRot + curSweep;
+          mainSp.scale.set(baseScale * (0.72 + 0.36 * swingEase), baseScale * (0.86 + 0.2 * Math.sin(swingP * Math.PI)));
+          mainSp.alpha = enterAlpha * mainFade;
+          mainSp.tint = customTint || 0xffffff;
+
+          const lag1P = Math.max(0, Math.min(1, (p - 0.055) / 0.38));
+          const lag1Ease = 1 - Math.pow(1 - lag1P, 3);
+          const lag1Fade = p < 0.055 ? 0 : p < 0.42 ? 0.72 : Math.pow(Math.max(0, 1 - (p - 0.42) / 0.58), 1.25) * 0.72;
+          echo1.rotation = baseRot + sweepStart + (sweepEnd - sweepStart) * lag1Ease;
+          echo1.scale.set(baseScale * (0.76 + 0.34 * lag1Ease), baseScale * 0.98);
+          echo1.alpha = lag1Fade;
+          echo1.tint = customTint ? brightenHexInt(customTint, 0.2) : 0xf472b6;
+
+          if (echo2) {
+            const lag2P = Math.max(0, Math.min(1, (p - 0.115) / 0.42));
+            const lag2Ease = 1 - Math.pow(1 - lag2P, 3);
+            const lag2Fade = p < 0.115 ? 0 : p < 0.48 ? 0.52 : Math.pow(Math.max(0, 1 - (p - 0.48) / 0.52), 1.15) * 0.52;
+            echo2.rotation = baseRot + sweepStart + (sweepEnd - sweepStart) * lag2Ease;
+            echo2.scale.set(baseScale * (0.82 + 0.32 * lag2Ease), baseScale * 1.05);
+            echo2.alpha = lag2Fade;
+            echo2.tint = customTint ? darkenHexInt(customTint, 0.85) : 0xa855f7;
+          }
+
+          const arcR = targetPx * 0.38;
+          const cPink = customTint || 0xf472b6;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.8) : 0xa855f7;
+          for (const s of sparks) {
+            const spawnP = 0.04 + s.f1 * 0.32;
+            if (p < spawnP) continue;
+            const age = Math.min(1, (p - spawnP) / (0.48 + s.f2 * 0.25));
+            if (age >= 1) continue;
+            const ang = sweepStart + (sweepEnd - sweepStart) * s.f1;
+            const rad = arcR * (0.76 + s.f2 * 0.44) + age * (18 + s.f3 * 24) * effScale;
+            const sx = Math.cos(ang) * rad;
+            const sy = Math.sin(ang) * rad;
+            const sa = (1 - age) * (0.65 + 0.35 * Math.sin(age * 16 + s.f3 * 6));
+            const sr = Math.max(1.2, (2.2 + s.f3 * 2.8) * effScale * (1 - age * 0.5));
+            fxG.beginFill(s.isPink ? cPink : cViolet, sa * 0.9);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
+            if (s.f2 > 0.55) {
+              fxG.beginFill(0xffffff, sa * 0.85);
+              fxG.drawCircle(sx, sy, sr * 0.45);
+              fxG.endFill();
+            }
+          }
+          return;
+        }
+
+        if (cMode === "arcane-impact") {
+          const targetPx = 122 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+
+          const snap = p < 0.16 ? 1 - Math.pow(1 - p / 0.16, 3) : 1;
+          const decay = p < 0.16 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.16) / 0.84), 1.6);
+          const curSc = baseScale * (0.18 + 0.96 * snap + (p > 0.16 ? (p - 0.16) * 0.18 : 0));
+
+          mainSp.scale.set(curSc);
+          mainSp.rotation = p * 0.42;
+          mainSp.alpha = (p < 0.05 ? p / 0.05 : 1) * decay;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.scale.set(curSc * 0.78);
+          echo1.rotation = -0.62 - p * 0.55;
+          echo1.alpha = decay * 0.65;
+          echo1.tint = customTint ? brightenHexInt(customTint, 0.35) : 0xf472b6;
+
+          const ringR = 56 * effScale * Math.pow(p, 0.48);
+          fxG.lineStyle(Math.max(1.5, 3.2 * effScale * (1 - p * 0.65)), customTint || 0xf9a8d4, decay * 0.9);
+          fxG.drawCircle(0, 0, ringR);
+          fxG.lineStyle(0);
+
+          const cPink = customTint || 0xf472b6;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.8) : 0xa855f7;
+          for (const s of sparks) {
+            const ang = s.f1 * Math.PI * 2;
+            const distR = (10 + Math.pow(p, 0.55) * (46 + s.f2 * 26)) * effScale;
+            const sx = Math.cos(ang) * distR;
+            const sy = Math.sin(ang) * distR;
+            const sr = Math.max(1.2, (1.8 + s.f3 * 2.2) * effScale * (1 - p * 0.6));
+            fxG.beginFill(s.isPink ? cPink : cViolet, decay * 0.92);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
+          }
+          return;
+        }
+
+        if (cMode === "arcane-explosion") {
+          const targetPx = 178 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+
+          const cPink = customTint || 0xf472b6;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.8) : 0xa855f7;
+
+          if (p < 0.08) {
+            const ip = p / 0.08;
+            mainSp.scale.set(baseScale * (0.48 - 0.24 * ip));
+            mainSp.rotation = -ip * 0.35;
+            mainSp.alpha = 0.45 + 0.55 * ip;
+            mainSp.tint = customTint || 0xffffff;
+            echo1.alpha = 0;
+            fxG.lineStyle(Math.max(2, 3 * effScale), 0xffffff, 0.85 * ip);
+            fxG.drawCircle(0, 0, (42 - 24 * ip) * effScale);
+            return;
+          }
+
+          const e = (p - 0.08) / 0.92;
+          const expand = Math.pow(e, 0.42);
+          const blastFade = e < 0.26 ? 1 : Math.pow(Math.max(0, 1 - (e - 0.26) / 0.74), 1.48);
+
+          mainSp.scale.set(baseScale * (0.28 + 1.08 * expand));
+          mainSp.rotation = e * 0.48;
+          mainSp.alpha = blastFade;
+          mainSp.tint = customTint || 0xffffff;
+
+          const e2 = Math.max(0, (e - 0.045) / 0.955);
+          const echoFade = e2 < 0.25 ? 0.62 : Math.pow(Math.max(0, 1 - (e2 - 0.25) / 0.75), 1.35) * 0.62;
+          echo1.scale.set(baseScale * (0.35 + 1.12 * Math.pow(e2, 0.45)));
+          echo1.rotation = -0.75 - e2 * 0.52;
+          echo1.alpha = echoFade;
+          echo1.tint = customTint ? brightenHexInt(customTint, 0.25) : 0xe879f9;
+
+          const r1 = 88 * effScale * Math.pow(e, 0.46);
+          const r2 = 74 * effScale * Math.pow(e2, 0.52);
+          fxG.lineStyle(Math.max(1.5, 4 * effScale * (1 - e * 0.65)), cPink, blastFade * 0.92);
+          fxG.drawCircle(0, 0, r1);
+          fxG.lineStyle(Math.max(1.2, 2.6 * effScale * (1 - e2 * 0.65)), cViolet, echoFade * 0.95);
+          fxG.drawCircle(0, 0, r2);
+          fxG.lineStyle(0);
+
+          for (const s of sparks) {
+            const ang = s.f1 * Math.PI * 2 + e * (s.isPink ? 0.22 : -0.18);
+            const distR = (16 + Math.pow(e, 0.52) * (66 + s.f2 * 44)) * effScale;
+            const sx = Math.cos(ang) * distR;
+            const sy = Math.sin(ang) * distR;
+            const sa = blastFade * (0.65 + 0.35 * Math.sin(e * 18 + s.f3 * 6));
+            const sr = Math.max(1.2, (2.2 + s.f3 * 3.0) * effScale * (1 - e * 0.48));
+            fxG.beginFill(s.isPink ? cPink : cViolet, sa);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
+            if (s.f2 > 0.6) {
+              fxG.beginFill(0xffffff, sa * 0.85);
+              fxG.drawCircle(sx, sy, sr * 0.42);
+              fxG.endFill();
+            }
+          }
+          return;
+        }
+      }
 
       if (sprite) {
         if (channel === "trail" && dist > 10 && sprite.texture?.width > 0) {
@@ -581,6 +826,137 @@ export class CoriaWorkshopVfx {
         for (const h of handles) h.stop();
         this._activeLoops.delete(key);
       }
+    }
+  }
+
+  static getDefaultArcaneBladeConfigs() {
+    return {
+      default: {
+        trail: {
+          animationId: "custom:arcane-blade-slash-hd",
+          animationName: "Arcane Blade — Horizontal Greatsword Slash (HD)",
+          mediaType: "image",
+          mediaUrl: "/custom-animations/arcane-blade/arcane-blade-slash-hd.png",
+          foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-slash-hd.png",
+          animationMode: "horizontal-slash",
+          proceduralStyle: "horizontal-slash",
+          scale: 1.15,
+          speed: 1.0,
+          tint: "",
+          opacity: 0.96,
+          rotation: 0,
+          offsetX: 0,
+          offsetY: 0,
+          loop: false
+        },
+        area: {
+          animationId: "custom:arcane-blade-impact-hd",
+          animationName: "Arcane Blade — Impacto de Energia Arcana (HD)",
+          mediaType: "image",
+          mediaUrl: "/custom-animations/arcane-blade/arcane-blade-impact-hd.png",
+          foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-impact-hd.png",
+          animationMode: "arcane-impact",
+          proceduralStyle: "arcane-impact",
+          scale: 0.9,
+          speed: 1.0,
+          tint: "",
+          opacity: 0.96,
+          rotation: 0,
+          offsetX: 0,
+          offsetY: 0,
+          loop: false
+        }
+      },
+      movement: {
+        trail: null,
+        area: {
+          animationId: "custom:arcane-blade-explosion-hd",
+          animationName: "Arcane Blade — Explosão de Movimentação (HD)",
+          mediaType: "image",
+          mediaUrl: "/custom-animations/arcane-blade/arcane-blade-explosion-hd.png",
+          foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-explosion-hd.png",
+          animationMode: "arcane-explosion",
+          proceduralStyle: "arcane-explosion",
+          scale: 1.15,
+          speed: 1.0,
+          tint: "",
+          opacity: 0.96,
+          rotation: 0,
+          offsetX: 0,
+          offsetY: 0,
+          loop: false
+        }
+      }
+    };
+  }
+
+  /**
+   * Play & broadcast Altarion's Arcane Blade (Padrão) Horizontal Slash + On-Hit Impact VFX.
+   * Uses the live Workshop configuration if customized, or falls back seamlessly to the bundled HD preset.
+   */
+  static broadcastAndPlayArcaneBladeHit(casterActor, item, { targetPoints = null } = {}) {
+    if (!casterActor || !canvas?.ready) return;
+    const itemRef = item || { name: "Arcane Blade", id: "arcane-blade" };
+    const resolved = this.resolveItemVfxConfig(casterActor, itemRef, "default");
+    const fallback = this.getDefaultArcaneBladeConfigs().default;
+    const trail = resolved?.trail || fallback.trail;
+    const area = resolved?.area || fallback.area;
+
+    const dedupeKey = `${casterActor.id}:arcane-blade:default`;
+    const now = Date.now();
+    if (now - (this._recentTriggers.get(dedupeKey) || 0) < 700) return;
+    this._recentTriggers.set(dedupeKey, now);
+
+    const casterCenter = this._getActorTokenCenter(casterActor);
+    const destinations = Array.isArray(targetPoints) && targetPoints.length > 0
+      ? targetPoints
+      : this._resolveTargetCenters(casterCenter);
+    if (!destinations.length) return;
+
+    const fromPt = casterCenter || destinations[0];
+    for (const dest of destinations) {
+      const payload = {
+        sceneId: canvas.scene?.id || "",
+        loopGroupKey: `${casterActor.id}:arcane-blade`,
+        actorId: casterActor.id,
+        itemName: "Arcane Blade",
+        variantKey: "default",
+        trail,
+        area,
+        from: { x: fromPt.x, y: fromPt.y },
+        to: { x: dest.x, y: dest.y }
+      };
+      this.playPayloadLocally(payload);
+      if (game.socket) {
+        game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: payload });
+      }
+    }
+  }
+
+  /**
+   * Play & broadcast Altarion's Arcane Blade Movement Detonation Explosion VFX on the moved token.
+   */
+  static broadcastAndPlayArcaneBladeMovement(casterActor, destCenter) {
+    if (!destCenter || !canvas?.ready) return;
+    const itemRef = { name: "Arcane Blade", id: "arcane-blade" };
+    const resolved = casterActor ? this.resolveItemVfxConfig(casterActor, itemRef, "movement") : null;
+    const fallback = this.getDefaultArcaneBladeConfigs().movement;
+    const area = (resolved?.variantKey === "movement" && resolved?.area) ? resolved.area : fallback.area;
+
+    const payload = {
+      sceneId: canvas.scene?.id || "",
+      loopGroupKey: `${casterActor?.id || "altarion"}:arcane-blade:movement`,
+      actorId: casterActor?.id || "",
+      itemName: "Arcane Blade",
+      variantKey: "movement",
+      trail: null,
+      area,
+      from: { x: destCenter.x, y: destCenter.y },
+      to: { x: destCenter.x, y: destCenter.y }
+    };
+    this.playPayloadLocally(payload);
+    if (game.socket) {
+      game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: payload });
     }
   }
 

@@ -1859,6 +1859,24 @@ export class AltarionAutomationManager {
         await this.applyLinkedCastingSpellEffects(item, activity, recipientActors);
       }
 
+      // 0a. Arcane Blade direct spell activation ("Cast Arcane Blade" activity):
+      //     If Altarion casts Arcane Blade directly from the spellbook against a targeted enemy,
+      //     apply the "Arcane Blade (Sheathed)" status effect + play the HD Slash & Impact VFX!
+      if (
+        this.isAltarion(actor) &&
+        (Boolean(item.flags?.["altarion-aitusa"]?.isArcaneBladeSpell) || itemNameLower === "arcane blade") &&
+        activity?._id !== "arcaneBladeMove1" &&
+        !String(activity?.name || "").toLowerCase().includes("movement")
+      ) {
+        const charLvl = Math.max(1, Number(actor.system?.details?.level ?? 4));
+        const moveDice = Math.floor((charLvl + 1) / 6) + 1;
+        await this.handleArcaneBladeHitTrigger(actor, {
+          moveDice,
+          damageType: "force",
+          bladeName: "Arcane Blade"
+        });
+      }
+
       // 0b. Arcane Armor (Altarion / Aitusa), Shadow Armor (Kyrion), & Armor of Agathys (Parva / others):
       //     Automatically apply 5 * Slot Level Temporary Hit Points AND 1-hour status effect (with Linked Casting & Combining Magical Effects)!
       const isArcaneArmor =
@@ -3657,7 +3675,7 @@ export class AltarionAutomationManager {
     // Track Token movement on Canvas for Warding Bond (60 ft limit) & Spirit Guardians (moving 15 ft aura + entry/exit).
     // Listens to BOTH `updateToken` (with explicit `changed.x` / `changed.y` destination overrides) and Foundry V13's
     // `moveToken` hook so detection ALWAYS uses committed destination coordinates with ZERO movement lag!
-    const handleMovedTokenDoc = async (tokenDoc, destX, destY) => {
+    const handleMovedTokenDoc = async (tokenDoc, destX, destY, { prevX = null, prevY = null, options = null } = {}) => {
       if (!tokenDoc || !canvas?.ready || !canvas?.scene) return;
       const resolvedX = destX ?? tokenDoc._source?.x ?? tokenDoc.x ?? 0;
       const resolvedY = destY ?? tokenDoc._source?.y ?? tokenDoc.y ?? 0;
@@ -3671,9 +3689,20 @@ export class AltarionAutomationManager {
       const positionOverrides = new Map([[tokenDoc.id, { x: resolvedX, y: resolvedY }]]);
       await this.checkWardingBondTokenDistanceOnMove(tokenDoc, positionOverrides);
       await this.handleSpiritGuardiansTokenMove(tokenDoc, positionOverrides);
+      await this.handleArcaneBladeTokenMove(tokenDoc, { prevX, prevY, destX: resolvedX, destY: resolvedY, options });
     };
 
-    Hooks.on("updateToken", async (tokenDoc, changed, _options, userId) => {
+    Hooks.on("preUpdateToken", (tokenDoc, changed, options) => {
+      try {
+        if (!tokenDoc || (!("x" in changed) && !("y" in changed))) return;
+        options._coriaPrevPos = {
+          x: Number(tokenDoc._source?.x ?? tokenDoc.x ?? 0),
+          y: Number(tokenDoc._source?.y ?? tokenDoc.y ?? 0)
+        };
+      } catch (_e) {}
+    });
+
+    Hooks.on("updateToken", async (tokenDoc, changed, options, userId) => {
       try {
         if (!("x" in changed) && !("y" in changed) && !("elevation" in changed)) return;
         if (!canvas?.ready || !canvas?.scene) return;
@@ -3681,13 +3710,18 @@ export class AltarionAutomationManager {
 
         const destX = "x" in changed ? changed.x : tokenDoc._source?.x;
         const destY = "y" in changed ? changed.y : tokenDoc._source?.y;
-        await handleMovedTokenDoc(tokenDoc, destX, destY);
+        const prevPos = options?._coriaPrevPos || null;
+        await handleMovedTokenDoc(tokenDoc, destX, destY, {
+          prevX: prevPos?.x ?? null,
+          prevY: prevPos?.y ?? null,
+          options
+        });
       } catch (err) {
         console.warn("[Altarion & Aitusa] Error in updateToken hook:", err);
       }
     });
 
-    Hooks.on("moveToken", async (tokenDoc, movement, _operation, user) => {
+    Hooks.on("moveToken", async (tokenDoc, movement, operation, user) => {
       try {
         if (!canvas?.ready || !canvas?.scene) return;
         const userId = typeof user === "string" ? user : user?.id;
@@ -3695,7 +3729,13 @@ export class AltarionAutomationManager {
 
         const destX = movement?.destination?.x ?? tokenDoc._source?.x;
         const destY = movement?.destination?.y ?? tokenDoc._source?.y;
-        await handleMovedTokenDoc(tokenDoc, destX, destY);
+        const prevX = movement?.origin?.x ?? null;
+        const prevY = movement?.origin?.y ?? null;
+        await handleMovedTokenDoc(tokenDoc, destX, destY, {
+          prevX,
+          prevY,
+          options: operation || movement || null
+        });
       } catch (err) {
         console.warn("[Altarion & Aitusa] Error in moveToken hook:", err);
       }
@@ -8045,6 +8085,22 @@ export class AltarionAutomationManager {
             if (targetActor) {
               await this._applyHexbladesCurseToTargetActor(targetActor, p);
             }
+          } else if (payload?.type === "coriaApplyArcaneBladeStatus") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
+            if (targetActor) {
+              await this._applyArcaneBladeSheathedToTargetActor(targetActor, p);
+            }
+          } else if (payload?.type === "coriaTriggerArcaneBladeMove") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
+            const effect = targetActor?.effects?.get(p.effectId) ||
+              targetActor?.effects?.find(e => !e.disabled && (e.flags?.["altarion-aitusa"]?.isArcaneBladeSheathed || e.flags?.["altarion-aitusa"]?.statusId === "arcane-blade-sheathed"));
+            if (targetActor && effect) {
+              await this._executeArcaneBladeMovementDetonation(targetActor, effect, {
+                destCenter: p.destCenter || null
+              });
+            }
           } else if (payload?.type === "coriaCleanupSpellStatusByCaster") {
             const p = payload.params || {};
             if (p.statusId && p.casterActorId) {
@@ -11560,6 +11616,323 @@ export class AltarionAutomationManager {
     } finally {
       this._syncingSpellSlots = false;
     }
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  ARCANE BLADE — AUTOMATIC STATUS EFFECT, MOVEMENT TRIGGER & UNDO/RE-APPLY  */
+  /* -------------------------------------------------------------------------- */
+
+  static _arcaneBladeHitDebounce = new Map();
+  static _arcaneBladeTriggeredEffects = new Set();
+
+  /**
+   * Called whenever Altarion hits a target with Arcane Blade (via Ancestral Weapon damage roll with
+   * Arcane Blade checked, OR via casting Arcane Blade spell directly).
+   * - Applies the `Arcane Blade (Sheathed)` status effect until the start of Altarion's next turn.
+   * - Plays the bespoke HD Arcane Blade (Padrão) Horizontal Slash Trail + On-Hit Impact Area VFX.
+   * - Posts a concise combat card confirming which target(s) are sheathed in unstable arcane energy.
+   */
+  static async handleArcaneBladeHitTrigger(
+    casterActor,
+    { moveDice = null, damageType = "force", bladeName = "Arcane Blade", targetTokens = null } = {}
+  ) {
+    if (!casterActor) return;
+    const now = Date.now();
+    const prevTs = this._arcaneBladeHitDebounce.get(casterActor.id) || 0;
+    if (now - prevTs < 500) return;
+    this._arcaneBladeHitDebounce.set(casterActor.id, now);
+
+    const charLvl = Math.max(1, Number(casterActor.system?.details?.level ?? 4));
+    const resolvedMoveDice = Math.max(1, Number(moveDice || (Math.floor((charLvl + 1) / 6) + 1)));
+
+    const candidateTokens = Array.isArray(targetTokens) && targetTokens.length > 0
+      ? targetTokens
+      : Array.from(game.user?.targets || []).filter(t => t?.actor && t.actor.id !== casterActor.id);
+
+    const appliedNames = [];
+    const targetPoints = [];
+
+    for (const tok of candidateTokens) {
+      const targetActor = tok?.actor;
+      if (!targetActor || targetActor.id === casterActor.id) continue;
+
+      const payload = {
+        targetActorId: targetActor.id,
+        targetUuid: targetActor.uuid,
+        casterActorId: casterActor.id,
+        casterUuid: casterActor.uuid,
+        casterName: casterActor.name,
+        moveDice: resolvedMoveDice,
+        damageType,
+        bladeName,
+        img: "modules/altarion-aitusa/dr_icons/arcane-blade.jpg"
+      };
+
+      if (targetActor.isOwner) {
+        await this._applyArcaneBladeSheathedToTargetActor(targetActor, payload);
+      } else if (game.socket && game.users?.activeGM) {
+        game.socket.emit("module.altarion-aitusa", {
+          type: "coriaApplyArcaneBladeStatus",
+          params: payload
+        });
+      }
+
+      appliedNames.push(tok.name || targetActor.name);
+      if (tok.center) {
+        targetPoints.push({ x: tok.center.x, y: tok.center.y });
+      }
+    }
+
+    // Play the bespoke HD Arcane Blade (Padrão) Horizontal Slash + On-Hit Impact VFX!
+    try {
+      const arcaneBladeItem =
+        casterActor.items?.find(i => String(i.name || "").trim().toLowerCase() === "arcane blade") || {
+          name: "Arcane Blade",
+          id: "arcane-blade"
+        };
+      globalThis.CoriaWorkshopVfx?.broadcastAndPlayArcaneBladeHit?.(casterActor, arcaneBladeItem, {
+        targetPoints: targetPoints.length > 0 ? targetPoints : null
+      });
+    } catch (_vfxErr) {}
+
+    if (appliedNames.length > 0) {
+      await this.sendMinimalistFeatureCard(casterActor, {
+        icon: "fa-bolt",
+        title: `${bladeName} — Status Ativo (${resolvedMoveDice}d8 Force)`,
+        bodyHtml: `
+          <strong>${foundry.utils.escapeHTML(appliedNames.join(", "))}</strong> foi envolvido em energia arcana instável por <strong>${foundry.utils.escapeHTML(casterActor.name)}</strong>!<br>
+          &bull; <strong>Duração:</strong> Até o início do próximo turno de <strong>${foundry.utils.escapeHTML(casterActor.name)}</strong>.<br>
+          &bull; <strong>Gatilho Automático:</strong> Se o alvo se mover 5 ft ou mais enquanto o status estiver ativo, <strong>${resolvedMoveDice}d8 Force</strong> será rolado e aplicado automaticamente (com card de <em>Undo</em> e <em>Re-apply</em>).
+        `,
+        flags: {
+          isArcaneBladeSheathedCard: true,
+          chatChannel: "combat"
+        }
+      });
+    } else {
+      await this.sendMinimalistFeatureCard(casterActor, {
+        icon: "fa-bolt",
+        title: `${bladeName} — Sem Alvo Marcado (${resolvedMoveDice}d8 Force)`,
+        bodyHtml: `
+          Nenhum token estava marcado como <strong>Target</strong> ao rolar o dano de <strong>${bladeName}</strong>.<br>
+          &bull; Marque o inimigo como Target na próxima vez para aplicar o status automático, ou use o botão abaixo se precisar rolar manualmente:
+        `,
+        buttonsHtml: `
+          <button type="button" class="coria-blade-move-roll-btn coria-min-card-btn-primary"
+                  data-formula="${resolvedMoveDice}d8"
+                  data-dmg-type="${damageType}"
+                  data-blade-name="${bladeName}"
+                  data-actor-id="${casterActor.id}"
+                  style="width:100%;">
+            <i class="fas fa-dice-d20"></i> Roll Movement Damage (${resolvedMoveDice}d8 Force)
+          </button>
+        `,
+        flags: {
+          isArcaneBladeSheathedCard: true,
+          chatChannel: "combat"
+        }
+      });
+    }
+  }
+
+  static async _applyArcaneBladeSheathedToTargetActor(
+    targetActor,
+    {
+      casterActorId = "",
+      casterUuid = "",
+      casterName = "Altarion",
+      moveDice = 1,
+      damageType = "force",
+      bladeName = "Arcane Blade",
+      img = "modules/altarion-aitusa/dr_icons/arcane-blade.jpg"
+    } = {}
+  ) {
+    if (!targetActor || !targetActor.isOwner) return null;
+    const dmgLabel = damageType === "necrotic" ? "Necrotic" : "Force";
+    return await this.applyOrUpdateStatusEffect(targetActor, {
+      statusId: "arcane-blade-sheathed",
+      name: `${bladeName} (${moveDice}d8 ${dmgLabel})`,
+      img: img || "modules/altarion-aitusa/dr_icons/arcane-blade.jpg",
+      description: `<p><strong>${foundry.utils.escapeHTML(bladeName)}:</strong> Envolvido em energia arcana instável até o início do próximo turno de <strong>${foundry.utils.escapeHTML(casterName)}</strong>. Se mover 5 ft ou mais enquanto este efeito estiver ativo, sofre automaticamente <strong>${moveDice}d8 ${dmgLabel}</strong> e o efeito se encerra.</p>`,
+      changes: [],
+      durationRounds: 1,
+      durationTurns: 1,
+      expiresAtStartOfTurnOf: casterActorId || null,
+      extraFlags: {
+        isArcaneBladeSheathed: true,
+        casterActorId,
+        casterUuid,
+        casterName,
+        moveDice: Math.max(1, Number(moveDice || 1)),
+        damageType,
+        bladeName
+      }
+    });
+  }
+
+  /**
+   * Called from `updateToken` and `moveToken` when a token moves on the canvas.
+   * If the moved token has the `arcane-blade-sheathed` status effect and actually moved >= ~5 ft
+   * (and was not teleported), automatically removes the status, rolls & applies Force damage,
+   * fires the Movement Explosion HD VFX, and posts a chat card with Undo & Re-apply buttons!
+   */
+  static async handleArcaneBladeTokenMove(tokenDoc, { prevX = null, prevY = null, destX = null, destY = null, options = null } = {}) {
+    if (!tokenDoc?.actor || !canvas?.ready || !canvas?.scene) return;
+    if (options?.teleport === true) return;
+
+    const targetActor = tokenDoc.actor;
+    const eff = targetActor.effects?.find(
+      e =>
+        !e.disabled &&
+        (e.flags?.["altarion-aitusa"]?.isArcaneBladeSheathed ||
+          e.flags?.["altarion-aitusa"]?.statusId === "arcane-blade-sheathed")
+    );
+    if (!eff) return;
+
+    const gridSize = Number(canvas.scene?.grid?.size || 100);
+    const rx = Number.isFinite(destX) ? destX : Number(tokenDoc._source?.x ?? tokenDoc.x ?? 0);
+    const ry = Number.isFinite(destY) ? destY : Number(tokenDoc._source?.y ?? tokenDoc.y ?? 0);
+    if (Number.isFinite(prevX) && Number.isFinite(prevY)) {
+      const movedPx = Math.hypot(rx - prevX, ry - prevY);
+      if (movedPx < gridSize * 0.45) return;
+    }
+
+    // Atomic per-effect deduplication so updateToken + moveToken never trigger twice
+    if (this._arcaneBladeTriggeredEffects.has(eff.id)) return;
+    this._arcaneBladeTriggeredEffects.add(eff.id);
+    setTimeout(() => this._arcaneBladeTriggeredEffects.delete(eff.id), 4500);
+
+    const tokW = Number(tokenDoc.width || 1) * gridSize;
+    const tokH = Number(tokenDoc.height || 1) * gridSize;
+    const destCenter = { x: rx + tokW / 2, y: ry + tokH / 2 };
+
+    if (!targetActor.isOwner && !game.user?.isGM) {
+      if (game.socket && game.users?.activeGM) {
+        game.socket.emit("module.altarion-aitusa", {
+          type: "coriaTriggerArcaneBladeMove",
+          params: {
+            targetActorId: targetActor.id,
+            targetUuid: targetActor.uuid,
+            effectId: eff.id,
+            destCenter
+          }
+        });
+      }
+      return;
+    }
+
+    await this._executeArcaneBladeMovementDetonation(targetActor, eff, { tokenDoc, destCenter });
+  }
+
+  static async _executeArcaneBladeMovementDetonation(targetActor, effect, { tokenDoc = null, destCenter = null } = {}) {
+    if (!targetActor || !effect) return;
+    const flags = effect.flags?.["altarion-aitusa"] || {};
+    const moveDice = Math.max(1, Number(flags.moveDice || 1));
+    const damageType = String(flags.damageType || "force").toLowerCase();
+    const dmgLabel = damageType === "necrotic" ? "Necrotic" : "Force";
+    const bladeName = String(flags.bladeName || "Arcane Blade");
+    const casterName = String(flags.casterName || "Altarion");
+    const casterActor =
+      (flags.casterActorId && game.actors?.get(flags.casterActorId)) ||
+      (flags.casterUuid ? await fromUuid(flags.casterUuid).catch(() => null) : null) ||
+      null;
+
+    // 1. Remove the status effect immediately so the spell ends upon detonation
+    try {
+      await this.safeDeleteActorEffects(targetActor, [effect.id]);
+    } catch (_e) {}
+
+    // 2. Roll movement damage automatically (+ Dice So Nice 3D roll)
+    const formula = `${moveDice}d8`;
+    const moveRoll = await new Roll(formula).evaluate();
+    if (game.dice3d?.showForRoll) {
+      try {
+        await game.dice3d.showForRoll(moveRoll, game.user, true);
+      } catch (_e) {}
+    }
+    const rolledAmt = Math.max(1, Number(moveRoll.total || 1));
+
+    // 3. Fire the bespoke HD Arcane Blade Movement Explosion VFX at the token's destination!
+    try {
+      const resolvedDest =
+        destCenter ||
+        tokenDoc?.object?.center ||
+        this.getActorCanvasToken(targetActor)?.center ||
+        null;
+      if (resolvedDest) {
+        globalThis.CoriaWorkshopVfx?.broadcastAndPlayArcaneBladeMovement?.(casterActor, resolvedDest);
+      }
+    } catch (_vfxErr) {}
+
+    // 4. Auto-apply Force damage to the moved creature & capture damage layers for exact Undo/Re-apply!
+    const applyRes = await this.applyRetaliationDamageToTarget({
+      attackerUuid: targetActor.uuid,
+      attackerActorId: targetActor.id,
+      damage: rolledAmt,
+      damageType,
+      armorLabel: `${bladeName} (Movimento)`
+    });
+
+    const autoApplied = Boolean(applyRes?.applied);
+    const targetDisplayName = tokenDoc?.name || targetActor.name || "Criatura";
+
+    // 5. Post combat chat card with working Undo (+X HP) and Re-apply (X Force) buttons!
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor: casterActor || targetActor }),
+      content: `
+        <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
+          <div class="altarion-ward-header">
+            <i class="fas fa-explosion"></i>
+            <span>${foundry.utils.escapeHTML(bladeName)} — Dano de Movimentação (${rolledAmt} ${dmgLabel})</span>
+          </div>
+          <div class="altarion-ward-body">
+            <strong>${foundry.utils.escapeHTML(targetDisplayName)}</strong> se moveu enquanto envolvido pela energia arcana de <strong>${foundry.utils.escapeHTML(casterName)}</strong>!<br>
+            &bull; <strong>Rolagem (${formula} ${dmgLabel}):</strong> <strong class="coria-hl-failure"><span class="coria-custom-dmg-num">${rolledAmt}</span> ${dmgLabel}</strong> ${autoApplied ? "aplicado automaticamente!" : "(pendente de aplicação)"}<br>
+            &bull; O status <strong>${foundry.utils.escapeHTML(bladeName)}</strong> foi encerrado.
+          </div>
+          <div class="altarion-arcane-armor-btn-row">
+            <button type="button" class="altarion-arcane-armor-undo-btn"
+                    data-attacker-uuid="${targetActor.uuid}"
+                    data-attacker-id="${targetActor.id}"
+                    data-damage="${rolledAmt}"
+                    data-armor-label="${foundry.utils.escapeHTML(bladeName)}"
+                    ${autoApplied ? "" : "disabled"}>
+              <i class="fas fa-undo"></i> Undo (+${rolledAmt} HP)
+            </button>
+            <button type="button" class="altarion-arcane-armor-apply-btn"
+                    data-attacker-uuid="${targetActor.uuid}"
+                    data-attacker-id="${targetActor.id}"
+                    data-damage="${rolledAmt}"
+                    data-damage-type="${damageType}"
+                    data-armor-label="${foundry.utils.escapeHTML(bladeName)}">
+              <i class="fas fa-burst"></i> Re-apply ${rolledAmt} ${dmgLabel}
+            </button>
+          </div>
+        </div>
+      `,
+      flags: {
+        "altarion-aitusa": {
+          isArcaneBladeMovementCard: true,
+          chatChannel: "combat",
+          damageLayers: applyRes?.damageLayers || null,
+          coriaCustomDamage: {
+            cardKind: "blade-movement",
+            sourceName: `${bladeName} (Movement Damage)`,
+            attackerActorId: casterActor?.id || flags.casterActorId || "",
+            attackerUuid: casterActor?.uuid || flags.casterUuid || "",
+            attackerName: casterName,
+            targetActorId: targetActor.id,
+            targetUuid: targetActor.uuid,
+            targetName: targetDisplayName,
+            damageType,
+            damageTypeLabel: dmgLabel,
+            origDamage: rolledAmt,
+            currentDamage: rolledAmt,
+            autoApplied
+          }
+        }
+      }
+    });
   }
 }
 
