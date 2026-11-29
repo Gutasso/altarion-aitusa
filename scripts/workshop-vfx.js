@@ -429,6 +429,10 @@ export class CoriaWorkshopVfx {
       if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
 
       if (mode === "horizontal-slash") {
+        mainSp.anchor.set(0.5, 0.25);
+        echo1.anchor.set(0.5, 0.25);
+        if (echo2) echo2.anchor.set(0.5, 0.25);
+
         trailWrap = new PIXI.Container();
         trailMask = new PIXI.Graphics();
         trailWrap.mask = trailMask;
@@ -445,9 +449,9 @@ export class CoriaWorkshopVfx {
         );
         const swordTex = PIXI.Texture.from(swordUrl);
         swordGlowSp = makeLayerSprite(swordTex, 0xf472b6, true);
-        swordGlowSp.anchor.set(0.5, 0.9);
+        swordGlowSp.anchor.set(0.5, 0.88);
         swordSp = makeLayerSprite(swordTex, null, false);
-        swordSp.anchor.set(0.5, 0.9);
+        swordSp.anchor.set(0.5, 0.88);
         rig.addChild(swordGlowSp);
         rig.addChild(swordSp);
       } else {
@@ -526,14 +530,15 @@ export class CoriaWorkshopVfx {
           return;
         }
         const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp } = choreo;
-        const texW = Math.max(64, mainSp.texture?.width || 1024);
+        const texW =
+          mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 256 ? mainSp.texture.width : 1024;
         const p = isLoop ? normT % 1 : Math.min(1, Math.max(0, normT));
         fxG.clear();
 
         if (cMode === "horizontal-slash") {
           const userScale = Number(config.scale ?? 1) || 1;
-          const bladeLen = Math.max(115 * scaleGridFactor, Math.min(195 * scaleGridFactor, dist > 12 ? dist * 1.05 : 135 * scaleGridFactor)) * userScale;
-          rig.x = dist > 12 ? Math.max(0, dist - bladeLen * 0.66) : 0;
+          const bladeLen = Math.max(120 * scaleGridFactor, Math.min(200 * scaleGridFactor, dist > 12 ? dist * 1.08 : 140 * scaleGridFactor)) * userScale;
+          rig.x = dist > 12 ? Math.max(0, dist - bladeLen * 0.72) : 0;
           rig.y = 0;
 
           const startAng = 1.32;
@@ -661,16 +666,17 @@ export class CoriaWorkshopVfx {
           }
 
           if (swordSp && swordGlowSp) {
-            const swTexH = Math.max(64, swordSp.texture?.height || 1024);
-            const swordScale = (bladeLen * 1.18 / swTexH) * (0.78 + 0.22 * matP);
+            const swTexH =
+              swordSp.texture?.baseTexture?.valid && swordSp.texture.height >= 256 ? swordSp.texture.height : 1024;
+            const swordScale = (bladeLen * 1.24 / swTexH) * (0.78 + 0.22 * matP);
             swordSp.rotation = curAng + Math.PI / 2;
             swordSp.scale.set(swordScale);
             swordSp.alpha = swordFade;
             swordSp.tint = customTint || 0xffffff;
 
             swordGlowSp.rotation = curAng + Math.PI / 2;
-            swordGlowSp.scale.set(swordScale * 1.07);
-            swordGlowSp.alpha = swordFade * (0.45 + 0.35 * growFrac);
+            swordGlowSp.scale.set(swordScale * 1.08);
+            swordGlowSp.alpha = swordFade * (0.48 + 0.35 * growFrac);
             swordGlowSp.tint = customTint ? brightenHexInt(customTint, 0.25) : 0xf472b6;
           }
           return;
