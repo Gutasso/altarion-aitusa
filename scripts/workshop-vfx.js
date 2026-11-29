@@ -145,8 +145,11 @@ export class CoriaWorkshopVfx {
       return `modules/dnd5e-animations-master/${s.slice("/foundry-assets/dnd5e-animations/".length)}`;
     }
     if (s.startsWith("/foundry-assets/jb2a/")) {
-      const modId = game.modules?.has("JB2A_DnD5e") ? "JB2A_DnD5e" : "jb2a_patreon";
-      return `modules/${modId}/${s.slice("/foundry-assets/jb2a/".length)}`;
+      const subPath = s.slice("/foundry-assets/jb2a/".length);
+      if (game.modules?.has("JB2A_DnD5e")) return `modules/JB2A_DnD5e/${subPath}`;
+      if (game.modules?.has("jb2a_patreon")) return `modules/jb2a_patreon/${subPath}`;
+      // Stream directly from Workshop server when a player doesn't have JB2A installed locally!
+      return `${this.getWorkshopBaseUrl()}${s}`;
     }
     if (s.startsWith("/")) {
       return `${this.getWorkshopBaseUrl()}${s}`;
@@ -291,14 +294,39 @@ export class CoriaWorkshopVfx {
 
   static _ensureVfxLayer() {
     if (!canvas?.ready || !canvas?.stage) return null;
-    if (this._vfxLayer && !this._vfxLayer.destroyed && this._vfxLayer.parent) {
+    // Always mount on `canvas.interface` (world-space layer ABOVE ALL tokens, tiles, lighting, and weather in Foundry V13!)
+    const host =
+      (canvas.interface && typeof canvas.interface.addChild === "function" && canvas.interface) ||
+      (canvas.effects && typeof canvas.effects.addChild === "function" && canvas.effects) ||
+      canvas.primary ||
+      canvas.stage;
+
+    if (this._vfxLayer && !this._vfxLayer.destroyed && this._vfxLayer.parent === host) {
+      try {
+        if (host.children?.length > 1) {
+          host.setChildIndex(this._vfxLayer, host.children.length - 1);
+        }
+      } catch (_e) {}
       return this._vfxLayer;
     }
+
+    if (this._vfxLayer && !this._vfxLayer.destroyed && this._vfxLayer.parent) {
+      try {
+        this._vfxLayer.parent.removeChild(this._vfxLayer);
+      } catch (_e) {}
+    }
+
     const layer = new PIXI.Container();
     layer.name = "CoriaWorkshopVfxLayer";
     layer.eventMode = "none";
-    layer.zIndex = 950;
-    const host = canvas.primary || canvas.effects || canvas.stage;
+    layer.zIndex = 9999;
+    layer.sortLayer = 9999;
+    layer.elevation = 99999;
+    if ("sortableChildren" in host) {
+      try {
+        host.sortableChildren = true;
+      } catch (_e) {}
+    }
     host.addChild(layer);
     this._vfxLayer = layer;
     return layer;
@@ -368,7 +396,7 @@ export class CoriaWorkshopVfx {
     );
     const baseDurationSec =
       mode === "horizontal-slash"
-        ? 0.92
+        ? 1.0
         : mode === "arcane-impact"
           ? 0.66
           : mode === "arcane-explosion"
@@ -382,26 +410,54 @@ export class CoriaWorkshopVfx {
       const rig = new PIXI.Container();
       holder.addChild(rig);
 
-      const makeLayerSprite = (tintHex = null) => {
-        const sp = new PIXI.Sprite(tex);
+      const makeLayerSprite = (sourceTex, tintHex = null, useAdd = true) => {
+        const sp = new PIXI.Sprite(sourceTex);
         sp.anchor.set(0.5, 0.5);
-        if (PIXI.BLEND_MODES?.ADD !== undefined) sp.blendMode = PIXI.BLEND_MODES.ADD;
+        if (useAdd && PIXI.BLEND_MODES?.ADD !== undefined) sp.blendMode = PIXI.BLEND_MODES.ADD;
         if (tintHex) sp.tint = tintHex;
         return sp;
       };
 
-      const mainSp = makeLayerSprite();
-      const echo1 = makeLayerSprite(mode === "horizontal-slash" ? 0xf472b6 : 0xe879f9);
-      const echo2 = mode === "horizontal-slash" ? makeLayerSprite(0x9333ea) : null;
+      let trailWrap = null;
+      let trailMask = null;
+      let swordSp = null;
+      let swordGlowSp = null;
+      const mainSp = makeLayerSprite(tex);
+      const echo1 = makeLayerSprite(tex, mode === "horizontal-slash" ? 0xf472b6 : 0xe879f9);
+      const echo2 = mode === "horizontal-slash" ? makeLayerSprite(tex, 0x9333ea) : null;
       const fxG = new PIXI.Graphics();
       if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
 
-      if (echo2) rig.addChild(echo2);
-      rig.addChild(echo1);
-      rig.addChild(mainSp);
-      rig.addChild(fxG);
+      if (mode === "horizontal-slash") {
+        trailWrap = new PIXI.Container();
+        trailMask = new PIXI.Graphics();
+        trailWrap.mask = trailMask;
+        if (echo2) trailWrap.addChild(echo2);
+        trailWrap.addChild(echo1);
+        trailWrap.addChild(mainSp);
+        rig.addChild(trailWrap);
+        rig.addChild(trailMask);
+        rig.addChild(fxG);
 
-      const sparkCount = mode === "arcane-impact" ? 12 : 24;
+        const swordUrl = this.resolveMediaUrl(
+          config.secondaryMediaUrl || "/custom-animations/arcane-blade/arcane-blade-greatsword-hd.png",
+          config.secondaryFoundryFallbackUrl || "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-greatsword-hd.png"
+        );
+        const swordTex = PIXI.Texture.from(swordUrl);
+        swordGlowSp = makeLayerSprite(swordTex, 0xf472b6, true);
+        swordGlowSp.anchor.set(0.5, 0.9);
+        swordSp = makeLayerSprite(swordTex, null, false);
+        swordSp.anchor.set(0.5, 0.9);
+        rig.addChild(swordGlowSp);
+        rig.addChild(swordSp);
+      } else {
+        if (echo2) rig.addChild(echo2);
+        rig.addChild(echo1);
+        rig.addChild(mainSp);
+        rig.addChild(fxG);
+      }
+
+      const sparkCount = mode === "arcane-impact" ? 12 : 26;
       const sparks = [];
       for (let i = 0; i < sparkCount; i++) {
         const s1 = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
@@ -414,7 +470,7 @@ export class CoriaWorkshopVfx {
           isPink: i % 2 === 0
         });
       }
-      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode };
+      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode, trailWrap, trailMask, swordSp, swordGlowSp };
     } else if ((config.mediaType === "image" || config.mediaType === "video") && mediaUrl) {
       if (config.mediaType === "video") {
         videoEl = document.createElement("video");
@@ -469,64 +525,132 @@ export class CoriaWorkshopVfx {
           stop();
           return;
         }
-        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode } = choreo;
+        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp } = choreo;
         const texW = Math.max(64, mainSp.texture?.width || 1024);
         const p = isLoop ? normT % 1 : Math.min(1, Math.max(0, normT));
         fxG.clear();
 
         if (cMode === "horizontal-slash") {
-          const targetPx = Math.max(150 * scaleGridFactor, Math.min(270 * scaleGridFactor, dist > 12 ? dist * 1.45 : 185 * scaleGridFactor)) * (Number(config.scale ?? 1) || 1);
-          const baseScale = targetPx / texW;
-          rig.x = dist > 12 ? dist * 0.72 : 0;
+          const userScale = Number(config.scale ?? 1) || 1;
+          const bladeLen = Math.max(115 * scaleGridFactor, Math.min(195 * scaleGridFactor, dist > 12 ? dist * 1.05 : 135 * scaleGridFactor)) * userScale;
+          rig.x = dist > 12 ? Math.max(0, dist - bladeLen * 0.66) : 0;
           rig.y = 0;
 
-          const swingP = Math.min(1, p / 0.36);
-          const swingEase = 1 - Math.pow(1 - swingP, 3);
-          const baseRot = -Math.PI / 2;
-          const sweepStart = -1.18;
-          const sweepEnd = 0.74;
-          const curSweep = sweepStart + (sweepEnd - sweepStart) * swingEase;
+          const startAng = 1.32;
+          const endAng = -1.32;
+          const matP = Math.min(1, p / 0.1);
+          const swingRaw = p <= 0.08 ? 0 : Math.min(1, (p - 0.08) / 0.42);
+          const swingEase =
+            swingRaw < 0.5
+              ? 2 * swingRaw * swingRaw
+              : 1 - Math.pow(-2 * swingRaw + 2, 2) / 2;
+          const followExtra = p > 0.5 ? Math.min(1, (p - 0.5) / 0.25) * -0.14 : 0;
+          const curAng = startAng + (endAng - startAng) * swingEase + followExtra;
+          const sweptSpan = Math.max(0, startAng - curAng);
+          const growFrac = Math.min(1, sweptSpan / (startAng - endAng));
 
-          const enterAlpha = p < 0.06 ? p / 0.06 : 1;
-          const mainFade = p < 0.34 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.34) / 0.66), 1.45);
-          mainSp.rotation = baseRot + curSweep;
-          mainSp.scale.set(baseScale * (0.72 + 0.36 * swingEase), baseScale * (0.86 + 0.2 * Math.sin(swingP * Math.PI)));
-          mainSp.alpha = enterAlpha * mainFade;
+          const trailFade = p < 0.52 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.52) / 0.48), 1.4);
+          const swordFade =
+            p < 0.1
+              ? matP
+              : p < 0.6
+                ? 1
+                : Math.pow(Math.max(0, 1 - (p - 0.6) / 0.4), 1.35);
+
+          if (trailMask) {
+            trailMask.clear();
+            if (sweptSpan > 0.03) {
+              const maskR = bladeLen * 1.65;
+              trailMask.beginFill(0xffffff, 1);
+              trailMask.moveTo(0, 0);
+              const steps = 22;
+              for (let i = 0; i <= steps; i++) {
+                const a = startAng - (sweptSpan * i) / steps;
+                trailMask.lineTo(Math.cos(a) * maskR, Math.sin(a) * maskR);
+              }
+              trailMask.closePath();
+              trailMask.endFill();
+            }
+          }
+
+          const slashDiameter = bladeLen * (1.85 + 0.35 * growFrac);
+          const baseSlashScale = slashDiameter / texW;
+          const growthOpacity = Math.pow(growFrac, 0.72);
+
+          mainSp.rotation = -Math.PI / 2;
+          mainSp.scale.set(baseSlashScale);
+          mainSp.alpha = growthOpacity * trailFade * 0.96;
           mainSp.tint = customTint || 0xffffff;
 
-          const lag1P = Math.max(0, Math.min(1, (p - 0.055) / 0.38));
-          const lag1Ease = 1 - Math.pow(1 - lag1P, 3);
-          const lag1Fade = p < 0.055 ? 0 : p < 0.42 ? 0.72 : Math.pow(Math.max(0, 1 - (p - 0.42) / 0.58), 1.25) * 0.72;
-          echo1.rotation = baseRot + sweepStart + (sweepEnd - sweepStart) * lag1Ease;
-          echo1.scale.set(baseScale * (0.76 + 0.34 * lag1Ease), baseScale * 0.98);
-          echo1.alpha = lag1Fade;
+          echo1.rotation = -Math.PI / 2 + 0.08;
+          echo1.scale.set(baseSlashScale * 1.06);
+          echo1.alpha = growthOpacity * trailFade * 0.62;
           echo1.tint = customTint ? brightenHexInt(customTint, 0.2) : 0xf472b6;
 
           if (echo2) {
-            const lag2P = Math.max(0, Math.min(1, (p - 0.115) / 0.42));
-            const lag2Ease = 1 - Math.pow(1 - lag2P, 3);
-            const lag2Fade = p < 0.115 ? 0 : p < 0.48 ? 0.52 : Math.pow(Math.max(0, 1 - (p - 0.48) / 0.52), 1.15) * 0.52;
-            echo2.rotation = baseRot + sweepStart + (sweepEnd - sweepStart) * lag2Ease;
-            echo2.scale.set(baseScale * (0.82 + 0.32 * lag2Ease), baseScale * 1.05);
-            echo2.alpha = lag2Fade;
-            echo2.tint = customTint ? darkenHexInt(customTint, 0.85) : 0xa855f7;
+            echo2.rotation = -Math.PI / 2 - 0.06;
+            echo2.scale.set(baseSlashScale * 1.12);
+            echo2.alpha = growthOpacity * trailFade * 0.48;
+            echo2.tint = customTint ? darkenHexInt(customTint, 0.85) : 0x9333ea;
           }
 
-          const arcR = targetPx * 0.38;
           const cPink = customTint || 0xf472b6;
-          const cViolet = customTint ? darkenHexInt(customTint, 0.8) : 0xa855f7;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.78) : 0xa855f7;
+          const cCore = customTint ? brightenHexInt(customTint, 0.75) : 0xfdf2f8;
+
+          if (sweptSpan > 0.04 && trailFade > 0.01) {
+            const segs = 26;
+            const outerR = bladeLen * 0.97;
+            const drawTaperedBand = (maxThickRatio, colorHex, alphaMult) => {
+              const outerPts = [];
+              const innerPts = [];
+              for (let i = 0; i <= segs; i++) {
+                const frac = i / segs;
+                const ang = startAng - sweptSpan * frac;
+                const thickness = Math.pow(frac, 1.35) * growFrac * bladeLen * maxThickRatio;
+                const rOut = outerR * (0.94 + 0.06 * frac);
+                const rIn = Math.max(bladeLen * 0.14, rOut - thickness);
+                outerPts.push([Math.cos(ang) * rOut, Math.sin(ang) * rOut]);
+                innerPts.push([Math.cos(ang) * rIn, Math.sin(ang) * rIn]);
+              }
+              fxG.lineStyle(0);
+              fxG.beginFill(colorHex, Math.min(1, alphaMult * trailFade * (0.35 + 0.65 * growFrac)));
+              fxG.moveTo(outerPts[0][0], outerPts[0][1]);
+              for (let i = 1; i <= segs; i++) fxG.lineTo(outerPts[i][0], outerPts[i][1]);
+              for (let i = segs; i >= 0; i--) fxG.lineTo(innerPts[i][0], innerPts[i][1]);
+              fxG.closePath();
+              fxG.endFill();
+            };
+
+            drawTaperedBand(0.56, cViolet, 0.42);
+            drawTaperedBand(0.34, cPink, 0.62);
+            drawTaperedBand(0.11, cCore, 0.82);
+
+            fxG.lineStyle(Math.max(1.5, 3.2 * effScale * growFrac), cCore, 0.92 * trailFade * growFrac);
+            for (let i = 0; i <= segs; i++) {
+              const frac = i / segs;
+              const ang = startAng - sweptSpan * frac;
+              const r = outerR * (0.94 + 0.06 * frac);
+              const px = Math.cos(ang) * r;
+              const py = Math.sin(ang) * r;
+              if (i === 0) fxG.moveTo(px, py);
+              else fxG.lineTo(px, py);
+            }
+            fxG.lineStyle(0);
+          }
+
           for (const s of sparks) {
-            const spawnP = 0.04 + s.f1 * 0.32;
-            if (p < spawnP) continue;
-            const age = Math.min(1, (p - spawnP) / (0.48 + s.f2 * 0.25));
+            const spawnSwing = 0.05 + s.f1 * 0.92;
+            if (swingEase < spawnSwing) continue;
+            const age = Math.min(1, Math.max(0, (p - (0.08 + spawnSwing * 0.42)) / (0.42 + s.f2 * 0.28)));
             if (age >= 1) continue;
-            const ang = sweepStart + (sweepEnd - sweepStart) * s.f1;
-            const rad = arcR * (0.76 + s.f2 * 0.44) + age * (18 + s.f3 * 24) * effScale;
+            const ang = startAng + (endAng - startAng) * spawnSwing;
+            const rad = bladeLen * (0.58 + s.f2 * 0.42) + age * (14 + s.f3 * 22) * effScale;
             const sx = Math.cos(ang) * rad;
             const sy = Math.sin(ang) * rad;
-            const sa = (1 - age) * (0.65 + 0.35 * Math.sin(age * 16 + s.f3 * 6));
-            const sr = Math.max(1.2, (2.2 + s.f3 * 2.8) * effScale * (1 - age * 0.5));
-            fxG.beginFill(s.isPink ? cPink : cViolet, sa * 0.9);
+            const sa = (1 - age) * (0.65 + 0.35 * Math.sin(age * 16 + s.f3 * 6)) * (0.35 + 0.65 * spawnSwing);
+            const sr = Math.max(1.2, (1.8 + s.f3 * 2.6) * effScale * (0.5 + 0.6 * spawnSwing) * (1 - age * 0.45));
+            fxG.beginFill(s.isPink ? cPink : cViolet, sa * 0.92);
             fxG.drawCircle(sx, sy, sr);
             fxG.endFill();
             if (s.f2 > 0.55) {
@@ -534,6 +658,20 @@ export class CoriaWorkshopVfx {
               fxG.drawCircle(sx, sy, sr * 0.45);
               fxG.endFill();
             }
+          }
+
+          if (swordSp && swordGlowSp) {
+            const swTexH = Math.max(64, swordSp.texture?.height || 1024);
+            const swordScale = (bladeLen * 1.18 / swTexH) * (0.78 + 0.22 * matP);
+            swordSp.rotation = curAng + Math.PI / 2;
+            swordSp.scale.set(swordScale);
+            swordSp.alpha = swordFade;
+            swordSp.tint = customTint || 0xffffff;
+
+            swordGlowSp.rotation = curAng + Math.PI / 2;
+            swordGlowSp.scale.set(swordScale * 1.07);
+            swordGlowSp.alpha = swordFade * (0.45 + 0.35 * growFrac);
+            swordGlowSp.tint = customTint ? brightenHexInt(customTint, 0.25) : 0xf472b6;
           }
           return;
         }
@@ -644,12 +782,25 @@ export class CoriaWorkshopVfx {
       }
 
       if (sprite) {
-        if (channel === "trail" && dist > 10 && sprite.texture?.width > 0) {
-          sprite.scale.set(dist / sprite.texture.width, effScale * 0.55);
-        } else if (sprite.texture?.width > 0) {
-          const baseNorm = 96 / sprite.texture.width;
-          const pulse = isLoop ? 0.96 + 0.04 * Math.sin(elapsedSec * 3.2) : 1;
-          sprite.scale.set(baseNorm * effScale * pulse);
+        const tw = videoEl ? (videoEl.videoWidth || sprite.texture?.width || 0) : (sprite.texture?.width || 0);
+        const th = videoEl ? (videoEl.videoHeight || sprite.texture?.height || 0) : (sprite.texture?.height || 0);
+        if (tw > 0 && th > 0) {
+          if (channel === "trail") {
+            const targetLen = Math.max(125 * scaleGridFactor, dist > 10 ? dist : 160 * scaleGridFactor);
+            const aspect = tw / th;
+            if (aspect >= 1.5) {
+              const sx = targetLen / tw;
+              const sy = Math.min(sx * 1.15, (145 * effScale) / th);
+              sprite.scale.set(sx, Math.max(sy, sx * 0.55));
+            } else {
+              const norm = (Math.max(135 * scaleGridFactor, Math.min(230 * scaleGridFactor, targetLen * 1.15)) / Math.max(tw, th)) * (Number(config.scale ?? 1) || 1);
+              sprite.scale.set(norm);
+            }
+          } else {
+            const baseNorm = 165 / Math.max(tw, th);
+            const pulse = isLoop ? 0.96 + 0.04 * Math.sin(elapsedSec * 3.2) : 1;
+            sprite.scale.set(baseNorm * effScale * pulse);
+          }
         }
         if (videoEl && !isLoop && videoEl.ended) stop();
         else if (!videoEl && !isLoop && elapsedSec >= baseDurationSec * 1.4) stop();
@@ -834,10 +985,12 @@ export class CoriaWorkshopVfx {
       default: {
         trail: {
           animationId: "custom:arcane-blade-slash-hd",
-          animationName: "Arcane Blade — Horizontal Greatsword Slash (HD)",
+          animationName: "Arcane Blade — Espada Arcana & Corte Horizontal (HD)",
           mediaType: "image",
           mediaUrl: "/custom-animations/arcane-blade/arcane-blade-slash-hd.png",
+          secondaryMediaUrl: "/custom-animations/arcane-blade/arcane-blade-greatsword-hd.png",
           foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-slash-hd.png",
+          secondaryFoundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-greatsword-hd.png",
           animationMode: "horizontal-slash",
           proceduralStyle: "horizontal-slash",
           scale: 1.15,

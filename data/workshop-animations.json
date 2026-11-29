@@ -1,6 +1,6 @@
 {
   "worldId": "curated-default",
-  "exportedAt": "2026-11-28T23:00:00.000Z",
+  "exportedAt": "2026-11-29T00:30:00.000Z",
   "characters": {
     "altarion": {
       "arcane-blade": {
@@ -15,10 +15,12 @@
             "variantLabel": "Arcane Blade (Padrão)",
             "trail": {
               "animationId": "custom:arcane-blade-slash-hd",
-              "animationName": "Arcane Blade — Horizontal Greatsword Slash (HD)",
+              "animationName": "Arcane Blade — Espada Arcana & Corte Horizontal (HD)",
               "mediaType": "image",
               "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-slash-hd.png",
+              "secondaryMediaUrl": "/custom-animations/arcane-blade/arcane-blade-greatsword-hd.png",
               "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-slash-hd.png",
+              "secondaryFoundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-greatsword-hd.png",
               "animationMode": "horizontal-slash",
               "proceduralStyle": "horizontal-slash",
               "scale": 1.15,
