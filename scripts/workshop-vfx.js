@@ -98,6 +98,7 @@ export class CoriaWorkshopVfx {
   static _cache = null; // { worldId, characters: { [charKey]: { [itemKey]: config } } }
   static _vfxLayer = null;
   static _activeLoops = new Map(); // key -> Array<handle>
+  static _pendingVfxTimers = new Set();
   static _recentTriggers = new Map(); // dedupe key -> timestamp
   static _recentActivityByActor = new Map(); // actorId -> { item, activity, ts }
 
@@ -940,29 +941,42 @@ export class CoriaWorkshopVfx {
       this.stopLoopsByKey(loopKey);
     }
 
-    if (payload.trail?.animationId) {
-      this.renderLocalChannel({
-        channel: "trail",
-        config: payload.trail,
-        from: payload.from,
-        to: payload.to,
-        loopGroupKey: payload.trail.loop ? loopKey : null
-      });
-    }
-    if (payload.area?.animationId) {
-      const delay = payload.trail?.animationId && !payload.trail.loop
-        ? Math.round(300 / Math.max(0.4, Number(payload.trail.speed || 1)))
-        : 0;
-      const runArea = () =>
+    const scheduleChannel = (channel, cfg, delayMs) => {
+      const cleanDelay = Math.max(0, Math.round(Number(delayMs || 0)));
+      const run = () => {
+        if (!canvas?.ready) return;
+        if (payload.sceneId && canvas.scene?.id && payload.sceneId !== canvas.scene.id) return;
         this.renderLocalChannel({
-          channel: "area",
-          config: payload.area,
+          channel,
+          config: cfg,
           from: payload.from,
           to: payload.to,
-          loopGroupKey: payload.area.loop ? loopKey : null
+          loopGroupKey: cfg.loop ? loopKey : null
         });
-      if (delay > 0) setTimeout(runArea, delay);
-      else runArea();
+      };
+      if (cleanDelay <= 0) {
+        run();
+      } else {
+        const tid = setTimeout(() => {
+          this._pendingVfxTimers.delete(tid);
+          run();
+        }, cleanDelay);
+        this._pendingVfxTimers.add(tid);
+      }
+    };
+
+    const trailDelayMs = Math.max(0, Math.round(Number(payload.trail?.delay ?? 0) || 0));
+    if (payload.trail?.animationId) {
+      scheduleChannel("trail", payload.trail, trailDelayMs);
+    }
+    if (payload.area?.animationId) {
+      const hasExplicitAreaDelay = payload.area.delay !== undefined && payload.area.delay !== null;
+      const areaDelayMs = hasExplicitAreaDelay
+        ? Math.max(0, Math.round(Number(payload.area.delay) || 0))
+        : payload.trail?.animationId && !payload.trail.loop
+          ? trailDelayMs + Math.round(300 / Math.max(0.4, Number(payload.trail.speed || 1)))
+          : 0;
+      scheduleChannel("area", payload.area, areaDelayMs);
     }
   }
 
@@ -1001,6 +1015,7 @@ export class CoriaWorkshopVfx {
           proceduralStyle: "horizontal-slash",
           scale: 1.15,
           speed: 1.0,
+          delay: 0,
           tint: "",
           opacity: 0.96,
           rotation: 0,
@@ -1018,6 +1033,7 @@ export class CoriaWorkshopVfx {
           proceduralStyle: "arcane-impact",
           scale: 0.9,
           speed: 1.0,
+          delay: 250,
           tint: "",
           opacity: 0.96,
           rotation: 0,
@@ -1038,6 +1054,7 @@ export class CoriaWorkshopVfx {
           proceduralStyle: "arcane-explosion",
           scale: 1.15,
           speed: 1.0,
+          delay: 0,
           tint: "",
           opacity: 0.96,
           rotation: 0,
@@ -1181,6 +1198,10 @@ export class CoriaWorkshopVfx {
     });
 
     Hooks.on("canvasTearDown", () => {
+      for (const tid of Array.from(this._pendingVfxTimers || [])) {
+        clearTimeout(tid);
+      }
+      this._pendingVfxTimers?.clear?.();
       for (const handles of this._activeLoops.values()) {
         for (const h of handles) h.stop();
       }
