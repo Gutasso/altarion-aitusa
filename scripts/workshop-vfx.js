@@ -2170,6 +2170,17 @@ export class CoriaWorkshopVfx {
       haloWrap.addChild(haloOuter, haloInner);
       root.addChild(haloWrap);
 
+      // Floating celestial particle motes sit on a layer BELOW the Top Hat sprite
+      // so they drift gracefully behind/around the hat without obscuring its artwork!
+      const backParticlesWrap = new PIXI.Container();
+      for (let i = 0; i < 16; i++) {
+        const sp = makeSp(sparkTex, true);
+        sp.alpha = 0;
+        particleSprites.push(sp);
+        backParticlesWrap.addChild(sp);
+      }
+      root.addChild(backParticlesWrap);
+
       spriteRig = new PIXI.Container();
       root.addChild(spriteRig);
 
@@ -2187,13 +2198,6 @@ export class CoriaWorkshopVfx {
       chargeRingInner.alpha = 0;
       chargeCoreSp.alpha = 0;
       root.addChild(chargeRingOuter, chargeRingInner, chargeCoreSp);
-
-      for (let i = 0; i < 16; i++) {
-        const sp = makeSp(sparkTex, true);
-        sp.alpha = 0;
-        particleSprites.push(sp);
-        root.addChild(sp);
-      }
     } else {
       const puddleTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-water-puddle-hd.png");
       const dropTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-particle-hd.png");
