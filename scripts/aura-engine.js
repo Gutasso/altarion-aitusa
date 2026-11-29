@@ -103,8 +103,36 @@ export class CoriaAuraEngine {
       secondaryColor: 0x14532d,
       borderColor: 0x86efac,
       opacity: 0.72
+    },
+    none: {
+      styleIndex: -1,
+      primaryColor: 0xfacc15,
+      secondaryColor: 0xfef08a,
+      borderColor: 0xfde047,
+      opacity: 0.75
     }
   };
+
+  static _parseColorInt(val, fallback) {
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    const clean = String(val || "").trim().replace(/^#/, "");
+    if (/^[0-9a-fA-F]{6}$/.test(clean)) return parseInt(clean, 16);
+    return fallback;
+  }
+
+  static _brightenColorInt(hexInt, factor = 0.4) {
+    const r = Math.min(255, Math.round(((hexInt >> 16) & 255) + (255 - ((hexInt >> 16) & 255)) * factor));
+    const g = Math.min(255, Math.round(((hexInt >> 8) & 255) + (255 - ((hexInt >> 8) & 255)) * factor));
+    const b = Math.min(255, Math.round((hexInt & 255) + (255 - (hexInt & 255)) * factor));
+    return (r << 16) | (g << 8) | b;
+  }
+
+  static _darkenColorInt(hexInt, factor = 0.52) {
+    const r = Math.max(0, Math.round(((hexInt >> 16) & 255) * factor));
+    const g = Math.max(0, Math.round(((hexInt >> 8) & 255) * factor));
+    const b = Math.max(0, Math.round((hexInt & 255) * factor));
+    return (r << 16) | (g << 8) | b;
+  }
 
   static init() {
     if (this._initialized) return;
@@ -128,27 +156,66 @@ export class CoriaAuraEngine {
     label = "Aura",
     radiusFt = 15,
     style = "radiant",
+    visualStyle = null,
+    color = null,
     primaryColor = null,
     secondaryColor = null,
     borderColor = null,
     opacity = null,
     showGridHighlight = true,
-    showCircularBorder = true
+    showCircularBorder = undefined,
+    gridHighlightColor = null,
+    gridHighlightOpacity = null
   } = {}) {
-    const preset = this.STYLE_PRESETS[String(style || "radiant").toLowerCase()] || this.STYLE_PRESETS.radiant;
+    const rawStyle = String(visualStyle || style || "radiant").trim().toLowerCase();
+    const preset = this.STYLE_PRESETS[rawStyle] || this.STYLE_PRESETS.radiant;
+    const isNone = rawStyle === "none";
+    const resolvedPrimary =
+      primaryColor !== null && primaryColor !== undefined
+        ? this._parseColorInt(primaryColor, preset.primaryColor)
+        : color
+          ? this._parseColorInt(color, preset.primaryColor)
+          : preset.primaryColor;
+    const resolvedSecondary =
+      secondaryColor !== null && secondaryColor !== undefined
+        ? this._parseColorInt(secondaryColor, preset.secondaryColor)
+        : color
+          ? rawStyle === "sunburst" || rawStyle === "radiant"
+            ? this._brightenColorInt(resolvedPrimary, 0.5)
+            : this._darkenColorInt(resolvedPrimary, 0.52)
+          : preset.secondaryColor;
+    const resolvedBorder =
+      borderColor !== null && borderColor !== undefined
+        ? this._parseColorInt(borderColor, preset.borderColor)
+        : color
+          ? this._brightenColorInt(resolvedPrimary, 0.38)
+          : preset.borderColor;
+    const resolvedOpacity = opacity !== null && opacity !== undefined ? Number(opacity) : preset.opacity;
+    const resolvedGridColor =
+      gridHighlightColor !== null && gridHighlightColor !== undefined && String(gridHighlightColor).trim() !== ""
+        ? this._parseColorInt(gridHighlightColor, resolvedPrimary)
+        : null;
+    const resolvedGridOpacity =
+      gridHighlightOpacity !== null && gridHighlightOpacity !== undefined
+        ? Number(gridHighlightOpacity)
+        : resolvedOpacity;
+
     return {
       enabled: true,
       auraId,
       label,
       radiusFt: Math.max(5, Number(radiusFt || 15)),
-      style: String(style || "radiant").toLowerCase(),
+      style: rawStyle,
+      visualStyle: rawStyle,
       styleIndex: preset.styleIndex,
-      primaryColor: primaryColor ?? preset.primaryColor,
-      secondaryColor: secondaryColor ?? preset.secondaryColor,
-      borderColor: borderColor ?? preset.borderColor,
-      opacity: opacity ?? preset.opacity,
+      primaryColor: resolvedPrimary,
+      secondaryColor: resolvedSecondary,
+      borderColor: resolvedBorder,
+      opacity: resolvedOpacity,
       showGridHighlight: Boolean(showGridHighlight),
-      showCircularBorder: Boolean(showCircularBorder)
+      showCircularBorder: showCircularBorder !== undefined ? Boolean(showCircularBorder) : !isNone,
+      gridHighlightColor: resolvedGridColor,
+      gridHighlightOpacity: resolvedGridOpacity
     };
   }
 
@@ -369,6 +436,27 @@ export class CoriaAuraEngine {
 
     const aurasMap = new Map();
 
+    const applyWorkshopOverride = (baseCfg, variantHint = "") => {
+      try {
+        const wsAura = globalThis.CoriaWorkshopVfx?.resolveAuraOverride?.(actor, baseCfg.auraId, variantHint);
+        if (wsAura?.enabled) {
+          return this.buildAuraFlag({
+            auraId: baseCfg.auraId,
+            label: baseCfg.label,
+            radiusFt: wsAura.radiusFt ?? baseCfg.radiusFt,
+            visualStyle: wsAura.visualStyle ?? baseCfg.visualStyle ?? baseCfg.style,
+            color: wsAura.color || null,
+            opacity: wsAura.opacity ?? baseCfg.opacity,
+            showCircularBorder: wsAura.showCircularBorder,
+            showGridHighlight: wsAura.showGridHighlight,
+            gridHighlightColor: wsAura.gridHighlightColor || null,
+            gridHighlightOpacity: wsAura.gridHighlightOpacity ?? wsAura.opacity ?? baseCfg.opacity
+          });
+        }
+      } catch (_e) {}
+      return baseCfg;
+    };
+
     // 1. Check ActiveEffects on the actor
     for (const eff of actor.effects || []) {
       if (eff.disabled || eff.isSuppressed) continue;
@@ -379,7 +467,9 @@ export class CoriaAuraEngine {
       if (effNameLower.startsWith("concentrating") || eff.statuses?.has?.("concentrating")) continue;
 
       if (flags.coriaAura?.enabled) {
-        const cfg = this.buildAuraFlag(flags.coriaAura);
+        const baseCfg = this.buildAuraFlag(flags.coriaAura);
+        const variantHint = String(flags.damageType || flags.elementType || "").toLowerCase();
+        const cfg = applyWorkshopOverride(baseCfg, variantHint);
         aurasMap.set(cfg.auraId, cfg);
         continue;
       }
@@ -391,7 +481,7 @@ export class CoriaAuraEngine {
         flags.statusId === "spirit-guardians-caster"
       ) {
         const dmgType = String(flags.damageType || (effNameLower.includes("necrotic") ? "necrotic" : "radiant")).toLowerCase();
-        const cfg = this.buildAuraFlag({
+        const baseCfg = this.buildAuraFlag({
           auraId: "spirit-guardians",
           label: `Spirit Guardians (15 ft)`,
           radiusFt: 15,
@@ -399,6 +489,7 @@ export class CoriaAuraEngine {
           showGridHighlight: true,
           showCircularBorder: true
         });
+        const cfg = applyWorkshopOverride(baseCfg, dmgType);
         aurasMap.set(cfg.auraId, cfg);
         continue;
       }
@@ -414,7 +505,7 @@ export class CoriaAuraEngine {
             (effNameLower.includes("necrotic") ? "necrotic" : effNameLower.includes("cold") ? "cold" : "radiant")
         ).toLowerCase();
         const style = dmgType === "necrotic" ? "necrotic" : dmgType === "cold" ? "frost" : "sunburst";
-        const cfg = this.buildAuraFlag({
+        const baseCfg = this.buildAuraFlag({
           auraId: "spirit-shroud",
           label: `Spirit Shroud (10 ft)`,
           radiusFt: 10,
@@ -423,6 +514,7 @@ export class CoriaAuraEngine {
           showGridHighlight: true,
           showCircularBorder: true
         });
+        const cfg = applyWorkshopOverride(baseCfg, dmgType);
         aurasMap.set(cfg.auraId, cfg);
       }
     }
@@ -544,11 +636,16 @@ export class CoriaAuraEngine {
     for (const cfg of auras) {
       const signature = JSON.stringify({
         r: cfg.radiusFt,
+        st: cfg.visualStyle || cfg.style,
         s: cfg.styleIndex,
         p: cfg.primaryColor,
         sec: cfg.secondaryColor,
         b: cfg.borderColor,
         o: cfg.opacity,
+        cb: cfg.showCircularBorder,
+        gh: cfg.showGridHighlight,
+        gc: cfg.gridHighlightColor,
+        go: cfg.gridHighlightOpacity,
         w: token.document?.width || 1,
         h: token.document?.height || 1
       });
@@ -579,34 +676,44 @@ export class CoriaAuraEngine {
     const pxPerFoot = gridSizePx / gridDistFt;
     const tokenHalfWidthPx = (Number(token.document?.width || 1) * gridSizePx) / 2;
     const totalRadiusPx = cfg.radiusFt * pxPerFoot + tokenHalfWidthPx;
-    const baseOpacity = Math.clamp(Number(cfg.opacity ?? 0.75), 0.25, 1.0);
+    const baseOpacity = Math.clamp(Number(cfg.opacity ?? 0.75), 0.05, 1.0);
+    const hasCircleEffect = cfg.style !== "none" && Number(cfg.styleIndex ?? 0) >= 0;
 
-    // 1. Base Layer: Soft Radial Glow Bands + D&D 5e Grid Footprint Cells + Crisp Double Border
+    // 1. Base Layer: Soft Radial Glow Bands + D&D 5e Grid Footprint Cells (separate) + Crisp Double Border (separate)
     const baseGraphics = new PIXI.Graphics();
     this._drawStaticAuraBase(baseGraphics, token, cfg, tokenHalfWidthPx, totalRadiusPx, gridSizePx, gridDistFt, baseOpacity);
     container.addChild(baseGraphics);
 
-    // 2. Clockwise Rotating Layer: Celestial Sunburst Rays / Necrotic Spiral Vortex / Crystalline Lattice
+    // 2. Clockwise Rotating Layer (skipped when visualStyle === "none")
     const spinClockwise = new PIXI.Graphics();
-    this._drawRotatingPattern(spinClockwise, cfg, tokenHalfWidthPx, totalRadiusPx, baseOpacity, true);
+    if (hasCircleEffect) {
+      this._drawRotatingPattern(spinClockwise, cfg, tokenHalfWidthPx, totalRadiusPx, baseOpacity, true);
+    }
+    spinClockwise.visible = hasCircleEffect;
     container.addChild(spinClockwise);
 
-    // 3. Counter-Clockwise Rotating Layer: Secondary Sacred Geometry / Spectral Undertow
+    // 3. Counter-Clockwise Rotating Layer (skipped when visualStyle === "none")
     const spinCounter = new PIXI.Graphics();
-    this._drawRotatingPattern(spinCounter, cfg, tokenHalfWidthPx, totalRadiusPx, baseOpacity, false);
+    if (hasCircleEffect) {
+      this._drawRotatingPattern(spinCounter, cfg, tokenHalfWidthPx, totalRadiusPx, baseOpacity, false);
+    }
+    spinCounter.visible = hasCircleEffect;
     container.addChild(spinCounter);
 
-    // 4. Harmonic Expanding Wave Layer (2 pre-built unit rings scaled on GPU — zero per-frame geometry rebuilds!)
+    // 4. Harmonic Expanding Wave Layer (skipped when visualStyle === "none")
     const PULSE_BASE_RADIUS = 100;
     const pulseRingGraphics = new PIXI.Container();
-    const pulseRings = [0, 0.5].map((offset) => {
-      const ring = new PIXI.Graphics();
-      ring.lineStyle(2.2, cfg.borderColor, 1);
-      ring.drawCircle(0, 0, PULSE_BASE_RADIUS);
-      ring._coriaPhaseOffset = offset;
-      pulseRingGraphics.addChild(ring);
-      return ring;
-    });
+    const pulseRings = hasCircleEffect
+      ? [0, 0.5].map((offset) => {
+          const ring = new PIXI.Graphics();
+          ring.lineStyle(2.2, cfg.borderColor, 1);
+          ring.drawCircle(0, 0, PULSE_BASE_RADIUS);
+          ring._coriaPhaseOffset = offset;
+          pulseRingGraphics.addChild(ring);
+          return ring;
+        })
+      : [];
+    pulseRingGraphics.visible = hasCircleEffect;
     container.addChild(pulseRingGraphics);
 
     // 5. Register 60 FPS Ticker callback for smooth rotation, breathing glow, and GPU-scaled harmonic wave rings
@@ -627,6 +734,8 @@ export class CoriaAuraEngine {
         if (container.x !== cx || container.y !== cy) {
           container.position.set(cx, cy);
         }
+
+        if (!hasCircleEffect) return;
 
         const elapsedSec = (performance.now() - startTime) / 1000;
 
@@ -673,25 +782,34 @@ export class CoriaAuraEngine {
    */
   static _drawStaticAuraBase(g, token, cfg, tokenHalfWidthPx, totalRadiusPx, gridSizePx, gridDistFt, baseOpacity) {
     g.clear();
+    const hasCircleEffect = cfg.style !== "none" && Number(cfg.styleIndex ?? 0) >= 0;
+    const gridOpacity = Math.clamp(Number(cfg.gridHighlightOpacity ?? baseOpacity), 0.05, 1.0);
+    const gridFillColor = cfg.gridHighlightColor ?? cfg.primaryColor;
+    const gridBorderColor = cfg.gridHighlightColor
+      ? this._brightenColorInt(cfg.gridHighlightColor, 0.38)
+      : cfg.borderColor;
 
-    // A. Concentric radial glow bands from inner token edge out to totalRadiusPx
-    const steps = 10;
-    const span = Math.max(10, totalRadiusPx - tokenHalfWidthPx);
-    for (let i = steps; i >= 1; i--) {
-      const ratio = i / steps;
-      const r = tokenHalfWidthPx + span * ratio;
-      const color = i % 2 === 0 ? cfg.primaryColor : cfg.secondaryColor;
-      const bandAlpha = (0.028 + 0.018 * (1 - ratio)) * baseOpacity;
-      g.beginFill(color, bandAlpha);
-      g.drawCircle(0, 0, r);
-      g.endFill();
+    // A. Concentric radial glow bands from inner token edge out to totalRadiusPx (skipped when visualStyle === "none")
+    if (hasCircleEffect) {
+      const steps = 10;
+      const span = Math.max(10, totalRadiusPx - tokenHalfWidthPx);
+      for (let i = steps; i >= 1; i--) {
+        const ratio = i / steps;
+        const r = tokenHalfWidthPx + span * ratio;
+        const color = i % 2 === 0 ? cfg.primaryColor : cfg.secondaryColor;
+        const bandAlpha = (0.028 + 0.018 * (1 - ratio)) * baseOpacity;
+        g.beginFill(color, bandAlpha);
+        g.drawCircle(0, 0, r);
+        g.endFill();
+      }
+
+      // Soft glowing rim band just inside the outer boundary
+      g.lineStyle(10, cfg.primaryColor, 0.16 * baseOpacity);
+      g.drawCircle(0, 0, Math.max(10, totalRadiusPx - 6));
+      g.lineStyle(0);
     }
 
-    // Soft glowing rim band just inside the outer boundary
-    g.lineStyle(10, cfg.primaryColor, 0.16 * baseOpacity);
-    g.drawCircle(0, 0, Math.max(10, totalRadiusPx - 6));
-
-    // B. Grid-cell highlights showing exact D&D 5e grid squares inside the aura
+    // B. Grid-cell highlights showing exact D&D 5e grid squares inside the aura (SEPARATE configuration!)
     const isGridless = canvas.grid?.type === CONST.GRID_TYPES?.GRIDLESS;
     if (cfg.showGridHighlight && !isGridless && typeof canvas.grid?.measurePath === "function") {
       const wBlocks = Math.max(1, Math.round(Number(token.document?.width || 1)));
@@ -739,8 +857,8 @@ export class CoriaAuraEngine {
           }
 
           if (minDist <= cfg.radiusFt) {
-            g.lineStyle(1.4, cfg.borderColor, 0.28 * baseOpacity);
-            g.beginFill(cfg.primaryColor, 0.045 * baseOpacity);
+            g.lineStyle(1.4, gridBorderColor, 0.34 * gridOpacity);
+            g.beginFill(gridFillColor, 0.08 * gridOpacity);
             g.drawRoundedRect(cellLocalX + 3, cellLocalY + 3, gridSizePx - 6, gridSizePx - 6, 8);
             g.endFill();
           }
@@ -748,8 +866,8 @@ export class CoriaAuraEngine {
       }
     }
 
-    // C. Crisp outer circular boundary
-    if (cfg.showCircularBorder !== false) {
+    // C. Crisp outer circular boundary (controlled independently via showCircularBorder!)
+    if (cfg.showCircularBorder === true) {
       g.lineStyle(3, cfg.borderColor, 0.9 * baseOpacity);
       g.drawCircle(0, 0, totalRadiusPx);
       g.lineStyle(1.2, 0xffffff, 0.45 * baseOpacity);

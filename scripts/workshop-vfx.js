@@ -191,9 +191,12 @@ export class CoriaWorkshopVfx {
           const data = await res.json();
           if (data?.characters) {
             this._cache = data;
+            try {
+              globalThis.CoriaAuraEngine?.syncAllSceneAuras?.();
+            } catch (_e) {}
             if (notify) {
               ui.notifications?.info?.(
-                `[Coria Workshop VFX] Animações atualizadas para o world "${worldId}"!`
+                `[Coria Workshop VFX] Animações e Auras atualizadas para o world "${worldId}"!`
               );
             }
             return data;
@@ -257,10 +260,10 @@ export class CoriaWorkshopVfx {
     let chosenVariant =
       (vHint && itemRecord.variants[vHint]) ||
       itemRecord.variants.default ||
-      Object.values(itemRecord.variants).find(v => v?.trail?.animationId || v?.area?.animationId) ||
+      Object.values(itemRecord.variants).find(v => v?.trail?.animationId || v?.area?.animationId || v?.aura?.enabled) ||
       null;
 
-    if (!chosenVariant || (!chosenVariant.trail?.animationId && !chosenVariant.area?.animationId)) {
+    if (!chosenVariant || (!chosenVariant.trail?.animationId && !chosenVariant.area?.animationId && !chosenVariant.aura?.enabled)) {
       return null;
     }
 
@@ -270,8 +273,40 @@ export class CoriaWorkshopVfx {
       itemName,
       variantKey: chosenVariant.variantKey || vHint || "default",
       trail: chosenVariant.trail || null,
-      area: chosenVariant.area || null
+      area: chosenVariant.area || null,
+      aura: chosenVariant.aura || null
     };
+  }
+
+  /**
+   * Look up a saved Workshop Aura configuration override (`aura-engine.js`) for a given Actor + auraId/itemName + variant.
+   */
+  static resolveAuraOverride(actor, auraIdOrName, variantHint = "") {
+    if (!this._cache?.characters || !actor || !auraIdOrName) return null;
+    const charKey = resolveCharacterKey(actor);
+    if (!charKey) return null;
+
+    const charBucket = this._cache.characters[charKey];
+    if (!charBucket || typeof charBucket !== "object") return null;
+
+    const normTarget = normalizeKey(auraIdOrName);
+    const itemRecord =
+      charBucket[normTarget] ||
+      Object.values(charBucket).find(
+        rec => rec?.normalizedNameKey === normTarget || normalizeKey(rec?.itemName) === normTarget
+      ) ||
+      null;
+
+    if (!itemRecord?.variants) return null;
+
+    const vHint = normalizeKey(variantHint);
+    const chosen =
+      (vHint && itemRecord.variants[vHint]?.aura?.enabled ? itemRecord.variants[vHint] : null) ||
+      (itemRecord.variants.default?.aura?.enabled ? itemRecord.variants.default : null) ||
+      Object.values(itemRecord.variants).find(v => v?.aura?.enabled) ||
+      null;
+
+    return chosen?.aura?.enabled ? chosen.aura : null;
   }
 
   static detectRuntimeVariant(actor, item) {
@@ -1121,6 +1156,31 @@ export class CoriaWorkshopVfx {
           : 0;
       scheduleChannel("area", payload.area, areaDelayMs);
     }
+
+    // If this cast carries a custom Workshop Aura (for spells without a dedicated ActiveEffect aura),
+    // register it cleanly on CoriaAuraEngine so it tracks the caster at 60 FPS!
+    if (payload.aura?.enabled && payload.actorId) {
+      const normItem = normalizeKey(payload.itemName || "");
+      const hasNativeAuraEffect = normItem === "spirit-guardians" || normItem === "spirit-shroud";
+      if (!hasNativeAuraEffect && typeof globalThis.CoriaAuraEngine?.registerAura === "function") {
+        const auraId = `workshop-${normItem || "custom"}`;
+        globalThis.CoriaAuraEngine.registerAura(
+          { id: payload.actorId },
+          {
+            auraId,
+            label: payload.itemName || "Aura",
+            radiusFt: payload.aura.radiusFt,
+            visualStyle: payload.aura.visualStyle,
+            color: payload.aura.color,
+            opacity: payload.aura.opacity,
+            showCircularBorder: payload.aura.showCircularBorder,
+            showGridHighlight: payload.aura.showGridHighlight,
+            gridHighlightColor: payload.aura.gridHighlightColor,
+            gridHighlightOpacity: payload.aura.gridHighlightOpacity
+          }
+        );
+      }
+    }
   }
 
   static stopLoopsByKey(loopGroupKey) {
@@ -1140,6 +1200,9 @@ export class CoriaWorkshopVfx {
         for (const h of handles) h.stop();
         this._activeLoops.delete(key);
       }
+    }
+    if (normEff && typeof globalThis.CoriaAuraEngine?.unregisterAura === "function") {
+      globalThis.CoriaAuraEngine.unregisterAura({ id: actorId }, `workshop-${normEff}`);
     }
   }
 
@@ -1227,8 +1290,9 @@ export class CoriaWorkshopVfx {
     const itemRef = item || { name: "Arcane Blade", id: "arcane-blade" };
     const resolved = this.resolveItemVfxConfig(casterActor, itemRef, "default");
     const fallback = this.getDefaultArcaneBladeConfigs().default;
-    const trail = resolved?.trail || fallback.trail;
-    const area = resolved?.area || fallback.area;
+    // If the user explicitly saved a Workshop config for Arcane Blade, honor null channels (e.g. Trail intentionally cleared!)
+    const trail = resolved ? resolved.trail : fallback.trail;
+    const area = resolved ? resolved.area : fallback.area;
 
     const dedupeKey = `${casterActor.id}:arcane-blade:default`;
     const now = Date.now();
@@ -1314,6 +1378,7 @@ export class CoriaWorkshopVfx {
         variantKey: resolved.variantKey,
         trail: resolved.trail,
         area: resolved.area,
+        aura: resolved.aura || null,
         from: { x: casterCenter.x, y: casterCenter.y },
         to: { x: dest.x, y: dest.y }
       };
@@ -1385,6 +1450,14 @@ export class CoriaWorkshopVfx {
         const item = activity?.item;
         const actor = item?.actor;
         if (!actor || !item || isIgnoredBackupActor(actor)) return;
+        // Skip attack activities (e.g. Ancestral Weapon, spell attacks): their VFX plays strictly ONCE
+        // when the actual attack roll is rolled (`dnd5e.rollAttackV2`), preventing double playback!
+        const isAttackActivity = Boolean(
+          activity?.type === "attack" ||
+            activity?.attack ||
+            typeof activity?.rollAttack === "function"
+        );
+        if (isAttackActivity) return;
         // Skip template-based activities here because `createMeasuredTemplate` / `createRegion` handles exact placement
         const hasTemplate = Boolean(activity?.target?.template?.type || item.system?.target?.template?.type);
         if (hasTemplate) return;
