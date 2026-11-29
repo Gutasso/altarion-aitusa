@@ -2135,9 +2135,13 @@ export class CoriaWorkshopVfx {
     let haloWrap = null;
     let haloOuter = null;
     let haloInner = null;
+    let backParticlesWrap = null;
+    let backParticlesFilter = null;
+    let hatOccluderSp = null;
     let spriteRig = null;
     let glowSp = null;
     let mainSp = null;
+    let chargeWrap = null;
     let chargeRingOuter = null;
     let chargeRingInner = null;
     let chargeCoreSp = null;
@@ -2163,6 +2167,7 @@ export class CoriaWorkshopVfx {
     if (isTopHat) {
       const ringTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-magic-ring-hd.png");
       const sparkTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-spark-mote-hd.png");
+      const hatMaskTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-mask-hd.png");
 
       haloWrap = new PIXI.Container();
       haloOuter = makeSp(ringTex, true);
@@ -2170,14 +2175,37 @@ export class CoriaWorkshopVfx {
       haloWrap.addChild(haloOuter, haloInner);
       root.addChild(haloWrap);
 
-      // Floating celestial particle motes sit on a layer BELOW the Top Hat sprite
-      // so they drift gracefully behind/around the hat without obscuring its artwork!
-      const backParticlesWrap = new PIXI.Container();
+      // Floating celestial particle motes sit on an isolated layer BELOW the Top Hat sprite
+      // with a pixel-exact solid ERASE silhouette occluder matching the Top Hat's live pose.
+      // This guarantees ZERO particles ever bleed through the translucent crown/brim even at opacity < 1.0!
+      backParticlesWrap = new PIXI.Container();
       for (let i = 0; i < 16; i++) {
         const sp = makeSp(sparkTex, true);
         sp.alpha = 0;
         particleSprites.push(sp);
         backParticlesWrap.addChild(sp);
+      }
+
+      const eraseMode =
+        PIXI.BLEND_MODES?.ERASE !== undefined
+          ? PIXI.BLEND_MODES.ERASE
+          : PIXI.BLEND_MODES?.DST_OUT;
+      if (typeof PIXI.AlphaFilter === "function" && eraseMode !== undefined) {
+        hatOccluderSp = new PIXI.Sprite(hatMaskTex);
+        hatOccluderSp.anchor.set(0.5, 0.56);
+        hatOccluderSp.alpha = 1;
+        hatOccluderSp.blendMode = eraseMode;
+        backParticlesWrap.addChild(hatOccluderSp);
+
+        backParticlesFilter = new PIXI.AlphaFilter(1);
+        backParticlesFilter.padding = 8;
+        if (typeof window !== "undefined") {
+          backParticlesFilter.resolution = Math.min(2, window.devicePixelRatio || 1);
+        }
+        if (PIXI.BLEND_MODES?.ADD !== undefined) {
+          backParticlesFilter.blendMode = PIXI.BLEND_MODES.ADD;
+        }
+        backParticlesWrap.filters = [backParticlesFilter];
       }
       root.addChild(backParticlesWrap);
 
@@ -2191,13 +2219,15 @@ export class CoriaWorkshopVfx {
       mainSp.anchor.set(0.5, 0.56);
       spriteRig.addChild(glowSp, mainSp);
 
+      chargeWrap = new PIXI.Container();
       chargeRingOuter = makeSp(ringTex, true);
       chargeRingInner = makeSp(ringTex, true);
       chargeCoreSp = makeSp(sparkTex, true);
       chargeRingOuter.alpha = 0;
       chargeRingInner.alpha = 0;
       chargeCoreSp.alpha = 0;
-      root.addChild(chargeRingOuter, chargeRingInner, chargeCoreSp);
+      chargeWrap.addChild(chargeRingOuter, chargeRingInner, chargeCoreSp);
+      root.addChild(chargeWrap);
     } else {
       const puddleTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-water-puddle-hd.png");
       const dropTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-particle-hd.png");
@@ -2366,7 +2396,8 @@ export class CoriaWorkshopVfx {
         const customTint = liveCfg.tint ? hexToPixiInt(liveCfg.tint, 0xffffff) : null;
         const uScale = Number(liveCfg.scale || 1.15);
         const kGrid = cellPx / 70;
-        root.alpha = Math.min(1, Math.max(0.2, Number(liveCfg.opacity ?? 0.96)));
+        const baseAlpha = Math.min(1, Math.max(0.2, Number(liveCfg.opacity ?? 0.96)));
+        root.alpha = isTopHat ? 1 : baseAlpha;
 
         let p = 0;
         if (state === "attack") {
@@ -2390,6 +2421,18 @@ export class CoriaWorkshopVfx {
               ? chargeCoreSp.texture.width
               : 1024;
 
+          haloWrap.alpha = baseAlpha;
+          spriteRig.alpha = baseAlpha;
+          if (chargeWrap) chargeWrap.alpha = baseAlpha;
+          if (backParticlesFilter) {
+            backParticlesFilter.alpha = baseAlpha;
+          } else if (backParticlesWrap) {
+            backParticlesWrap.alpha = baseAlpha;
+          }
+          if (backParticlesWrap && hatOccluderSp) {
+            backParticlesWrap.visible = Boolean(hatOccluderSp.texture?.baseTexture?.valid);
+          }
+
           const haloPulse = 0.92 + 0.08 * Math.sin(idleSec * 2.5);
           const haloPx = cellPx * 1.16 * uScale * haloPulse;
           haloWrap.position.set(0, cellPx * 0.32);
@@ -2405,6 +2448,8 @@ export class CoriaWorkshopVfx {
 
           const idleBobY = -cellPx * 0.08 + Math.sin(idleSec * 2.5) * (cellPx * 0.09);
           const idleRot = Math.sin(idleSec * 1.55) * 0.085;
+          let hatScX = 1;
+          let hatScY = 1;
 
           if (state === "idle") {
             spriteRig.position.set(0, idleBobY);
@@ -2429,7 +2474,7 @@ export class CoriaWorkshopVfx {
               const m = motes[i];
               const phase = (idleSec * (0.26 + m.f2 * 0.2) + m.f1) % 1;
               const ang = m.f3 * Math.PI * 2 + idleSec * (m.alt ? 0.72 : -0.58);
-              const mx = Math.cos(ang) * cellPx * (0.24 + m.f2 * 0.28) * uScale;
+              const mx = Math.cos(ang) * cellPx * (0.3 + m.f2 * 0.28) * uScale;
               const my = cellPx * 0.28 - phase * cellPx * 0.92 * uScale;
               const spPx = (11 + m.f3 * 12) * kGrid * uScale * (0.65 + 0.45 * Math.sin(phase * Math.PI));
               sp.position.set(mx, my);
@@ -2550,6 +2595,8 @@ export class CoriaWorkshopVfx {
               for (const sp of particleSprites) sp.alpha = 0;
             }
 
+            hatScX = scX;
+            hatScY = scY;
             spriteRig.position.set(ox, oy);
             spriteRig.rotation = tilt;
             spriteRig.skew.set(0, 0);
@@ -2558,6 +2605,19 @@ export class CoriaWorkshopVfx {
             glowSp.scale.set(baseSc * scX * 1.1, baseSc * scY * 1.1);
             glowSp.tint = cGold;
             glowSp.alpha = glowA;
+          }
+
+          // Sync pixel-exact ERASE silhouette occluder to match the Top Hat's live floating/attacking pose 1:1
+          if (hatOccluderSp) {
+            const maskW =
+              hatOccluderSp.texture?.baseTexture?.valid && hatOccluderSp.texture.width >= 64
+                ? hatOccluderSp.texture.width
+                : 512;
+            const maskBaseSc = (cellPx * 1.18 * uScale) / maskW;
+            hatOccluderSp.position.set(spriteRig.x, spriteRig.y);
+            hatOccluderSp.rotation = spriteRig.rotation;
+            hatOccluderSp.scale.set(maskBaseSc * hatScX, maskBaseSc * hatScY);
+            hatOccluderSp.alpha = 1;
           }
         } else {
           // --- PARVA'S TENTACLE OF THE DEEPS (28-BONE SKELETAL ROPE + HD WATER PUDDLE + HD DROPLET PARTICLES) ---
@@ -2696,6 +2756,7 @@ export class CoriaWorkshopVfx {
       try {
         ticker.remove(onTick);
       } catch (_e) {}
+      if (backParticlesWrap) backParticlesWrap.filters = null;
       if (root.parent) root.parent.removeChild(root);
       try {
         root.destroy({ children: true });
