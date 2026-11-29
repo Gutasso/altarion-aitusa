@@ -97,6 +97,8 @@ export class CoriaWorkshopVfx {
   static _initialized = false;
   static _cache = null; // { worldId, characters: { [charKey]: { [itemKey]: config } } }
   static _vfxLayer = null;
+  static _summonLayer = null;
+  static _summonRigs = new Map(); // tokenId -> { token, summonType, signature, container, triggerAttack, updateConfig, stop }
   static _activeLoops = new Map(); // key -> Array<handle>
   static _pendingVfxTimers = new Set();
   static _recentTriggers = new Map(); // dedupe key -> timestamp
@@ -193,10 +195,11 @@ export class CoriaWorkshopVfx {
             this._cache = data;
             try {
               globalThis.CoriaAuraEngine?.syncAllSceneAuras?.();
+              this.syncAllSummonTokens();
             } catch (_e) {}
             if (notify) {
               ui.notifications?.info?.(
-                `[Coria Workshop VFX] Animações e Auras atualizadas para o world "${worldId}"!`
+                `[Coria Workshop VFX] Animações, Auras e Tokens atualizados para o world "${worldId}"!`
               );
             }
             return data;
@@ -260,10 +263,18 @@ export class CoriaWorkshopVfx {
     let chosenVariant =
       (vHint && itemRecord.variants[vHint]) ||
       itemRecord.variants.default ||
-      Object.values(itemRecord.variants).find(v => v?.trail?.animationId || v?.area?.animationId || v?.aura?.enabled) ||
+      Object.values(itemRecord.variants).find(
+        v => v?.trail?.animationId || v?.area?.animationId || v?.aura?.enabled || v?.token?.enabled
+      ) ||
       null;
 
-    if (!chosenVariant || (!chosenVariant.trail?.animationId && !chosenVariant.area?.animationId && !chosenVariant.aura?.enabled)) {
+    if (
+      !chosenVariant ||
+      (!chosenVariant.trail?.animationId &&
+        !chosenVariant.area?.animationId &&
+        !chosenVariant.aura?.enabled &&
+        !chosenVariant.token?.enabled)
+    ) {
       return null;
     }
 
@@ -274,7 +285,28 @@ export class CoriaWorkshopVfx {
       variantKey: chosenVariant.variantKey || vHint || "default",
       trail: chosenVariant.trail || null,
       area: chosenVariant.area || null,
-      aura: chosenVariant.aura || null
+      aura: chosenVariant.aura || null,
+      token: chosenVariant.token || null
+    };
+  }
+
+  /**
+   * Resolve saved Workshop `token` customization (scale, opacity, speed, tint, attackSyncDelayMs)
+   * for `spiritual-weapon` (Flinn) or `tentacle-of-the-deeps` (Parva).
+   */
+  static resolveSummonTokenConfig(casterActor, summonType) {
+    const itemName = summonType === "spiritual-weapon" ? "Spiritual Weapon" : "Tentacle of the Deeps";
+    const resolved = casterActor ? this.resolveItemVfxConfig(casterActor, { name: itemName }, "default") : null;
+    const defSync = summonType === "spiritual-weapon" ? 260 : 420;
+    const tok = resolved?.token || null;
+    return {
+      enabled: true,
+      summonType,
+      scale: Number(tok?.scale ?? 1.15) || 1.15,
+      opacity: Number(tok?.opacity ?? 0.96) || 0.96,
+      speed: Number(tok?.speed ?? 1.0) || 1.0,
+      tint: String(tok?.tint || "").trim(),
+      attackSyncDelayMs: Math.max(0, Math.round(Number(tok?.attackSyncDelayMs ?? defSync) || 0))
     };
   }
 
@@ -453,7 +485,7 @@ export class CoriaWorkshopVfx {
     const isChoreoImage = Boolean(
       config.mediaType === "image" &&
         mediaUrl &&
-        ["horizontal-slash", "arcane-impact", "arcane-explosion"].includes(mode)
+        ["horizontal-slash", "arcane-impact", "arcane-explosion", "spectral-ray", "abyssal-smash"].includes(mode)
     );
     const baseDurationSec =
       mode === "horizontal-slash"
@@ -462,9 +494,13 @@ export class CoriaWorkshopVfx {
           ? 0.66
           : mode === "arcane-explosion"
             ? 1.15
-            : channel === "trail"
-              ? 0.85
-              : 1.35;
+            : mode === "spectral-ray"
+              ? 0.98
+              : mode === "abyssal-smash"
+                ? 0.92
+                : channel === "trail"
+                  ? 0.85
+                  : 1.35;
 
     const syncLocalSpriteScale = () => {
       if (!sprite) return;
@@ -555,10 +591,30 @@ export class CoriaWorkshopVfx {
       let swordSp = null;
       let swordGlowSp = null;
       const mainSp = makeLayerSprite(tex);
-      const echo1 = makeLayerSprite(tex, mode === "horizontal-slash" ? 0xf472b6 : 0xe879f9);
-      const echo2 = mode === "horizontal-slash" ? makeLayerSprite(tex, 0x9333ea) : null;
+      const echo1 = makeLayerSprite(
+        tex,
+        mode === "horizontal-slash"
+          ? 0xf472b6
+          : mode === "spectral-ray"
+            ? 0x38bdf8
+            : mode === "abyssal-smash"
+              ? 0x2dd4bf
+              : 0xe879f9
+      );
+      const echo2 =
+        mode === "horizontal-slash"
+          ? makeLayerSprite(tex, 0x9333ea)
+          : mode === "spectral-ray"
+            ? makeLayerSprite(tex, 0xfde047)
+            : null;
       const fxG = new PIXI.Graphics();
       if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
+
+      if (mode === "spectral-ray") {
+        mainSp.anchor.set(0, 0.5);
+        echo1.anchor.set(0, 0.5);
+        if (echo2) echo2.anchor.set(0, 0.5);
+      }
 
       if (mode === "horizontal-slash") {
         mainSp.anchor.set(0.5, 0.25);
@@ -937,6 +993,140 @@ export class CoriaWorkshopVfx {
             if (s.f2 > 0.6) {
               fxG.beginFill(0xffffff, sa * 0.85);
               fxG.drawCircle(sx, sy, sr * 0.42);
+              fxG.endFill();
+            }
+          }
+          return;
+        }
+
+        if (cMode === "spectral-ray") {
+          const beamLen = Math.max(85 * scaleGridFactor, isStretch ? dist : 185 * scaleGridFactor);
+          rig.x = 0;
+          rig.y = 0;
+
+          const cCyan = customTint || 0x38bdf8;
+          const cGold = customTint ? brightenHexInt(customTint, 0.4) : 0xfde047;
+          const cCore = 0xffffff;
+
+          if (p < 0.32) {
+            const cp = p / 0.32;
+            mainSp.alpha = 0;
+            echo1.alpha = 0;
+            if (echo2) echo2.alpha = 0;
+
+            const chargeR = (28 - 18 * cp) * effScale;
+            const coreR = (4 + 13 * Math.pow(cp, 0.7)) * effScale;
+            fxG.lineStyle(Math.max(1.5, 2.8 * effScale), cCyan, 0.78 * cp);
+            fxG.drawCircle(0, 0, chargeR);
+            fxG.lineStyle(Math.max(1.2, 2 * effScale), cGold, 0.9 * cp);
+            fxG.drawCircle(0, 0, chargeR * 0.62);
+            fxG.lineStyle(0);
+            fxG.beginFill(cCyan, 0.45 * cp);
+            fxG.drawCircle(0, 0, coreR * 1.45);
+            fxG.endFill();
+            fxG.beginFill(cCore, 0.95 * cp);
+            fxG.drawCircle(0, 0, coreR * 0.65);
+            fxG.endFill();
+
+            for (const s of sparks) {
+              const ang = s.f1 * Math.PI * 2 + cp * 1.6;
+              const r = (48 * (1 - cp) + 6) * (0.65 + s.f2 * 0.6) * effScale;
+              fxG.beginFill(s.isPink ? cGold : cCyan, 0.9 * cp);
+              fxG.drawCircle(Math.cos(ang) * r, Math.sin(ang) * r, Math.max(1.4, (1.6 + s.f3 * 2.2) * effScale));
+              fxG.endFill();
+            }
+            return;
+          }
+
+          const bp = (p - 0.32) / 0.68;
+          const shootFrac = Math.min(1, bp / 0.22);
+          const curLen = beamLen * Math.pow(shootFrac, 0.55);
+          const fade = bp < 0.45 ? 1 : Math.pow(Math.max(0, 1 - (bp - 0.45) / 0.55), 1.45);
+          const pulse = 0.88 + 0.14 * Math.sin(bp * Math.PI * 10);
+
+          const sx = curLen / texW;
+          const sy = ((118 * effScale) / texW) * pulse;
+          mainSp.position.set(0, 0);
+          mainSp.scale.set(sx, sy);
+          mainSp.alpha = fade;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.position.set(0, 0);
+          echo1.scale.set(sx * 1.02, sy * 1.25);
+          echo1.alpha = fade * 0.62;
+          echo1.tint = cCyan;
+
+          if (echo2) {
+            echo2.position.set(0, 0);
+            echo2.scale.set(sx * 0.98, sy * 0.72);
+            echo2.alpha = fade * 0.72;
+            echo2.tint = cGold;
+          }
+
+          fxG.beginFill(cGold, 0.65 * fade);
+          fxG.drawCircle(0, 0, 18 * effScale * pulse);
+          fxG.drawCircle(curLen, 0, 24 * effScale * pulse);
+          fxG.endFill();
+          fxG.beginFill(cCore, 0.95 * fade);
+          fxG.drawCircle(0, 0, 8 * effScale);
+          fxG.drawCircle(curLen, 0, 12 * effScale);
+          fxG.endFill();
+
+          for (const s of sparks) {
+            const frac = (s.f1 + bp * (0.9 + s.f2 * 0.7)) % 1;
+            const px = curLen * frac;
+            const py = Math.sin(frac * 14 + s.f3 * 8) * (18 * effScale);
+            fxG.beginFill(s.isPink ? cGold : cCyan, fade * 0.88);
+            fxG.drawCircle(px, py, Math.max(1.3, (1.5 + s.f3 * 2.2) * effScale));
+            fxG.endFill();
+          }
+          return;
+        }
+
+        if (cMode === "abyssal-smash") {
+          const targetPx = 175 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+
+          const cAqua = customTint || 0x2dd4bf;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.7) : 0x7c3aed;
+          const cCyan = customTint ? brightenHexInt(customTint, 0.45) : 0x67e8f9;
+
+          const expand = Math.pow(p, 0.42);
+          const fade = p < 0.28 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.28) / 0.72), 1.45);
+
+          mainSp.scale.set(baseScale * (0.24 + 1.02 * expand));
+          mainSp.rotation = p * 0.35;
+          mainSp.alpha = (p < 0.06 ? p / 0.06 : 1) * fade;
+          mainSp.tint = customTint || 0xffffff;
+
+          const p2 = Math.max(0, (p - 0.05) / 0.95);
+          echo1.scale.set(baseScale * (0.3 + 1.08 * Math.pow(p2, 0.48)));
+          echo1.rotation = -0.55 - p2 * 0.42;
+          echo1.alpha = fade * 0.6;
+          echo1.tint = cAqua;
+
+          const r1 = 84 * effScale * Math.pow(p, 0.48);
+          const r2 = 64 * effScale * Math.pow(p2, 0.55);
+          fxG.lineStyle(Math.max(1.6, 3.8 * effScale * (1 - p * 0.6)), cCyan, fade * 0.9);
+          fxG.drawCircle(0, 0, r1);
+          fxG.lineStyle(Math.max(1.2, 2.4 * effScale * (1 - p2 * 0.6)), cViolet, fade * 0.75);
+          fxG.drawCircle(0, 0, r2);
+          fxG.lineStyle(0);
+
+          for (const s of sparks) {
+            const ang = s.f1 * Math.PI * 2 + p * (s.isPink ? 0.16 : -0.14);
+            const distR = (12 + Math.pow(p, 0.52) * (62 + s.f2 * 44)) * effScale;
+            const sx = Math.cos(ang) * distR;
+            const sy = Math.sin(ang) * distR;
+            const sr = Math.max(1.5, (2.4 + s.f3 * 3.4) * effScale * (1 - p * 0.42));
+            fxG.beginFill(s.isPink ? cAqua : cViolet, fade * 0.9);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
+            if (s.f2 > 0.5) {
+              fxG.beginFill(0xe0f2fe, fade * 0.85);
+              fxG.drawCircle(sx - sr * 0.22, sy - sr * 0.22, sr * 0.36);
               fxG.endFill();
             }
           }
@@ -1393,10 +1583,668 @@ export class CoriaWorkshopVfx {
     }
   }
 
+  /* ======================================================================== */
+  /*  ANIMATED SUMMON TOKENS (SPIRITUAL WEAPON TOP HAT & TENTACLE OF DEEPS)   */
+  /* ======================================================================== */
+
+  static getDefaultSummonConfigs(summonType) {
+    if (summonType === "spiritual-weapon") {
+      return {
+        token: {
+          enabled: true,
+          summonType: "spiritual-weapon",
+          scale: 1.15,
+          opacity: 0.96,
+          speed: 1.0,
+          tint: "",
+          attackSyncDelayMs: 260
+        },
+        trail: {
+          animationId: "custom:spectral-tophat-ray-hd",
+          animationName: "Spiritual Weapon — Raio Espectral Carregado (HD)",
+          mediaType: "image",
+          mediaUrl: "/custom-animations/summons/spectral-tophat-ray-hd.png",
+          foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-ray-hd.png",
+          animationMode: "spectral-ray",
+          proceduralStyle: "spectral-ray",
+          scale: 1.1,
+          speed: 1.0,
+          delay: 0,
+          startAnchor: "caster",
+          endAnchor: "target",
+          anchorMode: "stretch",
+          tint: "",
+          opacity: 0.96,
+          rotation: 0,
+          offsetX: 0,
+          offsetY: 0,
+          loop: false
+        },
+        area: null
+      };
+    }
+    return {
+      token: {
+        enabled: true,
+        summonType: "tentacle-of-the-deeps",
+        scale: 1.15,
+        opacity: 0.96,
+        speed: 1.0,
+        tint: "",
+        attackSyncDelayMs: 420
+      },
+      trail: null,
+      area: {
+        animationId: "custom:tentacle-abyssal-smash-hd",
+        animationName: "Tentacle of the Deeps — Explosão Aquosa Espectral (HD)",
+        mediaType: "image",
+        mediaUrl: "/custom-animations/summons/tentacle-abyssal-smash-hd.png",
+        foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/summons/tentacle-abyssal-smash-hd.png",
+        animationMode: "abyssal-smash",
+        proceduralStyle: "abyssal-smash",
+        scale: 1.15,
+        speed: 1.0,
+        delay: 0,
+        startAnchor: "target",
+        endAnchor: "target",
+        anchorMode: "stretch",
+        tint: "",
+        opacity: 0.96,
+        rotation: 0,
+        offsetX: 0,
+        offsetY: 0,
+        loop: false
+      }
+    };
+  }
+
+  static _ensureSummonLayer() {
+    if (!canvas?.ready || !canvas?.stage) return null;
+    const host =
+      (canvas.interface && typeof canvas.interface.addChild === "function" && canvas.interface) ||
+      (canvas.effects && typeof canvas.effects.addChild === "function" && canvas.effects) ||
+      canvas.primary ||
+      canvas.stage;
+
+    if (this._summonLayer && !this._summonLayer.destroyed && this._summonLayer.parent === host) {
+      return this._summonLayer;
+    }
+
+    if (this._summonLayer && !this._summonLayer.destroyed && this._summonLayer.parent) {
+      try {
+        this._summonLayer.parent.removeChild(this._summonLayer);
+      } catch (_e) {}
+    }
+
+    const layer = new PIXI.Container();
+    layer.name = "CoriaAnimatedSummonLayer";
+    layer.eventMode = "none";
+    layer.interactiveChildren = false;
+    layer.zIndex = 9500;
+    layer.sortLayer = 9500;
+    layer.elevation = 95000;
+    host.addChild(layer);
+    this._summonLayer = layer;
+    return layer;
+  }
+
+  static _getTokenSummonInfo(token) {
+    if (!token) return null;
+    const sd =
+      token.document?.flags?.[MODULE_ID]?.summonData ||
+      token.actor?.flags?.[MODULE_ID]?.summonData ||
+      null;
+    if (!sd?.isCoriaSummonToken) return null;
+    if (sd.summonType !== "spiritual-weapon" && sd.summonType !== "tentacle-of-the-deeps") return null;
+    return sd;
+  }
+
+  static syncAllSummonTokens() {
+    try {
+      if (!canvas?.ready || !canvas?.tokens?.placeables) return;
+      const layer = this._ensureSummonLayer();
+      if (!layer) return;
+
+      const activeIds = new Set();
+      for (const token of canvas.tokens.placeables) {
+        if (!token || token.destroyed) continue;
+        const sd = this._getTokenSummonInfo(token);
+        if (!sd) continue;
+
+        activeIds.add(token.id);
+
+        // Hide static token mesh if a legacy pre-patch token still carries a jpg texture so ONLY the 60 FPS animated summon renders!
+        if (token.mesh && !token.mesh.destroyed) {
+          const src = String(token.document?.texture?.src || "");
+          if (!src.includes("transparent-token.png")) {
+            token.mesh.alpha = 0;
+          }
+        }
+
+        const casterActor = (sd.casterActorId && game.actors?.get(sd.casterActorId)) || null;
+        const tokCfg = this.resolveSummonTokenConfig(casterActor, sd.summonType);
+        const gridPx = Number(canvas.scene?.grid?.size || 100) * Math.max(0.5, Number(token.document?.width || 1));
+        const sig = JSON.stringify({
+          t: sd.summonType,
+          g: Math.round(gridPx)
+        });
+
+        let rec = this._summonRigs.get(token.id);
+        if (rec && rec.signature !== sig) {
+          rec.stop();
+          this._summonRigs.delete(token.id);
+          rec = null;
+        }
+        if (!rec) {
+          rec = this._createSummonRigForToken(token, sd.summonType, tokCfg, gridPx, sig, layer);
+          if (rec) this._summonRigs.set(token.id, rec);
+        } else {
+          rec.updateConfig(tokCfg);
+        }
+      }
+
+      for (const [tokenId, rec] of Array.from(this._summonRigs.entries())) {
+        if (!activeIds.has(tokenId)) {
+          rec.stop();
+          this._summonRigs.delete(tokenId);
+        }
+      }
+    } catch (err) {
+      console.warn("[CoriaWorkshopVfx] Error in syncAllSummonTokens:", err);
+    }
+  }
+
+  static _createSummonRigForToken(token, summonType, initialCfg, cellPx, signature, parentLayer) {
+    const ticker = canvas.app?.ticker;
+    if (!ticker || !parentLayer) return null;
+
+    const isTopHat = summonType === "spiritual-weapon";
+    const spriteUrl = isTopHat
+      ? "modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-hd.png"
+      : "modules/altarion-aitusa/assets/vfx/summons/spectral-tentacle-hd.png";
+
+    let liveCfg = { ...initialCfg };
+    const root = new PIXI.Container();
+    root.name = `CoriaSummonRig_${token.id}`;
+    root.eventMode = "none";
+    parentLayer.addChild(root);
+
+    const baseG = new PIXI.Graphics();
+    if (PIXI.BLEND_MODES?.ADD !== undefined) baseG.blendMode = PIXI.BLEND_MODES.ADD;
+    root.addChild(baseG);
+
+    const spriteRig = new PIXI.Container();
+    root.addChild(spriteRig);
+
+    const tex = PIXI.Texture.from(spriteUrl);
+    const glowSp = new PIXI.Sprite(tex);
+    const mainSp = new PIXI.Sprite(tex);
+    if (PIXI.BLEND_MODES?.ADD !== undefined) glowSp.blendMode = PIXI.BLEND_MODES.ADD;
+    if (isTopHat) {
+      glowSp.anchor.set(0.5, 0.56);
+      mainSp.anchor.set(0.5, 0.56);
+    } else {
+      glowSp.anchor.set(0.5, 0.9);
+      mainSp.anchor.set(0.5, 0.9);
+    }
+    spriteRig.addChild(glowSp, mainSp);
+
+    const fxG = new PIXI.Graphics();
+    if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
+    root.addChild(fxG);
+
+    const motes = [];
+    for (let i = 0; i < 16; i++) {
+      const s1 = Math.sin(i * 12.9898 + 3.1415) * 43758.5453;
+      const s2 = Math.sin(i * 78.233 + 2.7182) * 43758.5453;
+      const s3 = Math.sin(i * 39.425 + 1.618) * 43758.5453;
+      motes.push({
+        f1: s1 - Math.floor(s1),
+        f2: s2 - Math.floor(s2),
+        f3: s3 - Math.floor(s3),
+        alt: i % 2 === 0
+      });
+    }
+
+    let destroyed = false;
+    let idleSec = 0;
+    let state = "idle";
+    let attackSec = 0;
+    let attackAngle = 0;
+    const attackDurationSec = isTopHat ? 1.06 : 1.08;
+
+    const getSpriteBaseScale = () => {
+      const tw = mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 64 ? mainSp.texture.width : 1024;
+      const targetPx = cellPx * (isTopHat ? 1.18 : 1.32) * (Number(liveCfg.scale || 1.15));
+      return targetPx / tw;
+    };
+
+    const onTick = (delta) => {
+      try {
+        if (destroyed || !canvas?.ready) return;
+        if (!token || token.destroyed || token.document?.hidden || !token.visible) {
+          root.visible = false;
+          return;
+        }
+        root.visible = true;
+
+        // Track token's exact visual frame center at 60 FPS (zero drag/animation lag!)
+        const gridSz = Number(canvas.scene?.grid?.size || 100);
+        const cx = Number(token.x || 0) + Number(token.w || gridSz) / 2;
+        const cy = Number(token.y || 0) + Number(token.h || gridSz) / 2;
+        root.position.set(cx, cy);
+
+        // Enforce hidden legacy mesh if Foundry redraws the token
+        if (token.mesh && !token.mesh.destroyed) {
+          const src = String(token.document?.texture?.src || "");
+          if (!src.includes("transparent-token.png") && token.mesh.alpha !== 0) {
+            token.mesh.alpha = 0;
+          }
+        }
+
+        const spd = Math.min(2.5, Math.max(0.3, Number(liveCfg.speed || 1)));
+        const dt = (delta / 60) * spd;
+        idleSec += dt;
+
+        const customTint = liveCfg.tint ? hexToPixiInt(liveCfg.tint, 0xffffff) : null;
+        const baseSc = getSpriteBaseScale();
+        const uScale = Number(liveCfg.scale || 1.15);
+        root.alpha = Math.min(1, Math.max(0.2, Number(liveCfg.opacity ?? 0.96)));
+        baseG.clear();
+        fxG.clear();
+
+        let p = 0;
+        if (state === "attack") {
+          attackSec += dt;
+          p = attackSec / attackDurationSec;
+          if (p >= 1) {
+            state = "idle";
+            attackSec = 0;
+            p = 0;
+          }
+        }
+
+        if (isTopHat) {
+          const cCyan = customTint || 0x38bdf8;
+          const cGold = customTint ? brightenHexInt(customTint, 0.35) : 0xfde047;
+          const rGround = cellPx * 0.36 * uScale;
+          const haloPulse = 0.88 + 0.12 * Math.sin(idleSec * 2.5);
+
+          baseG.beginFill(cCyan, 0.14);
+          baseG.drawEllipse(0, cellPx * 0.32, rGround * haloPulse, rGround * 0.38 * haloPulse);
+          baseG.endFill();
+          baseG.lineStyle(1.4, cGold, 0.42);
+          baseG.drawEllipse(0, cellPx * 0.32, rGround * 0.85, rGround * 0.31);
+          baseG.lineStyle(0);
+
+          const idleBobY = -cellPx * 0.08 + Math.sin(idleSec * 2.5) * (cellPx * 0.09);
+          const idleRot = Math.sin(idleSec * 1.55) * 0.085;
+
+          if (state === "idle") {
+            spriteRig.position.set(0, idleBobY);
+            spriteRig.rotation = idleRot;
+            spriteRig.skew.set(0, 0);
+            mainSp.scale.set(baseSc);
+            mainSp.tint = customTint || 0xffffff;
+            glowSp.scale.set(baseSc * 1.07);
+            glowSp.tint = cCyan;
+            glowSp.alpha = 0.34 + 0.18 * Math.sin(idleSec * 3.2);
+
+            for (let i = 0; i < 10; i++) {
+              const m = motes[i];
+              const phase = (idleSec * (0.28 + m.f2 * 0.22) + m.f1) % 1;
+              const ang = m.f3 * Math.PI * 2 + idleSec * 0.6;
+              const mx = Math.cos(ang) * cellPx * (0.22 + m.f2 * 0.24) * uScale;
+              const my = cellPx * 0.28 - phase * cellPx * 0.85 * uScale;
+              const ma = Math.sin(phase * Math.PI) * 0.85;
+              const mr = Math.max(1.2, (1.5 + m.f3 * 1.8) * (cellPx / 70) * uScale);
+              fxG.beginFill(m.alt ? cGold : cCyan, ma);
+              fxG.drawCircle(mx, my, mr);
+              fxG.endFill();
+            }
+          } else {
+            const ux = Math.cos(attackAngle);
+            const uy = Math.sin(attackAngle);
+            const dirX = ux >= 0 ? 1 : -1;
+            const kGrid = cellPx / 70;
+            let tilt = 0;
+            let ox = 0;
+            let oy = idleBobY;
+            let scX = 1;
+            let scY = 1;
+            let glowA = 0.55;
+
+            if (p < 0.42) {
+              const c = p / 0.42;
+              const ease = 1 - Math.pow(1 - c, 2.5);
+              const vib = Math.sin(c * Math.PI * 16) * (0.03 + 0.045 * c);
+              tilt = dirX * 0.52 * ease + vib;
+              ox = -ux * (cellPx * 0.08 * ease) + Math.sin(c * 42) * 1.8 * kGrid;
+              oy = idleBobY - cellPx * 0.05 * ease + uy * (cellPx * 0.06 * ease);
+              scX = 1 + 0.07 * ease;
+              scY = 1 - 0.06 * ease;
+              glowA = 0.45 + 0.55 * ease;
+
+              const chX = ox + ux * cellPx * 0.34 * uScale;
+              const chY = oy + uy * cellPx * 0.34 * uScale;
+              const outerR = (26 - 16 * c) * kGrid * uScale;
+              const coreR = (3.5 + 11 * Math.pow(c, 0.7)) * kGrid * uScale;
+              fxG.lineStyle(2.2 * kGrid, cCyan, 0.85 * c);
+              fxG.drawCircle(chX, chY, outerR);
+              fxG.lineStyle(1.6 * kGrid, cGold, 0.92 * c);
+              fxG.drawCircle(chX, chY, outerR * 0.6);
+              fxG.lineStyle(0);
+              fxG.beginFill(cGold, 0.55 * c);
+              fxG.drawCircle(chX, chY, coreR * 1.45);
+              fxG.endFill();
+              fxG.beginFill(0xffffff, 0.96 * c);
+              fxG.drawCircle(chX, chY, coreR * 0.65);
+              fxG.endFill();
+
+              for (const m of motes) {
+                const a = m.f1 * Math.PI * 2 + c * 2.4;
+                const rr = (36 * (1 - c) + 4) * (0.65 + m.f2 * 0.55) * kGrid * uScale;
+                fxG.beginFill(m.alt ? cGold : cCyan, 0.92 * c);
+                fxG.drawCircle(chX + Math.cos(a) * rr, chY + Math.sin(a) * rr, Math.max(1.3, 2.2 * kGrid * uScale));
+                fxG.endFill();
+              }
+            } else if (p < 0.7) {
+              const b = (p - 0.42) / 0.28;
+              const snap = Math.sin(b * Math.PI);
+              tilt = dirX * (0.52 * (1 - b * 1.35));
+              ox = -ux * (cellPx * 0.2 * snap);
+              oy = idleBobY - uy * (cellPx * 0.14 * snap);
+              scX = 1 - 0.08 * snap;
+              scY = 1 + 0.1 * snap;
+              glowA = 0.95 * (1 - b * 0.4);
+
+              const mX = ux * cellPx * 0.36 * uScale;
+              const mY = idleBobY + uy * cellPx * 0.36 * uScale;
+              const flashFade = Math.max(0, 1 - b * 1.35);
+              if (flashFade > 0) {
+                fxG.lineStyle(2.8 * kGrid, cGold, flashFade * 0.95);
+                fxG.drawCircle(mX, mY, (12 + 34 * b) * kGrid * uScale);
+                fxG.lineStyle(0);
+                fxG.beginFill(0xffffff, flashFade * 0.9);
+                fxG.drawCircle(mX, mY, 15 * kGrid * uScale * flashFade);
+                fxG.endFill();
+              }
+            } else {
+              const r = (p - 0.7) / 0.3;
+              const ease = r * r * (3 - 2 * r);
+              tilt = dirX * -0.18 * (1 - ease) + idleRot * ease;
+              glowA = 0.55 * (1 - ease) + 0.38 * ease;
+            }
+
+            spriteRig.position.set(ox, oy);
+            spriteRig.rotation = tilt;
+            spriteRig.skew.set(0, 0);
+            mainSp.scale.set(baseSc * scX, baseSc * scY);
+            mainSp.tint = customTint || 0xffffff;
+            glowSp.scale.set(baseSc * scX * 1.1, baseSc * scY * 1.1);
+            glowSp.tint = cGold;
+            glowSp.alpha = glowA;
+          }
+        } else {
+          const cAqua = customTint || 0x2dd4bf;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.72) : 0x9333ea;
+          const cCyan = customTint ? brightenHexInt(customTint, 0.45) : 0x67e8f9;
+          const baseY = cellPx * 0.34;
+          const rPortal = cellPx * 0.4 * uScale;
+          const kGrid = cellPx / 70;
+          const pPulse = 0.92 + 0.08 * Math.sin(idleSec * 2.4);
+
+          baseG.beginFill(cViolet, 0.22);
+          baseG.drawEllipse(0, baseY, rPortal * pPulse, rPortal * 0.42 * pPulse);
+          baseG.endFill();
+          baseG.lineStyle(1.8 * kGrid, cAqua, 0.55);
+          baseG.drawEllipse(0, baseY, rPortal * 0.88, rPortal * 0.35);
+          baseG.lineStyle(1.2 * kGrid, cCyan, 0.38);
+          baseG.drawEllipse(0, baseY, rPortal * (0.55 + 0.25 * ((idleSec * 0.5) % 1)), rPortal * (0.22 + 0.1 * ((idleSec * 0.5) % 1)));
+          baseG.lineStyle(0);
+
+          const idleRot = Math.sin(idleSec * 2.15) * 0.13 + Math.sin(idleSec * 3.7) * 0.035;
+          const idleSkew = Math.sin(idleSec * 2.15 - 0.65) * 0.15;
+          const idleScY = 0.97 + 0.05 * Math.sin(idleSec * 2.6);
+          const idleScX = 1.02 - 0.03 * Math.sin(idleSec * 2.6);
+
+          if (state === "idle") {
+            spriteRig.position.set(0, baseY);
+            spriteRig.rotation = idleRot;
+            spriteRig.skew.set(idleSkew, 0);
+            mainSp.scale.set(baseSc * idleScX, baseSc * idleScY);
+            mainSp.tint = customTint || 0xffffff;
+            glowSp.scale.set(baseSc * idleScX * 1.05, baseSc * idleScY * 1.05);
+            glowSp.tint = cAqua;
+            glowSp.alpha = 0.3 + 0.16 * Math.sin(idleSec * 2.8);
+
+            for (let i = 0; i < 10; i++) {
+              const m = motes[i];
+              const phase = (idleSec * (0.24 + m.f2 * 0.2) + m.f1) % 1;
+              const bx = (m.f3 - 0.5) * cellPx * 0.72 * uScale + Math.sin(idleSec * 3 + i) * 4 * kGrid;
+              const by = baseY - phase * cellPx * 0.95 * uScale;
+              const ba = Math.sin(phase * Math.PI) * 0.8;
+              const br = Math.max(1.4, (1.6 + m.f2 * 2.2) * kGrid * uScale);
+              fxG.beginFill(m.alt ? cAqua : cViolet, ba);
+              fxG.drawCircle(bx, by, br);
+              fxG.endFill();
+            }
+          } else {
+            const ux = Math.cos(attackAngle);
+            const uy = Math.sin(attackAngle);
+            const dirX = ux >= 0 ? 1 : -1;
+            let rot = 0;
+            let skX = 0;
+            let ox = 0;
+            let oy = baseY;
+            let scX = 1;
+            let scY = 1;
+            let glowA = 0.5;
+
+            if (p < 0.42) {
+              const c = p / 0.42;
+              const coil = 1 - Math.pow(1 - c, 2);
+              const whip = Math.sin(c * Math.PI * 13) * (0.14 + 0.16 * c);
+              rot = -dirX * 0.34 * coil + whip;
+              skX = Math.cos(c * Math.PI * 13) * 0.26 * (0.4 + 0.6 * c);
+              scY = 1 + 0.22 * coil;
+              scX = 1 - 0.1 * coil;
+              glowA = 0.42 + 0.45 * coil;
+
+              for (let i = 0; i < 8; i++) {
+                const m = motes[i];
+                const a = m.f1 * Math.PI * 2 + c * 3;
+                const dr = (14 + c * 28 * (0.6 + m.f2 * 0.6)) * kGrid * uScale;
+                fxG.beginFill(m.alt ? cAqua : cViolet, (1 - c * 0.4) * 0.82);
+                fxG.drawCircle(Math.cos(a) * dr, baseY - cellPx * 0.45 + Math.sin(a) * dr, Math.max(1.5, 2.4 * kGrid * uScale));
+                fxG.endFill();
+              }
+            } else if (p < 0.66) {
+              const s = (p - 0.42) / 0.24;
+              const slam = s < 0.35 ? Math.pow(s / 0.35, 0.55) : 1;
+              rot = -dirX * 0.34 * (1 - slam) + dirX * 0.95 * slam;
+              skX = dirX * 0.28 * slam;
+              ox = ux * cellPx * 0.26 * slam;
+              oy = baseY + uy * cellPx * 0.18 * slam;
+              scY = 1.2 - 0.38 * slam;
+              scX = 0.92 + 0.28 * slam;
+              glowA = 0.95 * (1 - s * 0.35);
+
+              const impP = Math.max(0, (s - 0.22) / 0.78);
+              if (impP > 0) {
+                const smX = ux * cellPx * 0.55 * uScale;
+                const smY = baseY + uy * cellPx * 0.3 * uScale;
+                const impFade = Math.max(0, 1 - impP);
+                fxG.lineStyle(3 * kGrid, cCyan, impFade * 0.92);
+                fxG.drawEllipse(smX, smY, (12 + 44 * impP) * kGrid * uScale, (6 + 22 * impP) * kGrid * uScale);
+                fxG.lineStyle(2 * kGrid, cViolet, impFade * 0.8);
+                fxG.drawEllipse(smX, smY, (8 + 30 * impP) * kGrid * uScale, (4 + 15 * impP) * kGrid * uScale);
+                fxG.lineStyle(0);
+                for (const m of motes) {
+                  const a = m.f1 * Math.PI * 2;
+                  const d = (8 + impP * (32 + m.f2 * 24)) * kGrid * uScale;
+                  fxG.beginFill(m.alt ? cAqua : cViolet, impFade * 0.92);
+                  fxG.drawCircle(smX + Math.cos(a) * d, smY + Math.sin(a) * d * 0.6, Math.max(1.5, 2.8 * kGrid * uScale * impFade));
+                  fxG.endFill();
+                }
+              }
+            } else {
+              const r = (p - 0.66) / 0.34;
+              const ease = r * r * (3 - 2 * r);
+              const wobble = Math.sin(r * Math.PI * 3) * 0.12 * (1 - r);
+              rot = dirX * 0.95 * (1 - ease) + idleRot * ease + wobble;
+              skX = dirX * 0.28 * (1 - ease) + idleSkew * ease;
+              ox = ux * cellPx * 0.26 * (1 - ease);
+              oy = baseY + uy * cellPx * 0.18 * (1 - ease);
+              scY = 0.82 * (1 - ease) + idleScY * ease;
+              scX = 1.2 * (1 - ease) + idleScX * ease;
+              glowA = 0.6 * (1 - ease) + 0.35 * ease;
+            }
+
+            spriteRig.position.set(ox, oy);
+            spriteRig.rotation = rot;
+            spriteRig.skew.set(skX, 0);
+            mainSp.scale.set(baseSc * scX, baseSc * scY);
+            mainSp.tint = customTint || 0xffffff;
+            glowSp.scale.set(baseSc * scX * 1.07, baseSc * scY * 1.07);
+            glowSp.tint = cCyan;
+            glowSp.alpha = glowA;
+          }
+        }
+      } catch (_e) {}
+    };
+
+    ticker.add(onTick);
+    onTick(1);
+
+    const stop = () => {
+      if (destroyed) return;
+      destroyed = true;
+      try {
+        ticker.remove(onTick);
+      } catch (_e) {}
+      if (root.parent) root.parent.removeChild(root);
+      try {
+        root.destroy({ children: true });
+      } catch (_e) {}
+    };
+
+    return {
+      token,
+      summonType,
+      signature,
+      container: root,
+      triggerAttack(angleRad = 0) {
+        if (destroyed) return;
+        state = "attack";
+        attackSec = 0;
+        attackAngle = Number.isFinite(angleRad) ? angleRad : 0;
+      },
+      updateConfig(nextCfg) {
+        if (destroyed || !nextCfg) return;
+        liveCfg = { ...liveCfg, ...nextCfg };
+      },
+      stop
+    };
+  }
+
+  static playSummonAttackLocally(params) {
+    if (!params || !canvas?.ready) return;
+    if (params.sceneId && canvas.scene?.id && params.sceneId !== canvas.scene.id) return;
+
+    this.syncAllSummonTokens();
+    const rig = params.summonTokenId ? this._summonRigs.get(params.summonTokenId) : null;
+    const fromPt = params.from || (rig?.token?.center ? { x: rig.token.center.x, y: rig.token.center.y } : null);
+    const toPt = params.to || fromPt;
+    if (!fromPt || !toPt) return;
+
+    const angle = Math.atan2(toPt.y - fromPt.y, toPt.x - fromPt.x);
+    if (rig) {
+      if (params.tokenConfig) rig.updateConfig(params.tokenConfig);
+      rig.triggerAttack(angle);
+    }
+
+    const syncDelay = Math.max(0, Math.round(Number(params.tokenConfig?.attackSyncDelayMs ?? 320) || 0));
+    if (params.trail?.animationId || params.area?.animationId) {
+      const fireFollowup = () => {
+        this.playPayloadLocally({
+          sceneId: params.sceneId,
+          loopGroupKey: params.loopGroupKey || null,
+          actorId: params.actorId || "",
+          itemName: params.itemName || "",
+          variantKey: "default",
+          trail: params.trail || null,
+          area: params.area || null,
+          from: fromPt,
+          to: toPt
+        });
+      };
+      if (syncDelay <= 0) {
+        fireFollowup();
+      } else {
+        const tid = setTimeout(() => {
+          this._pendingVfxTimers.delete(tid);
+          fireFollowup();
+        }, syncDelay);
+        this._pendingVfxTimers.add(tid);
+      }
+    }
+  }
+
+  static broadcastAndPlaySummonAttack({
+    caster,
+    summonToken,
+    summonType,
+    tokenName = "",
+    targetToken = null,
+    targetPoint = null
+  }) {
+    if (!canvas?.ready || !summonToken) return;
+    const itemName = tokenName || (summonType === "spiritual-weapon" ? "Spiritual Weapon" : "Tentacle of the Deeps");
+    const resolved = caster ? this.resolveItemVfxConfig(caster, { name: itemName }, "default") : null;
+    const defaults = this.getDefaultSummonConfigs(summonType);
+    const tokenConfig = this.resolveSummonTokenConfig(caster, summonType);
+
+    // Honor saved Workshop Trail & Area (including intentionally cleared channels); fall back to HD defaults only if never configured!
+    const hasCustomChannels = Boolean(resolved && (resolved.trail || resolved.area));
+    const trail = hasCustomChannels ? resolved.trail : defaults.trail;
+    const area = hasCustomChannels ? resolved.area : defaults.area;
+
+    const fromPt = summonToken.center
+      ? { x: summonToken.center.x, y: summonToken.center.y }
+      : { x: Number(summonToken.x || 0), y: Number(summonToken.y || 0) };
+    const toPt =
+      targetPoint ||
+      (targetToken?.center ? { x: targetToken.center.x, y: targetToken.center.y } : { x: fromPt.x + 100, y: fromPt.y });
+
+    const params = {
+      sceneId: canvas.scene?.id || "",
+      summonTokenId: summonToken.id,
+      summonType,
+      actorId: caster?.id || "",
+      itemName,
+      loopGroupKey: `${caster?.id || "summon"}:${summonType}`,
+      tokenConfig,
+      trail,
+      area,
+      from: fromPt,
+      to: toPt
+    };
+
+    this.playSummonAttackLocally(params);
+    if (game.socket) {
+      game.socket.emit(SOCKET_NAME, {
+        type: "coriaPlaySummonAttack",
+        params
+      });
+    }
+  }
+
   static _registerHooks() {
     Hooks.once("ready", () => {
       // Non-blocking background fetch of Workshop VFX configurations
       setTimeout(() => this.refreshCache({ notify: false }), 2200);
+      setTimeout(() => this.syncAllSummonTokens(), 600);
 
       // Listen for multi-client VFX broadcast on existing module socket
       if (game.socket) {
@@ -1404,6 +2252,8 @@ export class CoriaWorkshopVfx {
           try {
             if (payload?.type === "coriaPlayWorkshopVfx" && payload.params) {
               this.playPayloadLocally(payload.params);
+            } else if (payload?.type === "coriaPlaySummonAttack" && payload.params) {
+              this.playSummonAttackLocally(payload.params);
             } else if (payload?.type === "coriaStopWorkshopVfx" && payload.params?.actorId) {
               this.stopLoopsForActorEffect(payload.params.actorId, payload.params.effectName || "");
             }
@@ -1411,6 +2261,38 @@ export class CoriaWorkshopVfx {
             // ignore
           }
         });
+      }
+    });
+
+    Hooks.on("canvasReady", () => {
+      this._summonLayer = null;
+      for (const rec of this._summonRigs.values()) rec.stop();
+      this._summonRigs.clear();
+      this.syncAllSummonTokens();
+    });
+
+    Hooks.on("createToken", () => this.syncAllSummonTokens());
+    Hooks.on("updateToken", (_doc, changed) => {
+      if ("hidden" in changed || "width" in changed || "height" in changed || "flags" in changed) {
+        this.syncAllSummonTokens();
+      }
+    });
+    Hooks.on("deleteToken", tokenDoc => {
+      const rec = this._summonRigs.get(tokenDoc?.id);
+      if (rec) {
+        rec.stop();
+        this._summonRigs.delete(tokenDoc.id);
+      }
+    });
+    Hooks.on("refreshToken", token => {
+      if (!token) return;
+      if (this._summonRigs.has(token.id)) {
+        const src = String(token.document?.texture?.src || "");
+        if (token.mesh && !token.mesh.destroyed && !src.includes("transparent-token.png")) {
+          token.mesh.alpha = 0;
+        }
+      } else if (this._getTokenSummonInfo(token)) {
+        this.syncAllSummonTokens();
       }
     });
 
@@ -1423,6 +2305,9 @@ export class CoriaWorkshopVfx {
         for (const h of handles) h.stop();
       }
       this._activeLoops.clear();
+      for (const rec of this._summonRigs.values()) rec.stop();
+      this._summonRigs.clear();
+      this._summonLayer = null;
       this._vfxLayer = null;
     });
 
@@ -1450,6 +2335,11 @@ export class CoriaWorkshopVfx {
         const item = activity?.item;
         const actor = item?.actor;
         if (!actor || !item || isIgnoredBackupActor(actor)) return;
+        // Skip summon-token features on initial summon placement (their attack animation + Trail/Area fire when the summon token attacks!)
+        const normItemName = normalizeKey(item.name);
+        if (normItemName === "spiritual-weapon" || normItemName === "spectral-weapon" || normItemName === "tentacle-of-the-deeps") {
+          return;
+        }
         // Skip attack activities (e.g. Ancestral Weapon, spell attacks): their VFX plays strictly ONCE
         // when the actual attack roll is rolled (`dnd5e.rollAttackV2`), preventing double playback!
         const isAttackActivity = Boolean(

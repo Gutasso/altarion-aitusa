@@ -8253,14 +8253,17 @@ export class AltarionAutomationManager {
       previewContainer.addChild(ring);
 
       try {
-        const tex = PIXI.Texture.from(img);
+        const previewImg = isSpiritualWeapon
+          ? "modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-hd.png"
+          : "modules/altarion-aitusa/assets/vfx/summons/spectral-tentacle-hd.png";
+        const tex = PIXI.Texture.from(previewImg);
         if (tex) {
           const spr = new PIXI.Sprite(tex);
-          spr.width = gridSize - 8;
-          spr.height = gridSize - 8;
-          spr.x = 4;
-          spr.y = 4;
-          spr.alpha = 0.78;
+          spr.width = gridSize;
+          spr.height = gridSize;
+          spr.x = 0;
+          spr.y = 0;
+          spr.alpha = 0.88;
           previewContainer.addChild(spr);
         }
       } catch (_e) {
@@ -8475,8 +8478,10 @@ export class AltarionAutomationManager {
     const scene = (sceneId && game.scenes?.get(sceneId)) || canvas?.scene;
     if (!scene) return;
 
+    const transparentTokenSrc = "modules/altarion-aitusa/assets/vfx/summons/transparent-token.png";
     const summonData = {
       isCoriaSummonToken: true,
+      animatedSpriteOnly: true,
       summonType,
       casterActorId,
       casterName,
@@ -8523,7 +8528,7 @@ export class AltarionAutomationManager {
           },
           prototypeToken: {
             name: tokenName,
-            texture: { src: img },
+            texture: { src: transparentTokenSrc },
             width: 1,
             height: 1,
             disposition: CONST.TOKEN_DISPOSITIONS?.FRIENDLY ?? 1,
@@ -8550,7 +8555,7 @@ export class AltarionAutomationManager {
         img,
         ownership,
         "prototypeToken.name": tokenName,
-        "prototypeToken.texture.src": img,
+        "prototypeToken.texture.src": transparentTokenSrc,
         "prototypeToken.flags.altarion-aitusa.summonData": summonData,
         "flags.altarion-aitusa.summonData": summonData
       });
@@ -8578,7 +8583,7 @@ export class AltarionAutomationManager {
       }
     }
 
-    // 3. Create the new Token on the scene at `{ x, y }`
+    // 3. Create the new Token on the scene at `{ x, y }` using transparent placeholder texture so ONLY the 60 FPS animated summon renders!
     const tokenDocData = {
       name: tokenName,
       actorId: summonActor?.id || null,
@@ -8587,7 +8592,7 @@ export class AltarionAutomationManager {
       y: Number(y || 0),
       width: 1,
       height: 1,
-      texture: { src: img },
+      texture: { src: transparentTokenSrc },
       disposition: CONST.TOKEN_DISPOSITIONS?.FRIENDLY ?? 1,
       displayName: CONST.TOKEN_DISPLAY_MODES?.HOVER ?? 30,
       displayBars: CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0,
@@ -8599,6 +8604,9 @@ export class AltarionAutomationManager {
     };
 
     await scene.createEmbeddedDocuments("Token", [tokenDocData]);
+    try {
+      setTimeout(() => globalThis.CoriaWorkshopVfx?.syncAllSummonTokens?.(), 60);
+    } catch (_e) {}
   }
 
   /**
@@ -9033,6 +9041,18 @@ export class AltarionAutomationManager {
       slowApplied: false,
       outcomeCardMsgId: ""
     };
+
+    // Play 60 FPS Summon Token Attack animation (Top Hat lean-charge / Tentacle shake-smash) + synced Trail/Area VFX originating from the summon token!
+    try {
+      globalThis.CoriaWorkshopVfx?.broadcastAndPlaySummonAttack?.({
+        caster,
+        summonToken,
+        summonType,
+        tokenName,
+        targetToken: targetCand.token || null,
+        targetPoint: targetCand.token?.center || null
+      });
+    } catch (_vfxErr) {}
 
     const atkMsg = await atkRoll.toMessage({
       speaker: ChatMessage.getSpeaker({ actor: caster }),
