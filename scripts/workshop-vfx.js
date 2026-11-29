@@ -134,12 +134,20 @@ export class CoriaWorkshopVfx {
     }
   }
 
+  static _stampLocalAssetUrl(assetPath) {
+    const s = String(assetPath || "").trim();
+    if (!s || !s.startsWith(`modules/${MODULE_ID}/assets/vfx/`)) return s;
+    const base = s.split("?")[0];
+    const modVer = String(game.modules?.get?.(MODULE_ID)?.version || "1").trim();
+    return `${base}?v=${encodeURIComponent(modVer)}`;
+  }
+
   static resolveMediaUrl(rawUrl, fallbackUrl = null) {
     // Prefer bundled local Foundry module asset whenever available for instant 0ms zero-CORS playback!
     const fb = String(fallbackUrl || "").trim();
-    if (fb && fb.startsWith("modules/")) return fb;
+    if (fb && fb.startsWith("modules/")) return this._stampLocalAssetUrl(fb);
     const s = String(rawUrl || "").trim();
-    if (!s) return fb || null;
+    if (!s) return fb ? this._stampLocalAssetUrl(fb) : null;
     if (/^https?:\/\//i.test(s)) return s;
     if (s.startsWith("/foundry-assets/altarion-aitusa/")) {
       return `modules/altarion-aitusa/${s.slice("/foundry-assets/altarion-aitusa/".length)}`;
@@ -157,7 +165,7 @@ export class CoriaWorkshopVfx {
     if (s.startsWith("/")) {
       return `${this.getWorkshopBaseUrl()}${s}`;
     }
-    return s;
+    return this._stampLocalAssetUrl(s);
   }
 
   static async refreshCache({ notify = false } = {}) {
@@ -633,8 +641,8 @@ export class CoriaWorkshopVfx {
         echo1.anchor.set(0, 0.5);
         if (echo2) echo2.anchor.set(0, 0.5);
 
-        const ringTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-magic-ring-hd.png");
-        const sparkTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-spark-mote-hd.png");
+        const ringTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/spectral-magic-ring-hd.png"));
+        const sparkTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/spectral-spark-mote-hd.png"));
         const originRingOuter = makeLayerSprite(ringTex, null, true);
         const originRingInner = makeLayerSprite(ringTex, 0xfde047, true);
         const impactRingOuter = makeLayerSprite(ringTex, null, true);
@@ -2165,9 +2173,9 @@ export class CoriaWorkshopVfx {
     const particleSprites = [];
 
     if (isTopHat) {
-      const ringTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-magic-ring-hd.png");
-      const sparkTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-spark-mote-hd.png");
-      const hatMaskTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-mask-hd.png");
+      const ringTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/spectral-magic-ring-hd.png"));
+      const sparkTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/spectral-spark-mote-hd.png"));
+      const hatMaskTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-mask-hd.png"));
 
       haloWrap = new PIXI.Container();
       haloOuter = makeSp(ringTex, true);
@@ -2212,7 +2220,7 @@ export class CoriaWorkshopVfx {
       spriteRig = new PIXI.Container();
       root.addChild(spriteRig);
 
-      const hatTex = PIXI.Texture.from(spriteUrl);
+      const hatTex = PIXI.Texture.from(this._stampLocalAssetUrl(spriteUrl));
       glowSp = makeSp(hatTex, true);
       mainSp = makeSp(hatTex, false);
       glowSp.anchor.set(0.5, 0.56);
@@ -2229,9 +2237,9 @@ export class CoriaWorkshopVfx {
       chargeWrap.addChild(chargeRingOuter, chargeRingInner, chargeCoreSp);
       root.addChild(chargeWrap);
     } else {
-      const puddleTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-water-puddle-hd.png");
-      const dropTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-particle-hd.png");
-      const ropeTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-rope-hd.png");
+      const puddleTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/tentacle-water-puddle-hd.png"));
+      const dropTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/tentacle-particle-hd.png"));
+      const ropeTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/tentacle-rope-hd.png"));
 
       puddleWrap = new PIXI.Container();
       puddleMain = makeSp(puddleTex, false);
@@ -2266,7 +2274,7 @@ export class CoriaWorkshopVfx {
         ropeHolder.addChild(trailRope, mainRope, glowRope);
       } else {
         spriteRig = new PIXI.Container();
-        const fallbackTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-tentacle-hd.png");
+        const fallbackTex = PIXI.Texture.from(this._stampLocalAssetUrl("modules/altarion-aitusa/assets/vfx/summons/spectral-tentacle-hd.png"));
         glowSp = makeSp(fallbackTex, true);
         mainSp = makeSp(fallbackTex, false);
         glowSp.anchor.set(0.5, 0.9);
