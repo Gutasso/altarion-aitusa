@@ -360,7 +360,8 @@ export class CoriaWorkshopVfx {
     if (!parentLayer || !ticker) return null;
 
     const scaleGridFactor = (Number(canvas.scene?.grid?.size || 100) / 70);
-    const effScale = (Number(config.scale ?? 1) || 1) * scaleGridFactor;
+    const userScale = Number(config.scale ?? 1) || 1;
+    const effScale = userScale * scaleGridFactor;
     const effSpeed = Math.min(3, Math.max(0.2, Number(config.speed ?? 1) || 1));
     const effOpacity = Math.min(1, Math.max(0.05, Number(config.opacity ?? 0.92)));
     const effRot = Number(config.rotation ?? 0) || 0;
@@ -371,20 +372,44 @@ export class CoriaWorkshopVfx {
     const mode = String(config.animationMode || "").trim();
     const mediaUrl = this.resolveMediaUrl(config.mediaUrl, config.foundryFallbackUrl);
 
-    const dx = (to?.x ?? 0) - (from?.x ?? 0);
-    const dy = (to?.y ?? 0) - (from?.y ?? 0);
+    const defaultStart = channel === "trail" ? "caster" : "target";
+    const startAnchor = config.startAnchor === "caster" || config.startAnchor === "target" ? config.startAnchor : defaultStart;
+    const endAnchor = config.endAnchor === "caster" || config.endAnchor === "target" ? config.endAnchor : "target";
+    const anchorMode = config.anchorMode === "translate" || config.anchorMode === "stretch" ? config.anchorMode : "stretch";
+    const casterPt = { x: Number(from?.x ?? 0), y: Number(from?.y ?? 0) };
+    const targetPt = { x: Number(to?.x ?? 0), y: Number(to?.y ?? 0) };
+    const pStart = startAnchor === "caster" ? casterPt : targetPt;
+    const pEnd = endAnchor === "caster" ? casterPt : targetPt;
+    const isStationary = startAnchor === endAnchor;
+    const isTranslate = !isStationary && anchorMode === "translate";
+    const isStretch = !isStationary && anchorMode !== "translate";
+
+    const dx = pEnd.x - pStart.x;
+    const dy = pEnd.y - pStart.y;
     const dist = Math.hypot(dx, dy);
-    const baseAngle = channel === "trail" && dist > 1 ? Math.atan2(dy, dx) : 0;
+    const baseAngle = !isStationary && dist > 1 ? Math.atan2(dy, dx) : 0;
 
     const holder = new PIXI.Container();
-    holder.x = (channel === "trail" ? from.x : to.x) + effOffX;
-    holder.y = (channel === "trail" ? from.y : to.y) + effOffY;
-    holder.rotation = baseAngle + (effRot * Math.PI) / 180;
-    holder.alpha = effOpacity;
+    const applyHolderPos = (moveT = 0) => {
+      if (isTranslate) {
+        const ct = Math.min(1, Math.max(0, moveT));
+        holder.x = pStart.x + dx * ct + effOffX;
+        holder.y = pStart.y + dy * ct + effOffY;
+      } else {
+        holder.x = pStart.x + effOffX;
+        holder.y = pStart.y + effOffY;
+      }
+      holder.rotation = baseAngle + (effRot * Math.PI) / 180;
+      holder.alpha = effOpacity;
+    };
+    applyHolderPos(0);
     parentLayer.addChild(holder);
 
     let destroyed = false;
     let videoEl = null;
+    let videoBaseTex = null;
+    let videoTex = null;
+    let videoReady = false;
     let sprite = null;
     let graphics = null;
     let choreo = null;
@@ -405,6 +430,77 @@ export class CoriaWorkshopVfx {
             : channel === "trail"
               ? 0.85
               : 1.35;
+
+    const syncLocalSpriteScale = () => {
+      if (!sprite) return;
+      const tw = videoEl ? (videoEl.videoWidth || sprite.texture?.width || 0) : (sprite.texture?.width || 0);
+      const th = videoEl ? (videoEl.videoHeight || sprite.texture?.height || 0) : (sprite.texture?.height || 0);
+      sprite.anchor.set(isStretch ? 0 : 0.5, 0.5);
+      if (tw > 1 && th > 1) {
+        if (!videoEl && !sprite.visible) sprite.visible = true;
+        if (isStretch) {
+          const targetLen = Math.max(55 * scaleGridFactor, dist > 10 ? dist : 160 * scaleGridFactor);
+          const aspect = tw / th;
+          const sx = targetLen / tw;
+          if (aspect >= 1.45) {
+            const naturalH = Math.min(195 * scaleGridFactor, Math.max(95 * scaleGridFactor, th * sx));
+            const sy = (naturalH / th) * userScale;
+            sprite.scale.set(sx, sy);
+          } else {
+            const sy = ((150 * scaleGridFactor) / th) * userScale;
+            sprite.scale.set(sx, sy);
+          }
+        } else {
+          const baseNorm = 165 / Math.max(tw, th);
+          sprite.scale.set(baseNorm * effScale);
+        }
+      }
+    };
+
+    const bindVideoTexture = () => {
+      if (destroyed || videoReady || !videoEl || !sprite) return;
+      const vw = videoEl.videoWidth || 0;
+      const vh = videoEl.videoHeight || 0;
+      if (vw <= 0 || vh <= 0) return;
+      videoReady = true;
+      try {
+        let baseTex = null;
+        if (typeof PIXI.VideoResource === "function") {
+          const resource = new PIXI.VideoResource(videoEl, {
+            autoLoad: false,
+            autoPlay: false,
+            updateFPS: 0
+          });
+          baseTex = new PIXI.BaseTexture(resource, {
+            width: vw,
+            height: vh,
+            scaleMode: PIXI.SCALE_MODES?.LINEAR ?? 1
+          });
+        } else {
+          baseTex = new PIXI.BaseTexture(videoEl, { width: vw, height: vh });
+        }
+        if (typeof baseTex.setRealSize === "function") {
+          baseTex.setRealSize(vw, vh, 1);
+        }
+        const tex = new PIXI.Texture(baseTex, new PIXI.Rectangle(0, 0, vw, vh));
+        if (typeof tex.updateUvs === "function") tex.updateUvs();
+        videoBaseTex = baseTex;
+        videoTex = tex;
+        sprite.texture = tex;
+        sprite.visible = true;
+        if (videoEl.readyState >= 2) baseTex.update();
+        syncLocalSpriteScale();
+      } catch (_err) {
+        try {
+          const fallbackTex = PIXI.Texture.from(videoEl);
+          videoTex = fallbackTex;
+          videoBaseTex = fallbackTex.baseTexture;
+          sprite.texture = fallbackTex;
+          sprite.visible = true;
+          syncLocalSpriteScale();
+        } catch (_e2) {}
+      }
+    };
 
     if (isChoreoImage) {
       const tex = PIXI.Texture.from(mediaUrl);
@@ -478,19 +574,34 @@ export class CoriaWorkshopVfx {
       choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode, trailWrap, trailMask, swordSp, swordGlowSp };
     } else if ((config.mediaType === "image" || config.mediaType === "video") && mediaUrl) {
       if (config.mediaType === "video") {
+        sprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+        sprite.visible = false;
         videoEl = document.createElement("video");
-        videoEl.src = mediaUrl;
+        // CRITICAL: set crossOrigin BEFORE assigning src so WebGL never taints the video texture!
         videoEl.crossOrigin = "anonymous";
         videoEl.muted = true;
         videoEl.playsInline = true;
+        videoEl.preload = "auto";
         videoEl.loop = isLoop;
         videoEl.playbackRate = effSpeed;
-        sprite = new PIXI.Sprite(PIXI.Texture.from(videoEl));
+        videoEl.addEventListener("loadeddata", bindVideoTexture);
+        videoEl.addEventListener("canplay", () => {
+          bindVideoTexture();
+          if (!destroyed && videoEl && videoEl.paused && !videoEl.ended) {
+            videoEl.play().catch(() => {});
+          }
+        });
+        videoEl.addEventListener("playing", bindVideoTexture);
+        videoEl.addEventListener("error", () => {
+          if (!destroyed) stop();
+        });
+        videoEl.src = mediaUrl;
+        videoEl.load();
         videoEl.play().catch(() => {});
       } else {
         sprite = PIXI.Sprite.from(mediaUrl);
       }
-      sprite.anchor.set(channel === "trail" ? 0 : 0.5, 0.5);
+      sprite.anchor.set(isStretch ? 0 : 0.5, 0.5);
       if (config.tint) sprite.tint = hexToPixiInt(config.tint, 0xffffff);
       holder.addChild(sprite);
     } else {
@@ -506,8 +617,16 @@ export class CoriaWorkshopVfx {
       if (videoEl) {
         try {
           videoEl.pause();
-          videoEl.src = "";
+          videoEl.removeAttribute("src");
+          videoEl.load();
         } catch (_e) {}
+      }
+      if (videoTex) {
+        try {
+          videoTex.destroy(true);
+        } catch (_e) {}
+        videoTex = null;
+        videoBaseTex = null;
       }
       if (holder.parent) holder.parent.removeChild(holder);
       holder.destroy({ children: true });
@@ -530,6 +649,8 @@ export class CoriaWorkshopVfx {
           stop();
           return;
         }
+        const moveT = isLoop ? normT % 1 : Math.min(1, normT);
+        applyHolderPos(moveT);
         const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp } = choreo;
         const texW =
           mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 256 ? mainSp.texture.width : 1024;
@@ -537,9 +658,9 @@ export class CoriaWorkshopVfx {
         fxG.clear();
 
         if (cMode === "horizontal-slash") {
-          const userScale = Number(config.scale ?? 1) || 1;
-          const bladeLen = Math.max(120 * scaleGridFactor, Math.min(200 * scaleGridFactor, dist > 12 ? dist * 1.08 : 140 * scaleGridFactor)) * userScale;
-          rig.x = dist > 12 ? Math.max(0, dist - bladeLen * 0.72) : 0;
+          const slashDist = isStretch ? dist : 0;
+          const bladeLen = Math.max(120 * scaleGridFactor, Math.min(200 * scaleGridFactor, slashDist > 12 ? slashDist * 1.08 : 140 * scaleGridFactor)) * userScale;
+          rig.x = slashDist > 12 ? Math.max(0, slashDist - bladeLen * 0.72) : 0;
           rig.y = 0;
 
           const startAng = 1.32;
@@ -789,28 +910,37 @@ export class CoriaWorkshopVfx {
       }
 
       if (sprite) {
-        const tw = videoEl ? (videoEl.videoWidth || sprite.texture?.width || 0) : (sprite.texture?.width || 0);
-        const th = videoEl ? (videoEl.videoHeight || sprite.texture?.height || 0) : (sprite.texture?.height || 0);
-        if (tw > 0 && th > 0) {
-          if (channel === "trail") {
-            const targetLen = Math.max(125 * scaleGridFactor, dist > 10 ? dist : 160 * scaleGridFactor);
-            const aspect = tw / th;
-            if (aspect >= 1.5) {
-              const sx = targetLen / tw;
-              const sy = Math.min(sx * 1.15, (145 * effScale) / th);
-              sprite.scale.set(sx, Math.max(sy, sx * 0.55));
-            } else {
-              const norm = (Math.max(135 * scaleGridFactor, Math.min(230 * scaleGridFactor, targetLen * 1.15)) / Math.max(tw, th)) * (Number(config.scale ?? 1) || 1);
-              sprite.scale.set(norm);
-            }
-          } else {
-            const baseNorm = 165 / Math.max(tw, th);
-            const pulse = isLoop ? 0.96 + 0.04 * Math.sin(elapsedSec * 3.2) : 1;
-            sprite.scale.set(baseNorm * effScale * pulse);
+        if (videoEl) {
+          if (!videoReady && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+            bindVideoTexture();
+          }
+          if (videoReady && videoBaseTex && videoEl.readyState >= 2) {
+            videoBaseTex.update();
+          }
+          const moveT =
+            videoEl.duration > 0 && Number.isFinite(videoEl.duration)
+              ? Math.min(1, Math.max(0, videoEl.currentTime / videoEl.duration))
+              : 0;
+          applyHolderPos(moveT);
+          syncLocalSpriteScale();
+          if (!isLoop && videoEl.ended) stop();
+          else if (!videoReady && elapsedSec > 12) stop();
+        } else {
+          const imgDur = baseDurationSec * 1.4;
+          const normT = elapsedSec / imgDur;
+          if (!isLoop && normT >= 1) {
+            stop();
+            return;
+          }
+          const moveT = isLoop ? normT % 1 : Math.min(1, normT);
+          applyHolderPos(moveT);
+          syncLocalSpriteScale();
+          if (isLoop) {
+            const pulse = 0.96 + 0.04 * Math.sin(elapsedSec * 3.2);
+            sprite.scale.x *= pulse;
+            sprite.scale.y *= pulse;
           }
         }
-        if (videoEl && !isLoop && videoEl.ended) stop();
-        else if (!videoEl && !isLoop && elapsedSec >= baseDurationSec * 1.4) stop();
         return;
       }
 
@@ -820,8 +950,21 @@ export class CoriaWorkshopVfx {
           stop();
           return;
         }
+        const cycleT = isLoop ? normT % 1 : normT;
+        applyHolderPos(cycleT);
         const t = isLoop ? (normT * 0.65) % 1 : normT;
-        this._drawProceduralFrame(graphics, channel, style, t, Math.max(dist, 90), effScale, colorInt, coreColor, darkColor, isLoop);
+        this._drawProceduralFrame(
+          graphics,
+          isStretch ? "trail" : "area",
+          style,
+          t,
+          Math.max(dist, 90),
+          effScale,
+          colorInt,
+          coreColor,
+          darkColor,
+          isLoop
+        );
       }
     };
 
@@ -1016,6 +1159,9 @@ export class CoriaWorkshopVfx {
           scale: 1.15,
           speed: 1.0,
           delay: 0,
+          startAnchor: "caster",
+          endAnchor: "target",
+          anchorMode: "stretch",
           tint: "",
           opacity: 0.96,
           rotation: 0,
@@ -1034,6 +1180,9 @@ export class CoriaWorkshopVfx {
           scale: 0.9,
           speed: 1.0,
           delay: 250,
+          startAnchor: "target",
+          endAnchor: "target",
+          anchorMode: "stretch",
           tint: "",
           opacity: 0.96,
           rotation: 0,
@@ -1055,6 +1204,9 @@ export class CoriaWorkshopVfx {
           scale: 1.15,
           speed: 1.0,
           delay: 0,
+          startAnchor: "target",
+          endAnchor: "target",
+          anchorMode: "stretch",
           tint: "",
           opacity: 0.96,
           rotation: 0,
