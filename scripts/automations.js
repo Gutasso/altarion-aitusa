@@ -1859,21 +1859,26 @@ export class AltarionAutomationManager {
         await this.applyLinkedCastingSpellEffects(item, activity, recipientActors);
       }
 
-      // 0a. Arcane Blade direct spell activation ("Cast Arcane Blade" activity):
-      //     If Altarion casts Arcane Blade directly from the spellbook against a targeted enemy,
-      //     apply the "Arcane Blade (Sheathed)" status effect + play the HD Slash & Impact VFX!
-      if (
+      // 0a. Arcane Blade (Altarion) & Dark Blade (Kyrion) direct spell activation:
+      //     Applies the Sheathed status effect until the start of the caster's next turn + plays HD Hit VFX!
+      const isArcaneBladeCast =
         this.isAltarion(actor) &&
         (Boolean(item.flags?.["altarion-aitusa"]?.isArcaneBladeSpell) || itemNameLower === "arcane blade") &&
         activity?._id !== "arcaneBladeMove1" &&
-        !String(activity?.name || "").toLowerCase().includes("movement")
-      ) {
+        !String(activity?.name || "").toLowerCase().includes("movement");
+      const isDarkBladeCast =
+        this.isKyrion(actor) &&
+        (Boolean(item.flags?.["altarion-aitusa"]?.isDarkBladeSpell) || itemNameLower === "dark blade") &&
+        activity?._id !== "darkBladeMove1" &&
+        !String(activity?.name || "").toLowerCase().includes("movement");
+
+      if (isArcaneBladeCast || isDarkBladeCast) {
         const charLvl = Math.max(1, Number(actor.system?.details?.level ?? 4));
         const moveDice = Math.floor((charLvl + 1) / 6) + 1;
         await this.handleArcaneBladeHitTrigger(actor, {
           moveDice,
-          damageType: "force",
-          bladeName: "Arcane Blade"
+          damageType: isDarkBladeCast ? "necrotic" : "force",
+          bladeName: isDarkBladeCast ? "Dark Blade" : "Arcane Blade"
         });
       }
 
@@ -8095,7 +8100,11 @@ export class AltarionAutomationManager {
             const p = payload.params || {};
             const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
             const effect = targetActor?.effects?.get(p.effectId) ||
-              targetActor?.effects?.find(e => !e.disabled && (e.flags?.["altarion-aitusa"]?.isArcaneBladeSheathed || e.flags?.["altarion-aitusa"]?.statusId === "arcane-blade-sheathed"));
+              targetActor?.effects?.find(e => !e.disabled && (
+                e.flags?.["altarion-aitusa"]?.isArcaneBladeSheathed ||
+                e.flags?.["altarion-aitusa"]?.statusId === "arcane-blade-sheathed" ||
+                e.flags?.["altarion-aitusa"]?.statusId === "dark-blade-sheathed"
+              ));
             if (targetActor && effect) {
               await this._executeArcaneBladeMovementDetonation(targetActor, effect, {
                 destCenter: p.destCenter || null
@@ -11646,21 +11655,34 @@ export class AltarionAutomationManager {
   static _arcaneBladeTriggeredEffects = new Set();
 
   /**
-   * Called whenever Altarion hits a target with Arcane Blade (via Ancestral Weapon damage roll with
-   * Arcane Blade checked, OR via casting Arcane Blade spell directly).
-   * - Applies the `Arcane Blade (Sheathed)` status effect until the start of Altarion's next turn.
-   * - Plays the bespoke HD Arcane Blade (Padrão) Horizontal Slash Trail + On-Hit Impact Area VFX.
-   * - Posts a concise combat card confirming which target(s) are sheathed in unstable arcane energy.
+   * Called whenever Altarion hits a target with Arcane Blade OR Kyrion hits a target with Dark Blade
+   * (via weapon damage roll checkbox OR direct spell cast).
+   * - Applies the Sheathed status effect until the start of the caster's next turn.
+   * - Plays the bespoke HD Hit VFX (Workshop config or bundled HD preset).
+   * - Posts a concise combat card confirming which target(s) are sheathed in unstable energy.
    */
   static async handleArcaneBladeHitTrigger(
     casterActor,
     { moveDice = null, damageType = "force", bladeName = "Arcane Blade", targetTokens = null } = {}
   ) {
     if (!casterActor) return;
+    const isDarkBlade =
+      String(bladeName || "").toLowerCase().includes("dark") ||
+      String(damageType || "").toLowerCase() === "necrotic";
+    const resolvedDmgType = isDarkBlade ? "necrotic" : (damageType || "force");
+    const dmgLabel = isDarkBlade ? "Necrotic" : "Force";
+    const resolvedBladeName = bladeName || (isDarkBlade ? "Dark Blade" : "Arcane Blade");
+    const bladeImg = isDarkBlade
+      ? "modules/altarion-aitusa/kyrion_icons/dark-blade.jpg"
+      : "modules/altarion-aitusa/dr_icons/arcane-blade.jpg";
+    const energyPhrase = isDarkBlade ? "chamas sombrias instáveis" : "energia arcana instável";
+    const cardIcon = isDarkBlade ? "fa-skull" : "fa-bolt";
+
     const now = Date.now();
-    const prevTs = this._arcaneBladeHitDebounce.get(casterActor.id) || 0;
+    const debounceKey = `${casterActor.id}:${isDarkBlade ? "dark-blade" : "arcane-blade"}`;
+    const prevTs = this._arcaneBladeHitDebounce.get(debounceKey) || 0;
     if (now - prevTs < 500) return;
-    this._arcaneBladeHitDebounce.set(casterActor.id, now);
+    this._arcaneBladeHitDebounce.set(debounceKey, now);
 
     const charLvl = Math.max(1, Number(casterActor.system?.details?.level ?? 4));
     const resolvedMoveDice = Math.max(1, Number(moveDice || (Math.floor((charLvl + 1) / 6) + 1)));
@@ -11683,9 +11705,9 @@ export class AltarionAutomationManager {
         casterUuid: casterActor.uuid,
         casterName: casterActor.name,
         moveDice: resolvedMoveDice,
-        damageType,
-        bladeName,
-        img: "modules/altarion-aitusa/dr_icons/arcane-blade.jpg"
+        damageType: resolvedDmgType,
+        bladeName: resolvedBladeName,
+        img: bladeImg
       };
 
       if (targetActor.isOwner) {
@@ -11703,26 +11725,29 @@ export class AltarionAutomationManager {
       }
     }
 
-    // Play the bespoke HD Arcane Blade (Padrão) Horizontal Slash + On-Hit Impact VFX!
+    // Play the bespoke HD Blade Hit VFX (respects Workshop edits or bundled HD default)!
     try {
-      const arcaneBladeItem =
-        casterActor.items?.find(i => String(i.name || "").trim().toLowerCase() === "arcane blade") || {
-          name: "Arcane Blade",
-          id: "arcane-blade"
+      const lowerKey = resolvedBladeName.toLowerCase();
+      const bladeItem =
+        casterActor.items?.find(i => String(i.name || "").trim().toLowerCase() === lowerKey) || {
+          name: resolvedBladeName,
+          id: isDarkBlade ? "dark-blade" : "arcane-blade"
         };
-      globalThis.CoriaWorkshopVfx?.broadcastAndPlayArcaneBladeHit?.(casterActor, arcaneBladeItem, {
-        targetPoints: targetPoints.length > 0 ? targetPoints : null
+      globalThis.CoriaWorkshopVfx?.broadcastAndPlayArcaneBladeHit?.(casterActor, bladeItem, {
+        targetPoints: targetPoints.length > 0 ? targetPoints : null,
+        bladeName: resolvedBladeName,
+        isDarkBlade
       });
     } catch (_vfxErr) {}
 
     if (appliedNames.length > 0) {
       await this.sendMinimalistFeatureCard(casterActor, {
-        icon: "fa-bolt",
-        title: `${bladeName} — Status Ativo (${resolvedMoveDice}d8 Force)`,
+        icon: cardIcon,
+        title: `${resolvedBladeName} — Status Ativo (${resolvedMoveDice}d8 ${dmgLabel})`,
         bodyHtml: `
-          <strong>${foundry.utils.escapeHTML(appliedNames.join(", "))}</strong> foi envolvido em energia arcana instável por <strong>${foundry.utils.escapeHTML(casterActor.name)}</strong>!<br>
+          <strong>${foundry.utils.escapeHTML(appliedNames.join(", "))}</strong> foi envolvido em ${energyPhrase} por <strong>${foundry.utils.escapeHTML(casterActor.name)}</strong>!<br>
           &bull; <strong>Duração:</strong> Até o início do próximo turno de <strong>${foundry.utils.escapeHTML(casterActor.name)}</strong>.<br>
-          &bull; <strong>Gatilho Automático:</strong> Se o alvo se mover 5 ft ou mais enquanto o status estiver ativo, <strong>${resolvedMoveDice}d8 Force</strong> será rolado e aplicado automaticamente (com card de <em>Undo</em> e <em>Re-apply</em>).
+          &bull; <strong>Gatilho Automático:</strong> Se o alvo se mover 5 ft ou mais enquanto o status estiver ativo, <strong>${resolvedMoveDice}d8 ${dmgLabel}</strong> será rolado e aplicado automaticamente (com card de <em>Undo</em> e <em>Re-apply</em>).
         `,
         flags: {
           isArcaneBladeSheathedCard: true,
@@ -11731,20 +11756,20 @@ export class AltarionAutomationManager {
       });
     } else {
       await this.sendMinimalistFeatureCard(casterActor, {
-        icon: "fa-bolt",
-        title: `${bladeName} — Sem Alvo Marcado (${resolvedMoveDice}d8 Force)`,
+        icon: cardIcon,
+        title: `${resolvedBladeName} — Sem Alvo Marcado (${resolvedMoveDice}d8 ${dmgLabel})`,
         bodyHtml: `
-          Nenhum token estava marcado como <strong>Target</strong> ao rolar o dano de <strong>${bladeName}</strong>.<br>
+          Nenhum token estava marcado como <strong>Target</strong> ao rolar o dano de <strong>${foundry.utils.escapeHTML(resolvedBladeName)}</strong>.<br>
           &bull; Marque o inimigo como Target na próxima vez para aplicar o status automático, ou use o botão abaixo se precisar rolar manualmente:
         `,
         buttonsHtml: `
           <button type="button" class="coria-blade-move-roll-btn coria-min-card-btn-primary"
                   data-formula="${resolvedMoveDice}d8"
-                  data-dmg-type="${damageType}"
-                  data-blade-name="${bladeName}"
+                  data-dmg-type="${resolvedDmgType}"
+                  data-blade-name="${foundry.utils.escapeHTML(resolvedBladeName)}"
                   data-actor-id="${casterActor.id}"
                   style="width:100%;">
-            <i class="fas fa-dice-d20"></i> Roll Movement Damage (${resolvedMoveDice}d8 Force)
+            <i class="fas fa-dice-d20"></i> Roll Movement Damage (${resolvedMoveDice}d8 ${dmgLabel})
           </button>
         `,
         flags: {
@@ -11764,27 +11789,39 @@ export class AltarionAutomationManager {
       moveDice = 1,
       damageType = "force",
       bladeName = "Arcane Blade",
-      img = "modules/altarion-aitusa/dr_icons/arcane-blade.jpg"
+      img = ""
     } = {}
   ) {
     if (!targetActor || !targetActor.isOwner) return null;
-    const dmgLabel = damageType === "necrotic" ? "Necrotic" : "Force";
+    const isDarkBlade =
+      String(bladeName || "").toLowerCase().includes("dark") ||
+      String(damageType || "").toLowerCase() === "necrotic";
+    const dmgLabel = isDarkBlade ? "Necrotic" : "Force";
+    const statusId = isDarkBlade ? "dark-blade-sheathed" : "arcane-blade-sheathed";
+    const resolvedImg =
+      img ||
+      (isDarkBlade
+        ? "modules/altarion-aitusa/kyrion_icons/dark-blade.jpg"
+        : "modules/altarion-aitusa/dr_icons/arcane-blade.jpg");
+    const energyPhrase = isDarkBlade ? "chamas sombrias instáveis" : "energia arcana instável";
+
     return await this.applyOrUpdateStatusEffect(targetActor, {
-      statusId: "arcane-blade-sheathed",
+      statusId,
       name: `${bladeName} (${moveDice}d8 ${dmgLabel})`,
-      img: img || "modules/altarion-aitusa/dr_icons/arcane-blade.jpg",
-      description: `<p><strong>${foundry.utils.escapeHTML(bladeName)}:</strong> Envolvido em energia arcana instável até o início do próximo turno de <strong>${foundry.utils.escapeHTML(casterName)}</strong>. Se mover 5 ft ou mais enquanto este efeito estiver ativo, sofre automaticamente <strong>${moveDice}d8 ${dmgLabel}</strong> e o efeito se encerra.</p>`,
+      img: resolvedImg,
+      description: `<p><strong>${foundry.utils.escapeHTML(bladeName)}:</strong> Envolvido em ${energyPhrase} até o início do próximo turno de <strong>${foundry.utils.escapeHTML(casterName)}</strong>. Se mover 5 ft ou mais enquanto este efeito estiver ativo, sofre automaticamente <strong>${moveDice}d8 ${dmgLabel}</strong> e o efeito se encerra.</p>`,
       changes: [],
       durationRounds: 1,
       durationTurns: 1,
       expiresAtStartOfTurnOf: casterActorId || null,
       extraFlags: {
         isArcaneBladeSheathed: true,
+        isDarkBladeSheathed: isDarkBlade,
         casterActorId,
         casterUuid,
         casterName,
         moveDice: Math.max(1, Number(moveDice || 1)),
-        damageType,
+        damageType: isDarkBlade ? "necrotic" : damageType,
         bladeName
       }
     });
@@ -11792,8 +11829,8 @@ export class AltarionAutomationManager {
 
   /**
    * Called from `updateToken` and `moveToken` when a token moves on the canvas.
-   * If the moved token has the `arcane-blade-sheathed` status effect and actually moved >= ~5 ft
-   * (and was not teleported), automatically removes the status, rolls & applies Force damage,
+   * If the moved token has `arcane-blade-sheathed` or `dark-blade-sheathed` and moved >= ~5 ft
+   * (and was not teleported), automatically removes the status, rolls & applies Force/Necrotic damage,
    * fires the Movement Explosion HD VFX, and posts a chat card with Undo & Re-apply buttons!
    */
   static async handleArcaneBladeTokenMove(tokenDoc, { prevX = null, prevY = null, destX = null, destY = null, options = null } = {}) {
@@ -11801,13 +11838,14 @@ export class AltarionAutomationManager {
     if (options?.teleport === true) return;
 
     const targetActor = tokenDoc.actor;
-    const eff = targetActor.effects?.find(
+    const matchingEffects = (targetActor.effects || []).filter(
       e =>
         !e.disabled &&
         (e.flags?.["altarion-aitusa"]?.isArcaneBladeSheathed ||
-          e.flags?.["altarion-aitusa"]?.statusId === "arcane-blade-sheathed")
+          e.flags?.["altarion-aitusa"]?.statusId === "arcane-blade-sheathed" ||
+          e.flags?.["altarion-aitusa"]?.statusId === "dark-blade-sheathed")
     );
-    if (!eff) return;
+    if (!matchingEffects.length) return;
 
     const gridSize = Number(canvas.scene?.grid?.size || 100);
     const rx = Number.isFinite(destX) ? destX : Number(tokenDoc._source?.x ?? tokenDoc.x ?? 0);
@@ -11817,31 +11855,33 @@ export class AltarionAutomationManager {
       if (movedPx < gridSize * 0.45) return;
     }
 
-    // Atomic per-effect deduplication so updateToken + moveToken never trigger twice
-    if (this._arcaneBladeTriggeredEffects.has(eff.id)) return;
-    this._arcaneBladeTriggeredEffects.add(eff.id);
-    setTimeout(() => this._arcaneBladeTriggeredEffects.delete(eff.id), 4500);
-
     const tokW = Number(tokenDoc.width || 1) * gridSize;
     const tokH = Number(tokenDoc.height || 1) * gridSize;
     const destCenter = { x: rx + tokW / 2, y: ry + tokH / 2 };
 
-    if (!targetActor.isOwner && !game.user?.isGM) {
-      if (game.socket && game.users?.activeGM) {
-        game.socket.emit("module.altarion-aitusa", {
-          type: "coriaTriggerArcaneBladeMove",
-          params: {
-            targetActorId: targetActor.id,
-            targetUuid: targetActor.uuid,
-            effectId: eff.id,
-            destCenter
-          }
-        });
-      }
-      return;
-    }
+    for (const eff of matchingEffects) {
+      // Atomic per-effect deduplication so updateToken + moveToken never trigger twice
+      if (this._arcaneBladeTriggeredEffects.has(eff.id)) continue;
+      this._arcaneBladeTriggeredEffects.add(eff.id);
+      setTimeout(() => this._arcaneBladeTriggeredEffects.delete(eff.id), 4500);
 
-    await this._executeArcaneBladeMovementDetonation(targetActor, eff, { tokenDoc, destCenter });
+      if (!targetActor.isOwner && !game.user?.isGM) {
+        if (game.socket && game.users?.activeGM) {
+          game.socket.emit("module.altarion-aitusa", {
+            type: "coriaTriggerArcaneBladeMove",
+            params: {
+              targetActorId: targetActor.id,
+              targetUuid: targetActor.uuid,
+              effectId: eff.id,
+              destCenter
+            }
+          });
+        }
+        continue;
+      }
+
+      await this._executeArcaneBladeMovementDetonation(targetActor, eff, { tokenDoc, destCenter });
+    }
   }
 
   static async _executeArcaneBladeMovementDetonation(targetActor, effect, { tokenDoc = null, destCenter = null } = {}) {
@@ -11849,9 +11889,14 @@ export class AltarionAutomationManager {
     const flags = effect.flags?.["altarion-aitusa"] || {};
     const moveDice = Math.max(1, Number(flags.moveDice || 1));
     const damageType = String(flags.damageType || "force").toLowerCase();
-    const dmgLabel = damageType === "necrotic" ? "Necrotic" : "Force";
-    const bladeName = String(flags.bladeName || "Arcane Blade");
-    const casterName = String(flags.casterName || "Altarion");
+    const isDarkBlade =
+      Boolean(flags.isDarkBladeSheathed) ||
+      String(flags.bladeName || "").toLowerCase().includes("dark") ||
+      damageType === "necrotic";
+    const dmgLabel = isDarkBlade ? "Necrotic" : "Force";
+    const bladeName = String(flags.bladeName || (isDarkBlade ? "Dark Blade" : "Arcane Blade"));
+    const casterName = String(flags.casterName || (isDarkBlade ? "Kyrion" : "Altarion"));
+    const energyPhrase = isDarkBlade ? "pelas chamas sombrias" : "pela energia arcana";
     const casterActor =
       (flags.casterActorId && game.actors?.get(flags.casterActorId)) ||
       (flags.casterUuid ? await fromUuid(flags.casterUuid).catch(() => null) : null) ||
@@ -11872,7 +11917,7 @@ export class AltarionAutomationManager {
     }
     const rolledAmt = Math.max(1, Number(moveRoll.total || 1));
 
-    // 3. Fire the bespoke HD Arcane Blade Movement Explosion VFX at the token's destination!
+    // 3. Fire the bespoke HD Movement Explosion VFX at the token's destination!
     try {
       const resolvedDest =
         destCenter ||
@@ -11880,23 +11925,26 @@ export class AltarionAutomationManager {
         this.getActorCanvasToken(targetActor)?.center ||
         null;
       if (resolvedDest) {
-        globalThis.CoriaWorkshopVfx?.broadcastAndPlayArcaneBladeMovement?.(casterActor, resolvedDest);
+        globalThis.CoriaWorkshopVfx?.broadcastAndPlayArcaneBladeMovement?.(casterActor, resolvedDest, {
+          bladeName,
+          isDarkBlade
+        });
       }
     } catch (_vfxErr) {}
 
-    // 4. Auto-apply Force damage to the moved creature & capture damage layers for exact Undo/Re-apply!
+    // 4. Auto-apply damage to the moved creature & capture damage layers for exact Undo/Re-apply!
     const applyRes = await this.applyRetaliationDamageToTarget({
       attackerUuid: targetActor.uuid,
       attackerActorId: targetActor.id,
       damage: rolledAmt,
-      damageType,
+      damageType: isDarkBlade ? "necrotic" : damageType,
       armorLabel: `${bladeName} (Movimento)`
     });
 
     const autoApplied = Boolean(applyRes?.applied);
     const targetDisplayName = tokenDoc?.name || targetActor.name || "Criatura";
 
-    // 5. Post combat chat card with working Undo (+X HP) and Re-apply (X Force) buttons!
+    // 5. Post combat chat card with working Undo (+X HP) and Re-apply buttons!
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: casterActor || targetActor }),
       content: `
@@ -11906,7 +11954,7 @@ export class AltarionAutomationManager {
             <span>${foundry.utils.escapeHTML(bladeName)} — Dano de Movimentação (${rolledAmt} ${dmgLabel})</span>
           </div>
           <div class="altarion-ward-body">
-            <strong>${foundry.utils.escapeHTML(targetDisplayName)}</strong> se moveu enquanto envolvido pela energia arcana de <strong>${foundry.utils.escapeHTML(casterName)}</strong>!<br>
+            <strong>${foundry.utils.escapeHTML(targetDisplayName)}</strong> se moveu enquanto envolvido ${energyPhrase} de <strong>${foundry.utils.escapeHTML(casterName)}</strong>!<br>
             &bull; <strong>Rolagem (${formula} ${dmgLabel}):</strong> <strong class="coria-hl-failure"><span class="coria-custom-dmg-num">${rolledAmt}</span> ${dmgLabel}</strong> ${autoApplied ? "aplicado automaticamente!" : "(pendente de aplicação)"}<br>
             &bull; O status <strong>${foundry.utils.escapeHTML(bladeName)}</strong> foi encerrado.
           </div>
@@ -11923,7 +11971,7 @@ export class AltarionAutomationManager {
                     data-attacker-uuid="${targetActor.uuid}"
                     data-attacker-id="${targetActor.id}"
                     data-damage="${rolledAmt}"
-                    data-damage-type="${damageType}"
+                    data-damage-type="${isDarkBlade ? "necrotic" : damageType}"
                     data-armor-label="${foundry.utils.escapeHTML(bladeName)}">
               <i class="fas fa-burst"></i> Re-apply ${rolledAmt} ${dmgLabel}
             </button>

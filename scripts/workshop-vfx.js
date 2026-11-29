@@ -485,22 +485,34 @@ export class CoriaWorkshopVfx {
     const isChoreoImage = Boolean(
       config.mediaType === "image" &&
         mediaUrl &&
-        ["horizontal-slash", "arcane-impact", "arcane-explosion", "spectral-ray", "abyssal-smash"].includes(mode)
+        [
+          "horizontal-slash",
+          "arcane-impact",
+          "arcane-explosion",
+          "dark-impact",
+          "dark-explosion",
+          "spectral-ray",
+          "abyssal-smash"
+        ].includes(mode)
     );
     const baseDurationSec =
       mode === "horizontal-slash"
         ? 1.0
         : mode === "arcane-impact"
           ? 0.66
-          : mode === "arcane-explosion"
-            ? 1.15
-            : mode === "spectral-ray"
-              ? 0.98
-              : mode === "abyssal-smash"
-                ? 0.92
-                : channel === "trail"
-                  ? 0.85
-                  : 1.35;
+          : mode === "dark-impact"
+            ? 0.72
+            : mode === "arcane-explosion"
+              ? 1.15
+              : mode === "dark-explosion"
+                ? 1.18
+                : mode === "spectral-ray"
+                  ? 0.98
+                  : mode === "abyssal-smash"
+                    ? 0.92
+                    : channel === "trail"
+                      ? 0.85
+                      : 1.35;
 
     const syncLocalSpriteScale = () => {
       if (!sprite) return;
@@ -590,7 +602,9 @@ export class CoriaWorkshopVfx {
       let trailMask = null;
       let swordSp = null;
       let swordGlowSp = null;
-      const mainSp = makeLayerSprite(tex);
+      let spectralHd = null;
+      const isDarkShadowFlame = mode === "dark-impact" || mode === "dark-explosion";
+      const mainSp = makeLayerSprite(tex, null, !isDarkShadowFlame);
       const echo1 = makeLayerSprite(
         tex,
         mode === "horizontal-slash"
@@ -599,14 +613,18 @@ export class CoriaWorkshopVfx {
             ? 0x38bdf8
             : mode === "abyssal-smash"
               ? 0x2dd4bf
-              : 0xe879f9
+              : isDarkShadowFlame
+                ? 0xa855f7
+                : 0xe879f9
       );
       const echo2 =
         mode === "horizontal-slash"
           ? makeLayerSprite(tex, 0x9333ea)
           : mode === "spectral-ray"
             ? makeLayerSprite(tex, 0xfde047)
-            : null;
+            : isDarkShadowFlame
+              ? makeLayerSprite(tex, 0xc026d3)
+              : null;
       const fxG = new PIXI.Graphics();
       if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
 
@@ -614,6 +632,30 @@ export class CoriaWorkshopVfx {
         mainSp.anchor.set(0, 0.5);
         echo1.anchor.set(0, 0.5);
         if (echo2) echo2.anchor.set(0, 0.5);
+
+        const ringTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-magic-ring-hd.png");
+        const sparkTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-spark-mote-hd.png");
+        const originRingOuter = makeLayerSprite(ringTex, null, true);
+        const originRingInner = makeLayerSprite(ringTex, 0xfde047, true);
+        const impactRingOuter = makeLayerSprite(ringTex, null, true);
+        const impactRingInner = makeLayerSprite(ringTex, 0x38bdf8, true);
+        const originCoreSp = makeLayerSprite(sparkTex, 0xffffff, true);
+        const impactCoreSp = makeLayerSprite(sparkTex, 0xffffff, true);
+        const sparkSprites = [];
+        for (let i = 0; i < 18; i++) {
+          const sp = makeLayerSprite(sparkTex, i % 2 === 0 ? 0xfde047 : 0x38bdf8, true);
+          sp.alpha = 0;
+          sparkSprites.push(sp);
+        }
+        spectralHd = {
+          originRingOuter,
+          originRingInner,
+          impactRingOuter,
+          impactRingInner,
+          originCoreSp,
+          impactCoreSp,
+          sparkSprites
+        };
       }
 
       if (mode === "horizontal-slash") {
@@ -642,14 +684,30 @@ export class CoriaWorkshopVfx {
         swordSp.anchor.set(0.5, 0.88);
         rig.addChild(swordGlowSp);
         rig.addChild(swordSp);
+      } else if (isDarkShadowFlame) {
+        if (echo2) rig.addChild(echo2);
+        rig.addChild(mainSp);
+        rig.addChild(echo1);
+        rig.addChild(fxG);
       } else {
         if (echo2) rig.addChild(echo2);
         rig.addChild(echo1);
         rig.addChild(mainSp);
         rig.addChild(fxG);
+        if (spectralHd) {
+          rig.addChild(
+            spectralHd.originRingOuter,
+            spectralHd.originRingInner,
+            spectralHd.impactRingOuter,
+            spectralHd.impactRingInner,
+            spectralHd.originCoreSp,
+            spectralHd.impactCoreSp,
+            ...spectralHd.sparkSprites
+          );
+        }
       }
 
-      const sparkCount = mode === "arcane-impact" ? 12 : 26;
+      const sparkCount = mode === "arcane-impact" || mode === "dark-impact" ? 16 : 26;
       const sparks = [];
       for (let i = 0; i < sparkCount; i++) {
         const s1 = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
@@ -662,7 +720,7 @@ export class CoriaWorkshopVfx {
           isPink: i % 2 === 0
         });
       }
-      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode, trailWrap, trailMask, swordSp, swordGlowSp };
+      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode, trailWrap, trailMask, swordSp, swordGlowSp, spectralHd };
     } else if ((config.mediaType === "image" || config.mediaType === "video") && mediaUrl) {
       if (config.mediaType === "video") {
         sprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
@@ -742,7 +800,7 @@ export class CoriaWorkshopVfx {
         }
         const moveT = isLoop ? normT % 1 : Math.min(1, normT);
         applyHolderPos(moveT);
-        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp } = choreo;
+        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp, spectralHd } = choreo;
         const texW =
           mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 256 ? mainSp.texture.width : 1024;
         const p = isLoop ? normT % 1 : Math.min(1, Math.max(0, normT));
@@ -999,6 +1057,130 @@ export class CoriaWorkshopVfx {
           return;
         }
 
+        if (cMode === "dark-impact") {
+          const targetPx = 128 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+
+          const cPurple = customTint || 0x9333ea;
+          const cMagenta = customTint ? brightenHexInt(customTint, 0.25) : 0xd946ef;
+          const snap = p < 0.16 ? Math.pow(p / 0.16, 0.52) : 1;
+          const decay = p < 0.26 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.26) / 0.74), 1.45);
+
+          mainSp.scale.set(baseScale * (0.3 + 0.84 * snap + p * 0.16));
+          mainSp.rotation = p * 0.65;
+          mainSp.alpha = (p < 0.08 ? p / 0.08 : 1) * decay;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.scale.set(baseScale * (0.38 + 0.88 * snap + p * 0.22));
+          echo1.rotation = -p * 0.55;
+          echo1.alpha = decay * 0.58;
+          echo1.tint = cPurple;
+
+          if (echo2) {
+            echo2.scale.set(baseScale * (0.28 + 0.96 * Math.pow(p, 0.45)));
+            echo2.rotation = p * 0.42 + 0.6;
+            echo2.alpha = decay * 0.42;
+            echo2.tint = cMagenta;
+          }
+
+          const ringR = 54 * effScale * Math.pow(p, 0.48);
+          fxG.lineStyle(Math.max(1.5, 3.2 * effScale * (1 - p * 0.6)), cMagenta, decay * 0.85);
+          fxG.drawCircle(0, 0, ringR);
+          fxG.lineStyle(0);
+
+          for (const s of sparks) {
+            const ang = s.f1 * Math.PI * 2 + p * (s.isPink ? 0.45 : -0.35);
+            const distR = (8 + Math.pow(p, 0.52) * (44 + s.f2 * 28)) * effScale;
+            const sx = Math.cos(ang) * distR;
+            const sy = Math.sin(ang) * distR;
+            const sr = Math.max(1.3, (1.9 + s.f3 * 2.4) * effScale * (1 - p * 0.55));
+            fxG.beginFill(s.isPink ? cMagenta : cPurple, decay * 0.92);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
+            if (s.f2 > 0.65) {
+              fxG.beginFill(0xf5d0fe, decay * 0.85);
+              fxG.drawCircle(sx, sy, sr * 0.42);
+              fxG.endFill();
+            }
+          }
+          return;
+        }
+
+        if (cMode === "dark-explosion") {
+          const targetPx = 184 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+
+          const cPurple = customTint || 0x9333ea;
+          const cMagenta = customTint ? brightenHexInt(customTint, 0.25) : 0xd946ef;
+
+          if (p < 0.09) {
+            const ip = p / 0.09;
+            mainSp.scale.set(baseScale * (0.46 - 0.2 * ip));
+            mainSp.rotation = -ip * 0.32;
+            mainSp.alpha = 0.5 + 0.5 * ip;
+            mainSp.tint = customTint || 0xffffff;
+            echo1.alpha = 0;
+            if (echo2) echo2.alpha = 0;
+            fxG.lineStyle(Math.max(2, 3.2 * effScale), cMagenta, 0.88 * ip);
+            fxG.drawCircle(0, 0, (44 - 24 * ip) * effScale);
+            fxG.lineStyle(0);
+            return;
+          }
+
+          const e = (p - 0.09) / 0.91;
+          const expand = Math.pow(e, 0.42);
+          const blastFade = e < 0.28 ? 1 : Math.pow(Math.max(0, 1 - (e - 0.28) / 0.72), 1.48);
+
+          mainSp.scale.set(baseScale * (0.3 + 1.06 * expand));
+          mainSp.rotation = e * 0.46;
+          mainSp.alpha = blastFade;
+          mainSp.tint = customTint || 0xffffff;
+
+          const e2 = Math.max(0, (e - 0.05) / 0.95);
+          const echoFade = e2 < 0.26 ? 0.62 : Math.pow(Math.max(0, 1 - (e2 - 0.26) / 0.74), 1.35) * 0.62;
+          echo1.scale.set(baseScale * (0.36 + 1.12 * Math.pow(e2, 0.46)));
+          echo1.rotation = -0.7 - e2 * 0.5;
+          echo1.alpha = echoFade;
+          echo1.tint = cPurple;
+
+          if (echo2) {
+            echo2.scale.set(baseScale * (0.28 + 1.16 * Math.pow(e2, 0.5)));
+            echo2.rotation = 0.55 + e2 * 0.38;
+            echo2.alpha = echoFade * 0.65;
+            echo2.tint = cMagenta;
+          }
+
+          const r1 = 90 * effScale * Math.pow(e, 0.46);
+          const r2 = 74 * effScale * Math.pow(e2, 0.52);
+          fxG.lineStyle(Math.max(1.5, 4 * effScale * (1 - e * 0.65)), cMagenta, blastFade * 0.9);
+          fxG.drawCircle(0, 0, r1);
+          fxG.lineStyle(Math.max(1.2, 2.6 * effScale * (1 - e2 * 0.65)), cPurple, echoFade * 0.95);
+          fxG.drawCircle(0, 0, r2);
+          fxG.lineStyle(0);
+
+          for (const s of sparks) {
+            const ang = s.f1 * Math.PI * 2 + e * (s.isPink ? 0.24 : -0.2);
+            const distR = (16 + Math.pow(e, 0.52) * (68 + s.f2 * 44)) * effScale;
+            const sx = Math.cos(ang) * distR;
+            const sy = Math.sin(ang) * distR;
+            const sa = blastFade * (0.68 + 0.32 * Math.sin(e * 18 + s.f3 * 6));
+            const sr = Math.max(1.3, (2.2 + s.f3 * 3.0) * effScale * (1 - e * 0.48));
+            fxG.beginFill(s.isPink ? cMagenta : cPurple, sa);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
+            if (s.f2 > 0.6) {
+              fxG.beginFill(0xf5d0fe, sa * 0.88);
+              fxG.drawCircle(sx, sy, sr * 0.42);
+              fxG.endFill();
+            }
+          }
+          return;
+        }
+
         if (cMode === "spectral-ray") {
           const beamLen = Math.max(85 * scaleGridFactor, isStretch ? dist : 185 * scaleGridFactor);
           rig.x = 0;
@@ -1006,7 +1188,14 @@ export class CoriaWorkshopVfx {
 
           const cCyan = customTint || 0x38bdf8;
           const cGold = customTint ? brightenHexInt(customTint, 0.4) : 0xfde047;
-          const cCore = 0xffffff;
+          const ringW =
+            spectralHd?.originRingOuter?.texture?.baseTexture?.valid && spectralHd.originRingOuter.texture.width >= 64
+              ? spectralHd.originRingOuter.texture.width
+              : 1024;
+          const sparkW =
+            spectralHd?.originCoreSp?.texture?.baseTexture?.valid && spectralHd.originCoreSp.texture.width >= 64
+              ? spectralHd.originCoreSp.texture.width
+              : 1024;
 
           if (p < 0.32) {
             const cp = p / 0.32;
@@ -1014,26 +1203,52 @@ export class CoriaWorkshopVfx {
             echo1.alpha = 0;
             if (echo2) echo2.alpha = 0;
 
-            const chargeR = (28 - 18 * cp) * effScale;
-            const coreR = (4 + 13 * Math.pow(cp, 0.7)) * effScale;
-            fxG.lineStyle(Math.max(1.5, 2.8 * effScale), cCyan, 0.78 * cp);
-            fxG.drawCircle(0, 0, chargeR);
-            fxG.lineStyle(Math.max(1.2, 2 * effScale), cGold, 0.9 * cp);
-            fxG.drawCircle(0, 0, chargeR * 0.62);
-            fxG.lineStyle(0);
-            fxG.beginFill(cCyan, 0.45 * cp);
-            fxG.drawCircle(0, 0, coreR * 1.45);
-            fxG.endFill();
-            fxG.beginFill(cCore, 0.95 * cp);
-            fxG.drawCircle(0, 0, coreR * 0.65);
-            fxG.endFill();
+            if (spectralHd) {
+              const {
+                originRingOuter,
+                originRingInner,
+                impactRingOuter,
+                impactRingInner,
+                originCoreSp,
+                impactCoreSp,
+                sparkSprites
+              } = spectralHd;
+              const ringPx = (78 - 30 * Math.pow(cp, 0.85)) * effScale;
+              originRingOuter.position.set(0, 0);
+              originRingOuter.scale.set(ringPx / ringW);
+              originRingOuter.rotation = cp * 2.1;
+              originRingOuter.alpha = Math.min(1, cp * 1.4) * 0.92;
+              originRingOuter.tint = customTint || 0xffffff;
 
-            for (const s of sparks) {
-              const ang = s.f1 * Math.PI * 2 + cp * 1.6;
-              const r = (48 * (1 - cp) + 6) * (0.65 + s.f2 * 0.6) * effScale;
-              fxG.beginFill(s.isPink ? cGold : cCyan, 0.9 * cp);
-              fxG.drawCircle(Math.cos(ang) * r, Math.sin(ang) * r, Math.max(1.4, (1.6 + s.f3 * 2.2) * effScale));
-              fxG.endFill();
+              originRingInner.position.set(0, 0);
+              originRingInner.scale.set((ringPx * 0.64) / ringW);
+              originRingInner.rotation = -cp * 3.1;
+              originRingInner.alpha = Math.min(1, cp * 1.3) * 0.85;
+              originRingInner.tint = cGold;
+
+              impactRingOuter.alpha = 0;
+              impactRingInner.alpha = 0;
+              impactCoreSp.alpha = 0;
+
+              const corePx = (16 + 38 * Math.pow(cp, 0.72)) * effScale;
+              originCoreSp.position.set(0, 0);
+              originCoreSp.scale.set(corePx / sparkW);
+              originCoreSp.rotation = cp * 1.25;
+              originCoreSp.alpha = Math.min(1, cp * 1.35);
+              originCoreSp.tint = customTint ? brightenHexInt(customTint, 0.5) : 0xffffff;
+
+              for (let i = 0; i < sparkSprites.length; i++) {
+                const sp = sparkSprites[i];
+                const s = sparks[i % sparks.length];
+                const ang = s.f1 * Math.PI * 2 + cp * 2.1;
+                const rad = (58 * (1 - cp) + 6) * (0.65 + s.f2 * 0.55) * effScale;
+                const spPx = (14 + s.f3 * 16) * effScale * (0.55 + 0.55 * cp);
+                sp.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad);
+                sp.scale.set(spPx / sparkW);
+                sp.rotation = ang + cp * 3.0;
+                sp.alpha = Math.min(1, cp * 1.35) * 0.92;
+                sp.tint = s.isPink ? cGold : cCyan;
+              }
             }
             return;
           }
@@ -1063,22 +1278,86 @@ export class CoriaWorkshopVfx {
             echo2.tint = cGold;
           }
 
-          fxG.beginFill(cGold, 0.65 * fade);
-          fxG.drawCircle(0, 0, 18 * effScale * pulse);
-          fxG.drawCircle(curLen, 0, 24 * effScale * pulse);
-          fxG.endFill();
-          fxG.beginFill(cCore, 0.95 * fade);
-          fxG.drawCircle(0, 0, 8 * effScale);
-          fxG.drawCircle(curLen, 0, 12 * effScale);
-          fxG.endFill();
+          if (spectralHd) {
+            const {
+              originRingOuter,
+              originRingInner,
+              impactRingOuter,
+              impactRingInner,
+              originCoreSp,
+              impactCoreSp,
+              sparkSprites
+            } = spectralHd;
+            const origPx = (58 + 26 * Math.pow(bp, 0.55)) * effScale;
+            originRingOuter.position.set(0, 0);
+            originRingOuter.scale.set(origPx / ringW);
+            originRingOuter.rotation = 2.1 + bp * 2.2;
+            originRingOuter.alpha = fade * 0.88;
+            originRingOuter.tint = customTint || 0xffffff;
 
-          for (const s of sparks) {
-            const frac = (s.f1 + bp * (0.9 + s.f2 * 0.7)) % 1;
-            const px = curLen * frac;
-            const py = Math.sin(frac * 14 + s.f3 * 8) * (18 * effScale);
-            fxG.beginFill(s.isPink ? cGold : cCyan, fade * 0.88);
-            fxG.drawCircle(px, py, Math.max(1.3, (1.5 + s.f3 * 2.2) * effScale));
-            fxG.endFill();
+            originRingInner.position.set(0, 0);
+            originRingInner.scale.set((origPx * 0.62) / ringW);
+            originRingInner.rotation = -3.1 - bp * 3.0;
+            originRingInner.alpha = fade * 0.8;
+            originRingInner.tint = cGold;
+
+            const impExpand = Math.pow(shootFrac, 0.45) * (0.55 + 0.68 * Math.pow(bp, 0.5));
+            const impPx = 92 * effScale * impExpand;
+            impactRingOuter.position.set(curLen, 0);
+            impactRingOuter.scale.set(impPx / ringW);
+            impactRingOuter.rotation = -bp * 2.4;
+            impactRingOuter.alpha = shootFrac * fade * 0.94;
+            impactRingOuter.tint = customTint || 0xffffff;
+
+            impactRingInner.position.set(curLen, 0);
+            impactRingInner.scale.set((impPx * 0.65) / ringW);
+            impactRingInner.rotation = bp * 3.4;
+            impactRingInner.alpha = shootFrac * fade * 0.85;
+            impactRingInner.tint = cCyan;
+
+            originCoreSp.position.set(0, 0);
+            originCoreSp.scale.set((44 * effScale * pulse) / sparkW);
+            originCoreSp.rotation = bp * 2.6;
+            originCoreSp.alpha = fade * 0.95;
+            originCoreSp.tint = 0xffffff;
+
+            impactCoreSp.position.set(curLen, 0);
+            impactCoreSp.scale.set((58 * effScale * pulse * shootFrac) / sparkW);
+            impactCoreSp.rotation = -bp * 3.1;
+            impactCoreSp.alpha = shootFrac * fade;
+            impactCoreSp.tint = 0xffffff;
+
+            for (let i = 0; i < sparkSprites.length; i++) {
+              const sp = sparkSprites[i];
+              const s = sparks[i % sparks.length];
+              const spPx = (14 + s.f3 * 16) * effScale * (0.65 + 0.35 * fade);
+              if (i < 10) {
+                const frac = (s.f1 + bp * (0.95 + s.f2 * 0.7)) % 1;
+                const px = curLen * frac;
+                const py = Math.sin(frac * 14 + s.f3 * 8) * (18 * effScale);
+                sp.position.set(px, py);
+                sp.scale.set(spPx / sparkW);
+                sp.rotation = bp * 5 + s.f1 * 6;
+                sp.alpha = fade * 0.92;
+                sp.tint = s.isPink ? cGold : cCyan;
+              } else if (i < 14) {
+                const ang = s.f1 * Math.PI * 2 + bp * 1.4;
+                const rr = (12 + Math.pow(bp, 0.55) * (34 + s.f2 * 22)) * effScale;
+                sp.position.set(Math.cos(ang) * rr, Math.sin(ang) * rr);
+                sp.scale.set((spPx * 0.92) / sparkW);
+                sp.rotation = ang + bp * 3;
+                sp.alpha = fade * 0.88;
+                sp.tint = s.isPink ? cGold : cCyan;
+              } else {
+                const ang = s.f1 * Math.PI * 2 - bp * 1.6;
+                const rr = (10 + Math.pow(bp, 0.5) * (44 + s.f2 * 28)) * effScale;
+                sp.position.set(curLen + Math.cos(ang) * rr, Math.sin(ang) * rr);
+                sp.scale.set((spPx * 1.1) / sparkW);
+                sp.rotation = ang - bp * 3.5;
+                sp.alpha = shootFrac * fade * 0.94;
+                sp.tint = s.isPink ? cGold : cCyan;
+              }
+            }
           }
           return;
         }
@@ -1471,20 +1750,78 @@ export class CoriaWorkshopVfx {
     };
   }
 
+  static getDefaultDarkBladeConfigs() {
+    return {
+      default: {
+        trail: null,
+        area: {
+          animationId: "custom:dark-blade-impact-hd",
+          animationName: "Dark Blade — Explosão de Chamas Sombrias (HD)",
+          mediaType: "image",
+          mediaUrl: "/custom-animations/dark-blade/dark-blade-impact-hd.png",
+          foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/dark-blade/dark-blade-impact-hd.png",
+          animationMode: "dark-impact",
+          proceduralStyle: "dark-impact",
+          scale: 0.95,
+          speed: 1.0,
+          delay: 0,
+          startAnchor: "target",
+          endAnchor: "target",
+          anchorMode: "stretch",
+          tint: "",
+          opacity: 0.96,
+          rotation: 0,
+          offsetX: 0,
+          offsetY: 0,
+          loop: false
+        }
+      },
+      movement: {
+        trail: null,
+        area: {
+          animationId: "custom:dark-blade-explosion-hd",
+          animationName: "Dark Blade — Detonação de Sombras Flamejantes (HD)",
+          mediaType: "image",
+          mediaUrl: "/custom-animations/dark-blade/dark-blade-explosion-hd.png",
+          foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/dark-blade/dark-blade-explosion-hd.png",
+          animationMode: "dark-explosion",
+          proceduralStyle: "dark-explosion",
+          scale: 1.15,
+          speed: 1.0,
+          delay: 0,
+          startAnchor: "target",
+          endAnchor: "target",
+          anchorMode: "stretch",
+          tint: "",
+          opacity: 0.96,
+          rotation: 0,
+          offsetX: 0,
+          offsetY: 0,
+          loop: false
+        }
+      }
+    };
+  }
+
   /**
-   * Play & broadcast Altarion's Arcane Blade (Padrão) Horizontal Slash + On-Hit Impact VFX.
+   * Play & broadcast Arcane Blade (Altarion) or Dark Blade (Kyrion) Hit VFX.
    * Uses the live Workshop configuration if customized, or falls back seamlessly to the bundled HD preset.
    */
-  static broadcastAndPlayArcaneBladeHit(casterActor, item, { targetPoints = null } = {}) {
+  static broadcastAndPlayArcaneBladeHit(casterActor, item, { targetPoints = null, bladeName = "", isDarkBlade = false } = {}) {
     if (!casterActor || !canvas?.ready) return;
-    const itemRef = item || { name: "Arcane Blade", id: "arcane-blade" };
+    const dark =
+      Boolean(isDarkBlade) ||
+      String(bladeName || item?.name || "").toLowerCase().includes("dark");
+    const resolvedName = bladeName || (dark ? "Dark Blade" : "Arcane Blade");
+    const slug = dark ? "dark-blade" : "arcane-blade";
+    const itemRef = item || { name: resolvedName, id: slug };
     const resolved = this.resolveItemVfxConfig(casterActor, itemRef, "default");
-    const fallback = this.getDefaultArcaneBladeConfigs().default;
-    // If the user explicitly saved a Workshop config for Arcane Blade, honor null channels (e.g. Trail intentionally cleared!)
+    const fallback = (dark ? this.getDefaultDarkBladeConfigs() : this.getDefaultArcaneBladeConfigs()).default;
+    // If the user explicitly saved a Workshop config for the blade, honor null channels (e.g. Trail intentionally cleared!)
     const trail = resolved ? resolved.trail : fallback.trail;
     const area = resolved ? resolved.area : fallback.area;
 
-    const dedupeKey = `${casterActor.id}:arcane-blade:default`;
+    const dedupeKey = `${casterActor.id}:${slug}:default`;
     const now = Date.now();
     if (now - (this._recentTriggers.get(dedupeKey) || 0) < 700) return;
     this._recentTriggers.set(dedupeKey, now);
@@ -1499,9 +1836,9 @@ export class CoriaWorkshopVfx {
     for (const dest of destinations) {
       const payload = {
         sceneId: canvas.scene?.id || "",
-        loopGroupKey: `${casterActor.id}:arcane-blade`,
+        loopGroupKey: `${casterActor.id}:${slug}`,
         actorId: casterActor.id,
-        itemName: "Arcane Blade",
+        itemName: resolvedName,
         variantKey: "default",
         trail,
         area,
@@ -1516,20 +1853,25 @@ export class CoriaWorkshopVfx {
   }
 
   /**
-   * Play & broadcast Altarion's Arcane Blade Movement Detonation Explosion VFX on the moved token.
+   * Play & broadcast Arcane Blade or Dark Blade Movement Detonation Explosion VFX on the moved token.
    */
-  static broadcastAndPlayArcaneBladeMovement(casterActor, destCenter) {
+  static broadcastAndPlayArcaneBladeMovement(casterActor, destCenter, { bladeName = "", isDarkBlade = false } = {}) {
     if (!destCenter || !canvas?.ready) return;
-    const itemRef = { name: "Arcane Blade", id: "arcane-blade" };
+    const dark =
+      Boolean(isDarkBlade) ||
+      String(bladeName || "").toLowerCase().includes("dark");
+    const resolvedName = bladeName || (dark ? "Dark Blade" : "Arcane Blade");
+    const slug = dark ? "dark-blade" : "arcane-blade";
+    const itemRef = { name: resolvedName, id: slug };
     const resolved = casterActor ? this.resolveItemVfxConfig(casterActor, itemRef, "movement") : null;
-    const fallback = this.getDefaultArcaneBladeConfigs().movement;
+    const fallback = (dark ? this.getDefaultDarkBladeConfigs() : this.getDefaultArcaneBladeConfigs()).movement;
     const area = (resolved?.variantKey === "movement" && resolved?.area) ? resolved.area : fallback.area;
 
     const payload = {
       sceneId: canvas.scene?.id || "",
-      loopGroupKey: `${casterActor?.id || "altarion"}:arcane-blade:movement`,
+      loopGroupKey: `${casterActor?.id || (dark ? "kyrion" : "altarion")}:${slug}:movement`,
       actorId: casterActor?.id || "",
-      itemName: "Arcane Blade",
+      itemName: resolvedName,
       variantKey: "movement",
       trail: null,
       area,
@@ -1761,7 +2103,7 @@ export class CoriaWorkshopVfx {
     const isTopHat = summonType === "spiritual-weapon";
     const spriteUrl = isTopHat
       ? "modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-hd.png"
-      : "modules/altarion-aitusa/assets/vfx/summons/spectral-tentacle-hd.png";
+      : "modules/altarion-aitusa/assets/vfx/summons/tentacle-rope-hd.png";
 
     let liveCfg = { ...initialCfg };
     const root = new PIXI.Container();
@@ -1769,29 +2111,12 @@ export class CoriaWorkshopVfx {
     root.eventMode = "none";
     parentLayer.addChild(root);
 
-    const baseG = new PIXI.Graphics();
-    if (PIXI.BLEND_MODES?.ADD !== undefined) baseG.blendMode = PIXI.BLEND_MODES.ADD;
-    root.addChild(baseG);
-
-    const spriteRig = new PIXI.Container();
-    root.addChild(spriteRig);
-
-    const tex = PIXI.Texture.from(spriteUrl);
-    const glowSp = new PIXI.Sprite(tex);
-    const mainSp = new PIXI.Sprite(tex);
-    if (PIXI.BLEND_MODES?.ADD !== undefined) glowSp.blendMode = PIXI.BLEND_MODES.ADD;
-    if (isTopHat) {
-      glowSp.anchor.set(0.5, 0.56);
-      mainSp.anchor.set(0.5, 0.56);
-    } else {
-      glowSp.anchor.set(0.5, 0.9);
-      mainSp.anchor.set(0.5, 0.9);
-    }
-    spriteRig.addChild(glowSp, mainSp);
-
-    const fxG = new PIXI.Graphics();
-    if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
-    root.addChild(fxG);
+    const makeSp = (texObj, useAdd = false) => {
+      const sp = new PIXI.Sprite(texObj);
+      sp.anchor.set(0.5, 0.5);
+      if (useAdd && PIXI.BLEND_MODES?.ADD !== undefined) sp.blendMode = PIXI.BLEND_MODES.ADD;
+      return sp;
+    };
 
     const motes = [];
     for (let i = 0; i < 16; i++) {
@@ -1806,17 +2131,205 @@ export class CoriaWorkshopVfx {
       });
     }
 
+    // --- TOP HAT RIG NODES ---
+    let haloWrap = null;
+    let haloOuter = null;
+    let haloInner = null;
+    let spriteRig = null;
+    let glowSp = null;
+    let mainSp = null;
+    let chargeRingOuter = null;
+    let chargeRingInner = null;
+    let chargeCoreSp = null;
+
+    // --- 28-BONE SKELETAL TENTACLE RIG NODES ---
+    const BONE_COUNT = 28;
+    const ROPE_LEN = 1024;
+    const SEG_LEN = ROPE_LEN / (BONE_COUNT - 1);
+    let puddleWrap = null;
+    let puddleMain = null;
+    let puddleGlow = null;
+    let smashPuddleWrap = null;
+    let smashPuddleSp = null;
+    let ropeHolder = null;
+    let spinePts = null;
+    let trailPts = null;
+    let mainRope = null;
+    let glowRope = null;
+    let trailRope = null;
+
+    const particleSprites = [];
+
+    if (isTopHat) {
+      const ringTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-magic-ring-hd.png");
+      const sparkTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-spark-mote-hd.png");
+
+      haloWrap = new PIXI.Container();
+      haloOuter = makeSp(ringTex, true);
+      haloInner = makeSp(ringTex, true);
+      haloWrap.addChild(haloOuter, haloInner);
+      root.addChild(haloWrap);
+
+      spriteRig = new PIXI.Container();
+      root.addChild(spriteRig);
+
+      const hatTex = PIXI.Texture.from(spriteUrl);
+      glowSp = makeSp(hatTex, true);
+      mainSp = makeSp(hatTex, false);
+      glowSp.anchor.set(0.5, 0.56);
+      mainSp.anchor.set(0.5, 0.56);
+      spriteRig.addChild(glowSp, mainSp);
+
+      chargeRingOuter = makeSp(ringTex, true);
+      chargeRingInner = makeSp(ringTex, true);
+      chargeCoreSp = makeSp(sparkTex, true);
+      chargeRingOuter.alpha = 0;
+      chargeRingInner.alpha = 0;
+      chargeCoreSp.alpha = 0;
+      root.addChild(chargeRingOuter, chargeRingInner, chargeCoreSp);
+
+      for (let i = 0; i < 16; i++) {
+        const sp = makeSp(sparkTex, true);
+        sp.alpha = 0;
+        particleSprites.push(sp);
+        root.addChild(sp);
+      }
+    } else {
+      const puddleTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-water-puddle-hd.png");
+      const dropTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-particle-hd.png");
+      const ropeTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/tentacle-rope-hd.png");
+
+      puddleWrap = new PIXI.Container();
+      puddleMain = makeSp(puddleTex, false);
+      puddleGlow = makeSp(puddleTex, true);
+      puddleWrap.addChild(puddleMain, puddleGlow);
+      root.addChild(puddleWrap);
+
+      smashPuddleWrap = new PIXI.Container();
+      smashPuddleSp = makeSp(puddleTex, true);
+      smashPuddleSp.alpha = 0;
+      smashPuddleWrap.addChild(smashPuddleSp);
+      root.addChild(smashPuddleWrap);
+
+      ropeHolder = new PIXI.Container();
+      root.addChild(ropeHolder);
+
+      const RopeClass = PIXI.SimpleRope || PIXI.MeshRope;
+      if (RopeClass) {
+        spinePts = [];
+        trailPts = [];
+        for (let i = 0; i < BONE_COUNT; i++) {
+          spinePts.push(new PIXI.Point(0, -i * SEG_LEN));
+          trailPts.push(new PIXI.Point(0, -i * SEG_LEN));
+        }
+        trailRope = new RopeClass(ropeTex, trailPts);
+        if (PIXI.BLEND_MODES?.ADD !== undefined) trailRope.blendMode = PIXI.BLEND_MODES.ADD;
+        trailRope.alpha = 0;
+
+        mainRope = new RopeClass(ropeTex, spinePts);
+        glowRope = new RopeClass(ropeTex, spinePts);
+        if (PIXI.BLEND_MODES?.ADD !== undefined) glowRope.blendMode = PIXI.BLEND_MODES.ADD;
+        ropeHolder.addChild(trailRope, mainRope, glowRope);
+      } else {
+        spriteRig = new PIXI.Container();
+        const fallbackTex = PIXI.Texture.from("modules/altarion-aitusa/assets/vfx/summons/spectral-tentacle-hd.png");
+        glowSp = makeSp(fallbackTex, true);
+        mainSp = makeSp(fallbackTex, false);
+        glowSp.anchor.set(0.5, 0.9);
+        mainSp.anchor.set(0.5, 0.9);
+        spriteRig.addChild(glowSp, mainSp);
+        ropeHolder.addChild(spriteRig);
+      }
+
+      for (let i = 0; i < 16; i++) {
+        const sp = makeSp(dropTex, true);
+        sp.alpha = 0;
+        particleSprites.push(sp);
+        root.addChild(sp);
+      }
+    }
+
     let destroyed = false;
     let idleSec = 0;
     let state = "idle";
     let attackSec = 0;
     let attackAngle = 0;
-    const attackDurationSec = isTopHat ? 1.06 : 1.08;
+    const attackDurationSec = isTopHat ? 1.06 : 1.22;
 
-    const getSpriteBaseScale = () => {
+    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+    const smoothstep = (e0, e1, x) => {
+      const t = clamp01((x - e0) / Math.max(1e-5, e1 - e0));
+      return t * t * (3 - 2 * t);
+    };
+
+    const computeTentacleIdleAngle = (s, tSec) => {
+      const rootDamp = smoothstep(0.0, 0.16, s);
+      const sway1 = Math.sin(tSec * 1.9 - s * 3.15) * (0.44 * Math.pow(s, 0.82));
+      const sway2 = Math.sin(tSec * 3.25 - s * 5.3 + 1.05) * (0.17 * Math.pow(s, 1.25));
+      const curlCycle = 0.52 + 0.48 * Math.sin(tSec * 1.35 + 0.65);
+      const tipMask = s <= 0.56 ? 0 : Math.pow((s - 0.56) / 0.44, 1.5);
+      const tipCurl = curlCycle * tipMask * 1.52;
+      return -Math.PI / 2 + (sway1 + sway2 + tipCurl) * rootDamp;
+    };
+
+    const computeTentacleAttackAngle = (s, pAttack, tSec, dirX) => {
+      const idleAng = computeTentacleIdleAngle(s, tSec);
+      const d = dirX >= 0 ? 1 : -1;
+      const rootDamp = smoothstep(0.0, 0.12, s);
+
+      const tremor = Math.sin(pAttack * 62 - s * 4.5) * 0.055 * s;
+      const coilAng =
+        -Math.PI / 2 +
+        (-d * (0.28 * s + 0.55 * Math.pow(s, 1.15) + 2.38 * Math.pow(s, 1.68)) + tremor) * rootDamp;
+
+      const tipLag = Math.pow(Math.max(0, s - 0.22) / 0.78, 1.48);
+      const rearAng = -Math.PI / 2 + d * (0.24 * Math.pow(s, 0.55) - 1.58 * tipLag) * rootDamp;
+
+      const flatCurve = 0.52 * smoothstep(0.0, 0.25, s) + 1.12 * smoothstep(0.12, 0.5, s);
+      const smashAng = -Math.PI / 2 + d * flatCurve;
+
+      if (pAttack < 0.28) {
+        const k = smoothstep(0.0, 0.28, pAttack);
+        return idleAng + (coilAng - idleAng) * k;
+      }
+      if (pAttack < 0.45) {
+        const k = smoothstep(0.28, 0.45, pAttack);
+        return coilAng + (rearAng - coilAng) * k;
+      }
+      if (pAttack < 0.64) {
+        const strikeNorm = (pAttack - 0.45) / 0.19;
+        const boneK = clamp01(strikeNorm * 1.44 - s * 0.44);
+        const whipEase = boneK < 0.5 ? 4 * boneK * boneK * boneK : 1 - Math.pow(-2 * boneK + 2, 3) / 2;
+        return rearAng + (smashAng - rearAng) * whipEase;
+      }
+      if (pAttack < 0.78) {
+        const qt = pAttack - 0.64;
+        const quiver = Math.sin(qt * 58 - s * 2.8) * Math.exp(-qt * 15) * 0.24 * Math.pow(s, 0.9);
+        return smashAng + d * quiver;
+      }
+      const recNorm = (pAttack - 0.78) / 0.22;
+      const recBoneK = smoothstep(0.0, 1.0, clamp01(recNorm * 1.32 - s * 0.32));
+      return smashAng + (idleAng - smashAng) * recBoneK;
+    };
+
+    const writeTentacleSpine = (pts, useAttack, pVal, tSec, dirX) => {
+      let cx = 0;
+      let cy = 0;
+      pts[0].set(0, 0);
+      for (let i = 1; i < BONE_COUNT; i++) {
+        const s = i / (BONE_COUNT - 1);
+        const ang = useAttack ? computeTentacleAttackAngle(s, pVal, tSec, dirX) : computeTentacleIdleAngle(s, tSec);
+        cx += Math.cos(ang) * SEG_LEN;
+        cy += Math.sin(ang) * SEG_LEN;
+        pts[i].set(cx, cy);
+      }
+      return { tipX: cx, tipY: cy };
+    };
+
+    const getHatBaseScale = () => {
+      if (!mainSp) return 1;
       const tw = mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 64 ? mainSp.texture.width : 1024;
-      const targetPx = cellPx * (isTopHat ? 1.18 : 1.32) * (Number(liveCfg.scale || 1.15));
-      return targetPx / tw;
+      return (cellPx * 1.18 * (Number(liveCfg.scale || 1.15))) / tw;
     };
 
     const onTick = (delta) => {
@@ -1847,11 +2360,9 @@ export class CoriaWorkshopVfx {
         idleSec += dt;
 
         const customTint = liveCfg.tint ? hexToPixiInt(liveCfg.tint, 0xffffff) : null;
-        const baseSc = getSpriteBaseScale();
         const uScale = Number(liveCfg.scale || 1.15);
+        const kGrid = cellPx / 70;
         root.alpha = Math.min(1, Math.max(0.2, Number(liveCfg.opacity ?? 0.96)));
-        baseG.clear();
-        fxG.clear();
 
         let p = 0;
         if (state === "attack") {
@@ -1867,15 +2378,26 @@ export class CoriaWorkshopVfx {
         if (isTopHat) {
           const cCyan = customTint || 0x38bdf8;
           const cGold = customTint ? brightenHexInt(customTint, 0.35) : 0xfde047;
-          const rGround = cellPx * 0.36 * uScale;
-          const haloPulse = 0.88 + 0.12 * Math.sin(idleSec * 2.5);
+          const baseSc = getHatBaseScale();
+          const ringW =
+            haloOuter?.texture?.baseTexture?.valid && haloOuter.texture.width >= 64 ? haloOuter.texture.width : 1024;
+          const sparkW =
+            chargeCoreSp?.texture?.baseTexture?.valid && chargeCoreSp.texture.width >= 64
+              ? chargeCoreSp.texture.width
+              : 1024;
 
-          baseG.beginFill(cCyan, 0.14);
-          baseG.drawEllipse(0, cellPx * 0.32, rGround * haloPulse, rGround * 0.38 * haloPulse);
-          baseG.endFill();
-          baseG.lineStyle(1.4, cGold, 0.42);
-          baseG.drawEllipse(0, cellPx * 0.32, rGround * 0.85, rGround * 0.31);
-          baseG.lineStyle(0);
+          const haloPulse = 0.92 + 0.08 * Math.sin(idleSec * 2.5);
+          const haloPx = cellPx * 1.16 * uScale * haloPulse;
+          haloWrap.position.set(0, cellPx * 0.32);
+          haloWrap.scale.set(1, 0.42);
+          haloOuter.scale.set(haloPx / ringW);
+          haloOuter.rotation = idleSec * 0.55;
+          haloOuter.alpha = 0.72 + 0.14 * Math.sin(idleSec * 2.8);
+          haloOuter.tint = customTint || 0xffffff;
+          haloInner.scale.set((haloPx * 0.68) / ringW);
+          haloInner.rotation = -idleSec * 0.92;
+          haloInner.alpha = 0.55;
+          haloInner.tint = cGold;
 
           const idleBobY = -cellPx * 0.08 + Math.sin(idleSec * 2.5) * (cellPx * 0.09);
           const idleRot = Math.sin(idleSec * 1.55) * 0.085;
@@ -1890,23 +2412,32 @@ export class CoriaWorkshopVfx {
             glowSp.tint = cCyan;
             glowSp.alpha = 0.34 + 0.18 * Math.sin(idleSec * 3.2);
 
-            for (let i = 0; i < 10; i++) {
+            chargeRingOuter.alpha = 0;
+            chargeRingInner.alpha = 0;
+            chargeCoreSp.alpha = 0;
+
+            for (let i = 0; i < particleSprites.length; i++) {
+              const sp = particleSprites[i];
+              if (i >= 12) {
+                sp.alpha = 0;
+                continue;
+              }
               const m = motes[i];
-              const phase = (idleSec * (0.28 + m.f2 * 0.22) + m.f1) % 1;
-              const ang = m.f3 * Math.PI * 2 + idleSec * 0.6;
-              const mx = Math.cos(ang) * cellPx * (0.22 + m.f2 * 0.24) * uScale;
-              const my = cellPx * 0.28 - phase * cellPx * 0.85 * uScale;
-              const ma = Math.sin(phase * Math.PI) * 0.85;
-              const mr = Math.max(1.2, (1.5 + m.f3 * 1.8) * (cellPx / 70) * uScale);
-              fxG.beginFill(m.alt ? cGold : cCyan, ma);
-              fxG.drawCircle(mx, my, mr);
-              fxG.endFill();
+              const phase = (idleSec * (0.26 + m.f2 * 0.2) + m.f1) % 1;
+              const ang = m.f3 * Math.PI * 2 + idleSec * (m.alt ? 0.72 : -0.58);
+              const mx = Math.cos(ang) * cellPx * (0.24 + m.f2 * 0.28) * uScale;
+              const my = cellPx * 0.28 - phase * cellPx * 0.92 * uScale;
+              const spPx = (11 + m.f3 * 12) * kGrid * uScale * (0.65 + 0.45 * Math.sin(phase * Math.PI));
+              sp.position.set(mx, my);
+              sp.scale.set(spPx / sparkW);
+              sp.rotation = idleSec * (m.alt ? 1.8 : -1.5) + m.f1 * 6;
+              sp.alpha = Math.sin(phase * Math.PI) * 0.9;
+              sp.tint = m.alt ? cGold : cCyan;
             }
           } else {
             const ux = Math.cos(attackAngle);
             const uy = Math.sin(attackAngle);
             const dirX = ux >= 0 ? 1 : -1;
-            const kGrid = cellPx / 70;
             let tilt = 0;
             let ox = 0;
             let oy = idleBobY;
@@ -1927,26 +2458,37 @@ export class CoriaWorkshopVfx {
 
               const chX = ox + ux * cellPx * 0.34 * uScale;
               const chY = oy + uy * cellPx * 0.34 * uScale;
-              const outerR = (26 - 16 * c) * kGrid * uScale;
-              const coreR = (3.5 + 11 * Math.pow(c, 0.7)) * kGrid * uScale;
-              fxG.lineStyle(2.2 * kGrid, cCyan, 0.85 * c);
-              fxG.drawCircle(chX, chY, outerR);
-              fxG.lineStyle(1.6 * kGrid, cGold, 0.92 * c);
-              fxG.drawCircle(chX, chY, outerR * 0.6);
-              fxG.lineStyle(0);
-              fxG.beginFill(cGold, 0.55 * c);
-              fxG.drawCircle(chX, chY, coreR * 1.45);
-              fxG.endFill();
-              fxG.beginFill(0xffffff, 0.96 * c);
-              fxG.drawCircle(chX, chY, coreR * 0.65);
-              fxG.endFill();
+              const ringPx = (74 - 30 * Math.pow(c, 0.85)) * kGrid * uScale;
+              chargeRingOuter.position.set(chX, chY);
+              chargeRingOuter.scale.set(ringPx / ringW);
+              chargeRingOuter.rotation = c * 2.8;
+              chargeRingOuter.alpha = Math.min(1, c * 1.4) * 0.95;
+              chargeRingOuter.tint = customTint || 0xffffff;
 
-              for (const m of motes) {
-                const a = m.f1 * Math.PI * 2 + c * 2.4;
-                const rr = (36 * (1 - c) + 4) * (0.65 + m.f2 * 0.55) * kGrid * uScale;
-                fxG.beginFill(m.alt ? cGold : cCyan, 0.92 * c);
-                fxG.drawCircle(chX + Math.cos(a) * rr, chY + Math.sin(a) * rr, Math.max(1.3, 2.2 * kGrid * uScale));
-                fxG.endFill();
+              chargeRingInner.position.set(chX, chY);
+              chargeRingInner.scale.set((ringPx * 0.62) / ringW);
+              chargeRingInner.rotation = -c * 4.2;
+              chargeRingInner.alpha = Math.min(1, c * 1.35) * 0.9;
+              chargeRingInner.tint = cGold;
+
+              const corePx = (14 + 34 * Math.pow(c, 0.72)) * kGrid * uScale;
+              chargeCoreSp.position.set(chX, chY);
+              chargeCoreSp.scale.set(corePx / sparkW);
+              chargeCoreSp.rotation = c * 1.8;
+              chargeCoreSp.alpha = Math.min(1, c * 1.4);
+              chargeCoreSp.tint = 0xffffff;
+
+              for (let i = 0; i < particleSprites.length; i++) {
+                const sp = particleSprites[i];
+                const m = motes[i];
+                const a = m.f1 * Math.PI * 2 + c * 2.5;
+                const rr = (46 * (1 - c) + 5) * (0.65 + m.f2 * 0.55) * kGrid * uScale;
+                const spPx = (12 + m.f3 * 13) * kGrid * uScale;
+                sp.position.set(chX + Math.cos(a) * rr, chY + Math.sin(a) * rr);
+                sp.scale.set(spPx / sparkW);
+                sp.rotation = a + c * 3.5;
+                sp.alpha = Math.min(1, c * 1.35) * 0.94;
+                sp.tint = m.alt ? cGold : cCyan;
               }
             } else if (p < 0.7) {
               const b = (p - 0.42) / 0.28;
@@ -1960,20 +2502,48 @@ export class CoriaWorkshopVfx {
 
               const mX = ux * cellPx * 0.36 * uScale;
               const mY = idleBobY + uy * cellPx * 0.36 * uScale;
-              const flashFade = Math.max(0, 1 - b * 1.35);
-              if (flashFade > 0) {
-                fxG.lineStyle(2.8 * kGrid, cGold, flashFade * 0.95);
-                fxG.drawCircle(mX, mY, (12 + 34 * b) * kGrid * uScale);
-                fxG.lineStyle(0);
-                fxG.beginFill(0xffffff, flashFade * 0.9);
-                fxG.drawCircle(mX, mY, 15 * kGrid * uScale * flashFade);
-                fxG.endFill();
+              const flashFade = Math.max(0, 1 - b * 1.25);
+
+              const ringPx = (44 + 62 * Math.pow(b, 0.55)) * kGrid * uScale;
+              chargeRingOuter.position.set(mX, mY);
+              chargeRingOuter.scale.set(ringPx / ringW);
+              chargeRingOuter.rotation = 2.8 + b * 2.4;
+              chargeRingOuter.alpha = flashFade * 0.95;
+              chargeRingOuter.tint = customTint || 0xffffff;
+
+              chargeRingInner.position.set(mX, mY);
+              chargeRingInner.scale.set((ringPx * 0.65) / ringW);
+              chargeRingInner.rotation = -4.2 - b * 3.2;
+              chargeRingInner.alpha = flashFade * 0.85;
+              chargeRingInner.tint = cGold;
+
+              chargeCoreSp.position.set(mX, mY);
+              chargeCoreSp.scale.set((52 * kGrid * uScale * (0.6 + 0.5 * flashFade)) / sparkW);
+              chargeCoreSp.rotation = b * 3.5;
+              chargeCoreSp.alpha = flashFade;
+              chargeCoreSp.tint = 0xffffff;
+
+              for (let i = 0; i < particleSprites.length; i++) {
+                const sp = particleSprites[i];
+                const m = motes[i];
+                const a = m.f1 * Math.PI * 2 + b * 1.1;
+                const rr = (10 + Math.pow(b, 0.5) * (38 + m.f2 * 26)) * kGrid * uScale;
+                const spPx = (13 + m.f3 * 14) * kGrid * uScale * flashFade;
+                sp.position.set(mX + Math.cos(a) * rr, mY + Math.sin(a) * rr);
+                sp.scale.set(spPx / sparkW);
+                sp.rotation = a + b * 4;
+                sp.alpha = flashFade * 0.92;
+                sp.tint = m.alt ? cGold : cCyan;
               }
             } else {
               const r = (p - 0.7) / 0.3;
               const ease = r * r * (3 - 2 * r);
               tilt = dirX * -0.18 * (1 - ease) + idleRot * ease;
               glowA = 0.55 * (1 - ease) + 0.38 * ease;
+              chargeRingOuter.alpha = 0;
+              chargeRingInner.alpha = 0;
+              chargeCoreSp.alpha = 0;
+              for (const sp of particleSprites) sp.alpha = 0;
             }
 
             spriteRig.position.set(ox, oy);
@@ -1986,129 +2556,128 @@ export class CoriaWorkshopVfx {
             glowSp.alpha = glowA;
           }
         } else {
+          // --- PARVA'S TENTACLE OF THE DEEPS (28-BONE SKELETAL ROPE + HD WATER PUDDLE + HD DROPLET PARTICLES) ---
           const cAqua = customTint || 0x2dd4bf;
           const cViolet = customTint ? darkenHexInt(customTint, 0.72) : 0x9333ea;
           const cCyan = customTint ? brightenHexInt(customTint, 0.45) : 0x67e8f9;
-          const baseY = cellPx * 0.34;
-          const rPortal = cellPx * 0.4 * uScale;
-          const kGrid = cellPx / 70;
-          const pPulse = 0.92 + 0.08 * Math.sin(idleSec * 2.4);
+          const baseY = cellPx * 0.32;
+          const dirX = Math.cos(attackAngle) >= 0 ? 1 : -1;
 
-          baseG.beginFill(cViolet, 0.22);
-          baseG.drawEllipse(0, baseY, rPortal * pPulse, rPortal * 0.42 * pPulse);
-          baseG.endFill();
-          baseG.lineStyle(1.8 * kGrid, cAqua, 0.55);
-          baseG.drawEllipse(0, baseY, rPortal * 0.88, rPortal * 0.35);
-          baseG.lineStyle(1.2 * kGrid, cCyan, 0.38);
-          baseG.drawEllipse(0, baseY, rPortal * (0.55 + 0.25 * ((idleSec * 0.5) % 1)), rPortal * (0.22 + 0.1 * ((idleSec * 0.5) % 1)));
-          baseG.lineStyle(0);
+          const puddleW =
+            puddleMain?.texture?.baseTexture?.valid && puddleMain.texture.width >= 64 ? puddleMain.texture.width : 1024;
+          const dropW =
+            particleSprites[0]?.texture?.baseTexture?.valid && particleSprites[0].texture.width >= 32
+              ? particleSprites[0].texture.width
+              : 256;
 
-          const idleRot = Math.sin(idleSec * 2.15) * 0.13 + Math.sin(idleSec * 3.7) * 0.035;
-          const idleSkew = Math.sin(idleSec * 2.15 - 0.65) * 0.15;
-          const idleScY = 0.97 + 0.05 * Math.sin(idleSec * 2.6);
-          const idleScX = 1.02 - 0.03 * Math.sin(idleSec * 2.6);
+          const pPulse = 0.94 + 0.06 * Math.sin(idleSec * 2.4);
+          const puddlePx = cellPx * 1.24 * uScale * pPulse;
+          puddleWrap.position.set(0, baseY);
+          puddleWrap.scale.set(1, 0.48);
+          puddleMain.scale.set(puddlePx / puddleW);
+          puddleMain.rotation = idleSec * 0.44;
+          puddleMain.alpha = 0.92;
+          puddleMain.tint = customTint || 0xffffff;
+
+          puddleGlow.scale.set((puddlePx * 1.05) / puddleW);
+          puddleGlow.rotation = -idleSec * 0.31;
+          puddleGlow.alpha = state === "attack" ? 0.56 : 0.36 + 0.14 * Math.sin(idleSec * 3.1);
+          puddleGlow.tint = cCyan;
+
+          const ropeUniformScale = (cellPx * 1.48 * uScale) / ROPE_LEN;
+          ropeHolder.position.set(0, baseY);
+          ropeHolder.scale.set(ropeUniformScale);
+
+          let tipWorldX = 0;
+          let tipWorldY = baseY - cellPx * 0.85 * uScale;
+
+          if (mainRope && glowRope && spinePts) {
+            const isAtk = state === "attack";
+            const { tipX, tipY } = writeTentacleSpine(spinePts, isAtk, p, idleSec, dirX);
+            tipWorldX = tipX * ropeUniformScale;
+            tipWorldY = baseY + tipY * ropeUniformScale;
+
+            mainRope.tint = customTint || 0xffffff;
+            mainRope.alpha = 0.98;
+            glowRope.tint = isAtk && p >= 0.42 && p < 0.78 ? cCyan : cAqua;
+            glowRope.alpha = isAtk
+              ? (p < 0.45 ? 0.38 + 0.48 * (p / 0.45) : p < 0.78 ? 0.86 * (1 - (p - 0.45) * 0.7) : 0.32)
+              : 0.28 + 0.16 * Math.sin(idleSec * 2.8);
+
+            if (trailRope && trailPts) {
+              if (isAtk && p >= 0.45 && p <= 0.7) {
+                writeTentacleSpine(trailPts, true, Math.max(0.42, p - 0.048), idleSec, dirX);
+                const smearEnv = Math.sin(clamp01((p - 0.45) / 0.25) * Math.PI);
+                trailRope.alpha = smearEnv * 0.52;
+                trailRope.tint = cViolet;
+              } else {
+                trailRope.alpha = 0;
+              }
+            }
+          }
 
           if (state === "idle") {
-            spriteRig.position.set(0, baseY);
-            spriteRig.rotation = idleRot;
-            spriteRig.skew.set(idleSkew, 0);
-            mainSp.scale.set(baseSc * idleScX, baseSc * idleScY);
-            mainSp.tint = customTint || 0xffffff;
-            glowSp.scale.set(baseSc * idleScX * 1.05, baseSc * idleScY * 1.05);
-            glowSp.tint = cAqua;
-            glowSp.alpha = 0.3 + 0.16 * Math.sin(idleSec * 2.8);
-
-            for (let i = 0; i < 10; i++) {
+            smashPuddleSp.alpha = 0;
+            for (let i = 0; i < particleSprites.length; i++) {
+              const sp = particleSprites[i];
+              if (i >= 12) {
+                sp.alpha = 0;
+                continue;
+              }
               const m = motes[i];
               const phase = (idleSec * (0.24 + m.f2 * 0.2) + m.f1) % 1;
-              const bx = (m.f3 - 0.5) * cellPx * 0.72 * uScale + Math.sin(idleSec * 3 + i) * 4 * kGrid;
-              const by = baseY - phase * cellPx * 0.95 * uScale;
-              const ba = Math.sin(phase * Math.PI) * 0.8;
-              const br = Math.max(1.4, (1.6 + m.f2 * 2.2) * kGrid * uScale);
-              fxG.beginFill(m.alt ? cAqua : cViolet, ba);
-              fxG.drawCircle(bx, by, br);
-              fxG.endFill();
+              const orbitA = m.f3 * Math.PI * 2 + idleSec * (m.alt ? 0.85 : -0.7);
+              const bx = Math.cos(orbitA) * cellPx * (0.18 + m.f2 * 0.3) * uScale;
+              const by = baseY - phase * cellPx * 1.05 * uScale;
+              const spPx = (9 + m.f2 * 10) * kGrid * uScale * (0.6 + 0.5 * Math.sin(phase * Math.PI));
+              sp.position.set(bx, by);
+              sp.scale.set(spPx / dropW);
+              sp.alpha = Math.sin(phase * Math.PI) * 0.88;
+              sp.tint = m.alt ? 0xffffff : cViolet;
+            }
+          } else if (p < 0.6) {
+            smashPuddleSp.alpha = 0;
+            const c = p / 0.6;
+            for (let i = 0; i < particleSprites.length; i++) {
+              const sp = particleSprites[i];
+              const m = motes[i];
+              const boneIdx = Math.min(BONE_COUNT - 1, Math.max(4, Math.floor(m.f1 * (BONE_COUNT - 5)) + 4));
+              const anchorX = spinePts ? spinePts[boneIdx].x * ropeUniformScale : 0;
+              const anchorY = baseY + (spinePts ? spinePts[boneIdx].y * ropeUniformScale : -cellPx * 0.4);
+              const a = m.f3 * Math.PI * 2 + c * 3.8;
+              const dr = (8 + c * 26 * (0.55 + m.f2 * 0.65)) * kGrid * uScale;
+              const spPx = (9 + m.f2 * 11) * kGrid * uScale * (0.65 + 0.35 * c);
+              sp.position.set(anchorX + Math.cos(a) * dr, anchorY + Math.sin(a) * dr);
+              sp.scale.set(spPx / dropW);
+              sp.alpha = (0.55 + 0.4 * Math.sin(c * Math.PI)) * 0.9;
+              sp.tint = m.alt ? 0xffffff : cViolet;
             }
           } else {
-            const ux = Math.cos(attackAngle);
-            const uy = Math.sin(attackAngle);
-            const dirX = ux >= 0 ? 1 : -1;
-            let rot = 0;
-            let skX = 0;
-            let ox = 0;
-            let oy = baseY;
-            let scX = 1;
-            let scY = 1;
-            let glowA = 0.5;
+            const impP = clamp01((p - 0.6) / 0.34);
+            const impFade = Math.max(0, 1 - impP);
+            const smX = tipWorldX * 0.88;
+            const smY = Math.max(baseY - cellPx * 0.12, tipWorldY);
 
-            if (p < 0.42) {
-              const c = p / 0.42;
-              const coil = 1 - Math.pow(1 - c, 2);
-              const whip = Math.sin(c * Math.PI * 13) * (0.14 + 0.16 * c);
-              rot = -dirX * 0.34 * coil + whip;
-              skX = Math.cos(c * Math.PI * 13) * 0.26 * (0.4 + 0.6 * c);
-              scY = 1 + 0.22 * coil;
-              scX = 1 - 0.1 * coil;
-              glowA = 0.42 + 0.45 * coil;
+            const smPx = cellPx * (0.45 + 1.35 * Math.pow(impP, 0.5)) * uScale;
+            smashPuddleWrap.position.set(smX, smY);
+            smashPuddleWrap.scale.set(1, 0.5);
+            smashPuddleSp.scale.set(smPx / puddleW);
+            smashPuddleSp.rotation = impP * 1.4;
+            smashPuddleSp.alpha = impFade * 0.92;
+            smashPuddleSp.tint = cCyan;
 
-              for (let i = 0; i < 8; i++) {
-                const m = motes[i];
-                const a = m.f1 * Math.PI * 2 + c * 3;
-                const dr = (14 + c * 28 * (0.6 + m.f2 * 0.6)) * kGrid * uScale;
-                fxG.beginFill(m.alt ? cAqua : cViolet, (1 - c * 0.4) * 0.82);
-                fxG.drawCircle(Math.cos(a) * dr, baseY - cellPx * 0.45 + Math.sin(a) * dr, Math.max(1.5, 2.4 * kGrid * uScale));
-                fxG.endFill();
-              }
-            } else if (p < 0.66) {
-              const s = (p - 0.42) / 0.24;
-              const slam = s < 0.35 ? Math.pow(s / 0.35, 0.55) : 1;
-              rot = -dirX * 0.34 * (1 - slam) + dirX * 0.95 * slam;
-              skX = dirX * 0.28 * slam;
-              ox = ux * cellPx * 0.26 * slam;
-              oy = baseY + uy * cellPx * 0.18 * slam;
-              scY = 1.2 - 0.38 * slam;
-              scX = 0.92 + 0.28 * slam;
-              glowA = 0.95 * (1 - s * 0.35);
-
-              const impP = Math.max(0, (s - 0.22) / 0.78);
-              if (impP > 0) {
-                const smX = ux * cellPx * 0.55 * uScale;
-                const smY = baseY + uy * cellPx * 0.3 * uScale;
-                const impFade = Math.max(0, 1 - impP);
-                fxG.lineStyle(3 * kGrid, cCyan, impFade * 0.92);
-                fxG.drawEllipse(smX, smY, (12 + 44 * impP) * kGrid * uScale, (6 + 22 * impP) * kGrid * uScale);
-                fxG.lineStyle(2 * kGrid, cViolet, impFade * 0.8);
-                fxG.drawEllipse(smX, smY, (8 + 30 * impP) * kGrid * uScale, (4 + 15 * impP) * kGrid * uScale);
-                fxG.lineStyle(0);
-                for (const m of motes) {
-                  const a = m.f1 * Math.PI * 2;
-                  const d = (8 + impP * (32 + m.f2 * 24)) * kGrid * uScale;
-                  fxG.beginFill(m.alt ? cAqua : cViolet, impFade * 0.92);
-                  fxG.drawCircle(smX + Math.cos(a) * d, smY + Math.sin(a) * d * 0.6, Math.max(1.5, 2.8 * kGrid * uScale * impFade));
-                  fxG.endFill();
-                }
-              }
-            } else {
-              const r = (p - 0.66) / 0.34;
-              const ease = r * r * (3 - 2 * r);
-              const wobble = Math.sin(r * Math.PI * 3) * 0.12 * (1 - r);
-              rot = dirX * 0.95 * (1 - ease) + idleRot * ease + wobble;
-              skX = dirX * 0.28 * (1 - ease) + idleSkew * ease;
-              ox = ux * cellPx * 0.26 * (1 - ease);
-              oy = baseY + uy * cellPx * 0.18 * (1 - ease);
-              scY = 0.82 * (1 - ease) + idleScY * ease;
-              scX = 1.2 * (1 - ease) + idleScX * ease;
-              glowA = 0.6 * (1 - ease) + 0.35 * ease;
+            for (let i = 0; i < particleSprites.length; i++) {
+              const sp = particleSprites[i];
+              const m = motes[i];
+              const a = m.f1 * Math.PI * 2;
+              const distR = (10 + Math.pow(impP, 0.55) * (40 + m.f2 * 34)) * kGrid * uScale;
+              const arcLift = Math.sin(impP * Math.PI) * (14 + m.f3 * 18) * kGrid * uScale;
+              const spPx = (11 + m.f3 * 12) * kGrid * uScale * (0.5 + 0.5 * impFade);
+              sp.position.set(smX + Math.cos(a) * distR, smY + Math.sin(a) * distR * 0.52 - arcLift);
+              sp.scale.set(spPx / dropW);
+              sp.alpha = impFade * 0.95;
+              sp.tint = m.alt ? 0xffffff : cViolet;
             }
-
-            spriteRig.position.set(ox, oy);
-            spriteRig.rotation = rot;
-            spriteRig.skew.set(skX, 0);
-            mainSp.scale.set(baseSc * scX, baseSc * scY);
-            mainSp.tint = customTint || 0xffffff;
-            glowSp.scale.set(baseSc * scX * 1.07, baseSc * scY * 1.07);
-            glowSp.tint = cCyan;
-            glowSp.alpha = glowA;
           }
         }
       } catch (_e) {}

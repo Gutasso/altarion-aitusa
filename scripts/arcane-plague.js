@@ -1779,6 +1779,18 @@ export class ArcanePlagueManager {
           const curTargetActor = curTargetTok?.actor || null;
           const rolledAmt = Math.max(1, Number(moveRoll.total || 1));
 
+          if (curTargetTok?.center) {
+            try {
+              const isDarkBlade =
+                String(bladeName || "").toLowerCase().includes("dark") ||
+                String(dmgType || "").toLowerCase() === "necrotic";
+              globalThis.CoriaWorkshopVfx?.broadcastAndPlayArcaneBladeMovement?.(caster, curTargetTok.center, {
+                bladeName,
+                isDarkBlade
+              });
+            } catch (_vfxErr) {}
+          }
+
           await AltarionAutomationManager.sendMinimalistFeatureCard(caster, {
             icon: "fa-running",
             title: `${bladeName} — Movement Damage (+${rolledAmt} ${dmgLabel})!`,
@@ -2406,7 +2418,7 @@ export class ArcanePlagueManager {
         }
       }
 
-      // 2. Kyrion: Dark Blade (minimalist English card to roll and apply movement damage)
+      // 2. Kyrion: Dark Blade (exact same automated status + movement detonation + HD VFX parity as Arcane Blade)
       const darkBladeRoll = rolls.find(r => r?.options?.kyrionDarkBlade);
       if (darkBladeRoll) {
         const actorId = darkBladeRoll.options?.kyrionActorId;
@@ -2417,23 +2429,10 @@ export class ArcanePlagueManager {
         const moveDice = Math.max(1, Number(darkBladeRoll.options?.moveDice || 1));
 
         if (kyrion) {
-          await AltarionAutomationManager.sendMinimalistFeatureCard(kyrion, {
-            icon: "fa-skull",
-            title: `Dark Blade — Shrouded in Shadow Energy (${moveDice}d8 Necrotic)`,
-            bodyHtml: `
-              The target hit by <strong>${foundry.utils.escapeHTML(kyrion.name)}</strong> is shrouded in dark energy until the start of ${foundry.utils.escapeHTML(kyrion.name)}'s next turn.<br>
-              &bull; <strong>Movement Trigger:</strong> If the target willingly moves 5 feet or more before then, click below to roll <strong>${moveDice}d8 Necrotic damage</strong>:
-            `,
-            buttonsHtml: `
-              <button type="button" class="coria-blade-move-roll-btn coria-min-card-btn-primary"
-                      data-formula="${moveDice}d8"
-                      data-dmg-type="necrotic"
-                      data-blade-name="Dark Blade"
-                      data-actor-id="${kyrion.id}"
-                      style="width:100%;">
-                <i class="fas fa-dice-d20"></i> Roll Movement Damage (${moveDice}d8 Necrotic)
-              </button>
-            `
+          await AltarionAutomationManager.handleArcaneBladeHitTrigger(kyrion, {
+            moveDice,
+            damageType: "necrotic",
+            bladeName: "Dark Blade"
           });
         }
       }
