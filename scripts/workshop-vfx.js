@@ -97,6 +97,7 @@ export class CoriaWorkshopVfx {
   static _initialized = false;
   static _cache = null; // { worldId, characters: { [charKey]: { [itemKey]: config } } }
   static _vfxLayer = null;
+  static _belowVfxHolders = new Set();
   static _summonLayer = null;
   static _summonRigs = new Map(); // tokenId -> { token, summonType, signature, container, triggerAttack, updateConfig, stop }
   static _activeLoops = new Map(); // key -> Array<handle>
@@ -408,6 +409,43 @@ export class CoriaWorkshopVfx {
     return layer;
   }
 
+  static _mountVfxHolder(holder, { belowTokens = false, anchorToken = null } = {}) {
+    holder.eventMode = "none";
+    holder.interactiveChildren = false;
+
+    if (belowTokens && canvas?.primary && typeof canvas.primary.addChild === "function") {
+      try {
+        const tokensSortLayer =
+          foundry?.canvas?.groups?.PrimaryCanvasGroup?.SORT_LAYERS?.TOKENS ??
+          globalThis.PrimaryCanvasGroup?.SORT_LAYERS?.TOKENS ??
+          700;
+        holder.elevation = Number(anchorToken?.document?.elevation ?? 0) || 0;
+        holder.sortLayer = tokensSortLayer - 50; // 650: strictly ABOVE scene/tiles/drawings, strictly BELOW tokens (700)!
+        holder.sort = 0;
+        holder.zIndex = 0;
+        canvas.primary.addChild(holder);
+        if ("sortDirty" in canvas.primary) canvas.primary.sortDirty = true;
+        this._belowVfxHolders.add(holder);
+        return canvas.primary;
+      } catch (err) {
+        console.warn("[CoriaWorkshopVfx] Failed mounting below-tokens VFX on canvas.primary, falling back:", err);
+      }
+    }
+
+    const parentLayer = this._ensureVfxLayer();
+    if (!parentLayer) return null;
+    parentLayer.addChild(holder);
+    return parentLayer;
+  }
+
+  static _findLiveTokenForActorId(actorId) {
+    if (!actorId || !canvas?.tokens?.placeables) return null;
+    return (
+      canvas.tokens.placeables.find(t => t && !t.destroyed && t.actor?.id === actorId) ||
+      null
+    );
+  }
+
   static _getActorTokenCenter(actor) {
     if (!actor || !canvas?.tokens?.placeables) return null;
     const tok =
@@ -428,11 +466,10 @@ export class CoriaWorkshopVfx {
   /**
    * Render a single VFX channel locally on Foundry's PixiJS canvas (1:1 parity with Workshop `vfx-engine.js`).
    */
-  static renderLocalChannel({ channel, config, from, to, loopGroupKey = null }) {
+  static renderLocalChannel({ channel, config, from, to, loopGroupKey = null, actorId = "" }) {
     if (!this.isVfxEnabled() || !canvas?.ready || !config) return null;
-    const parentLayer = this._ensureVfxLayer();
     const ticker = canvas.app?.ticker;
-    if (!parentLayer || !ticker) return null;
+    if (!ticker) return null;
 
     const scaleGridFactor = (Number(canvas.scene?.grid?.size || 100) / 70);
     const userScale = Number(config.scale ?? 1) || 1;
@@ -443,6 +480,7 @@ export class CoriaWorkshopVfx {
     const effOffX = (Number(config.offsetX ?? 0) || 0) * scaleGridFactor;
     const effOffY = (Number(config.offsetY ?? 0) || 0) * scaleGridFactor;
     const isLoop = Boolean(config.loop);
+    const belowTokens = Boolean(config.belowTokens);
     const style = config.proceduralStyle || (channel === "trail" ? "bolt" : "nova");
     const mode = String(config.animationMode || "").trim();
     const mediaUrl = this.resolveMediaUrl(config.mediaUrl, config.foundryFallbackUrl);
@@ -453,19 +491,50 @@ export class CoriaWorkshopVfx {
     const anchorMode = config.anchorMode === "translate" || config.anchorMode === "stretch" ? config.anchorMode : "stretch";
     const casterPt = { x: Number(from?.x ?? 0), y: Number(from?.y ?? 0) };
     const targetPt = { x: Number(to?.x ?? 0), y: Number(to?.y ?? 0) };
-    const pStart = startAnchor === "caster" ? casterPt : targetPt;
-    const pEnd = endAnchor === "caster" ? casterPt : targetPt;
     const isStationary = startAnchor === endAnchor;
     const isTranslate = !isStationary && anchorMode === "translate";
     const isStretch = !isStationary && anchorMode !== "translate";
+    const followCasterLive = Boolean(isLoop && isStationary && startAnchor === "caster" && actorId);
 
-    const dx = pEnd.x - pStart.x;
-    const dy = pEnd.y - pStart.y;
+    const initialCasterToken = actorId ? this._findLiveTokenForActorId(actorId) : null;
+    let trackedElevation = Number(initialCasterToken?.document?.elevation ?? 0) || 0;
+
+    const getStartEnd = () => {
+      if (followCasterLive) {
+        const liveTok = this._findLiveTokenForActorId(actorId);
+        if (liveTok && !liveTok.destroyed) {
+          const gridSz = Number(canvas.scene?.grid?.size || 100);
+          casterPt.x = Number(liveTok.x || 0) + Number(liveTok.w || gridSz) / 2;
+          casterPt.y = Number(liveTok.y || 0) + Number(liveTok.h || gridSz) / 2;
+          holder.visible = !liveTok.document?.hidden && Boolean(liveTok.visible);
+          if (belowTokens && holder.parent === canvas.primary) {
+            const nextElev = Number(liveTok.document?.elevation ?? 0) || 0;
+            if (nextElev !== trackedElevation) {
+              trackedElevation = nextElev;
+              holder.elevation = nextElev;
+              if ("sortDirty" in canvas.primary) canvas.primary.sortDirty = true;
+            }
+          }
+        }
+      }
+      const pStart = startAnchor === "caster" ? casterPt : targetPt;
+      const pEnd = endAnchor === "caster" ? casterPt : targetPt;
+      return { pStart, pEnd };
+    };
+
+    const initStart = startAnchor === "caster" ? casterPt : targetPt;
+    const initEnd = endAnchor === "caster" ? casterPt : targetPt;
+    const dx = initEnd.x - initStart.x;
+    const dy = initEnd.y - initStart.y;
     const dist = Math.hypot(dx, dy);
     const baseAngle = !isStationary && dist > 1 ? Math.atan2(dy, dx) : 0;
 
     const holder = new PIXI.Container();
+    const mountedParent = this._mountVfxHolder(holder, { belowTokens, anchorToken: initialCasterToken });
+    if (!mountedParent) return null;
+
     const applyHolderPos = (moveT = 0) => {
+      const { pStart } = getStartEnd();
       if (isTranslate) {
         const ct = Math.min(1, Math.max(0, moveT));
         holder.x = pStart.x + dx * ct + effOffX;
@@ -478,7 +547,6 @@ export class CoriaWorkshopVfx {
       holder.alpha = effOpacity;
     };
     applyHolderPos(0);
-    parentLayer.addChild(holder);
 
     let destroyed = false;
     let videoEl = null;
@@ -499,6 +567,8 @@ export class CoriaWorkshopVfx {
           "arcane-explosion",
           "dark-impact",
           "dark-explosion",
+          "shadow-hands",
+          "shadow-claw",
           "spectral-ray",
           "abyssal-smash"
         ].includes(mode)
@@ -514,13 +584,17 @@ export class CoriaWorkshopVfx {
               ? 1.15
               : mode === "dark-explosion"
                 ? 1.18
-                : mode === "spectral-ray"
-                  ? 0.98
-                  : mode === "abyssal-smash"
-                    ? 0.92
-                    : channel === "trail"
-                      ? 0.85
-                      : 1.35;
+                : mode === "shadow-hands"
+                  ? 1.25
+                  : mode === "shadow-claw"
+                    ? 0.88
+                    : mode === "spectral-ray"
+                      ? 0.98
+                      : mode === "abyssal-smash"
+                        ? 0.92
+                        : channel === "trail"
+                          ? 0.85
+                          : 1.35;
 
     const syncLocalSpriteScale = () => {
       if (!sprite) return;
@@ -611,7 +685,9 @@ export class CoriaWorkshopVfx {
       let swordSp = null;
       let swordGlowSp = null;
       let spectralHd = null;
-      const isDarkShadowFlame = mode === "dark-impact" || mode === "dark-explosion";
+      let shadowHandsRig = null;
+      const isDarkShadowFlame =
+        mode === "dark-impact" || mode === "dark-explosion" || mode === "shadow-hands" || mode === "shadow-claw";
       const mainSp = makeLayerSprite(tex, null, !isDarkShadowFlame);
       const echo1 = makeLayerSprite(
         tex,
@@ -635,6 +711,38 @@ export class CoriaWorkshopVfx {
               : null;
       const fxG = new PIXI.Graphics();
       if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
+
+      if (mode === "shadow-hands") {
+        mainSp.anchor.set(0.125, 0.5);
+        echo1.anchor.set(0.125, 0.5);
+        if (echo2) echo2.anchor.set(0.125, 0.5);
+
+        const clawUrl = this.resolveMediaUrl(
+          config.secondaryMediaUrl || "/custom-animations/shadow-hands/shadow-hands-claw-hd.png",
+          config.secondaryFoundryFallbackUrl || "modules/altarion-aitusa/assets/vfx/shadow-hands/shadow-hands-claw-hd.png"
+        );
+        const clawTex = PIXI.Texture.from(clawUrl);
+        const fanSpecs = [
+          { ang: -0.44, delay: 0.12, reach: 0.94, scaleMult: 0.86, flipY: -1, phase: 0.4 },
+          { ang: -0.21, delay: 0.05, reach: 1.03, scaleMult: 0.96, flipY: 1, phase: 1.7 },
+          { ang: 0.0, delay: 0.0, reach: 1.1, scaleMult: 1.08, flipY: 1, phase: 2.9 },
+          { ang: 0.21, delay: 0.06, reach: 1.03, scaleMult: 0.96, flipY: -1, phase: 4.1 },
+          { ang: 0.44, delay: 0.13, reach: 0.94, scaleMult: 0.86, flipY: 1, phase: 5.3 }
+        ];
+        shadowHandsRig = fanSpecs.map(spec => {
+          const glowSp = makeLayerSprite(clawTex, 0xc026d3, true);
+          glowSp.anchor.set(0.14, 0.5);
+          glowSp.alpha = 0;
+          const clawSp = makeLayerSprite(clawTex, null, false);
+          clawSp.anchor.set(0.14, 0.5);
+          clawSp.alpha = 0;
+          return { ...spec, glowSp, clawSp };
+        });
+      } else if (mode === "shadow-claw") {
+        mainSp.anchor.set(0.14, 0.5);
+        echo1.anchor.set(0.14, 0.5);
+        if (echo2) echo2.anchor.set(0.14, 0.5);
+      }
 
       if (mode === "spectral-ray") {
         mainSp.anchor.set(0, 0.5);
@@ -696,6 +804,11 @@ export class CoriaWorkshopVfx {
         if (echo2) rig.addChild(echo2);
         rig.addChild(mainSp);
         rig.addChild(echo1);
+        if (shadowHandsRig) {
+          for (const h of shadowHandsRig) {
+            rig.addChild(h.glowSp, h.clawSp);
+          }
+        }
         rig.addChild(fxG);
       } else {
         if (echo2) rig.addChild(echo2);
@@ -728,7 +841,7 @@ export class CoriaWorkshopVfx {
           isPink: i % 2 === 0
         });
       }
-      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode, trailWrap, trailMask, swordSp, swordGlowSp, spectralHd };
+      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode, trailWrap, trailMask, swordSp, swordGlowSp, spectralHd, shadowHandsRig };
     } else if ((config.mediaType === "image" || config.mediaType === "video") && mediaUrl) {
       if (config.mediaType === "video") {
         sprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
@@ -785,6 +898,7 @@ export class CoriaWorkshopVfx {
         videoTex = null;
         videoBaseTex = null;
       }
+      this._belowVfxHolders.delete(holder);
       if (holder.parent) holder.parent.removeChild(holder);
       holder.destroy({ children: true });
     };
@@ -808,7 +922,7 @@ export class CoriaWorkshopVfx {
         }
         const moveT = isLoop ? normT % 1 : Math.min(1, normT);
         applyHolderPos(moveT);
-        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp, spectralHd } = choreo;
+        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp, spectralHd, shadowHandsRig } = choreo;
         const texW =
           mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 256 ? mainSp.texture.width : 1024;
         const p = isLoop ? normT % 1 : Math.min(1, Math.max(0, normT));
@@ -1183,6 +1297,175 @@ export class CoriaWorkshopVfx {
             if (s.f2 > 0.6) {
               fxG.beginFill(0xf5d0fe, sa * 0.88);
               fxG.drawCircle(sx, sy, sr * 0.42);
+              fxG.endFill();
+            }
+          }
+          return;
+        }
+
+        if (cMode === "shadow-hands") {
+          const coneLen = Math.max(115 * scaleGridFactor, isStretch && dist > 12 ? dist : 210 * scaleGridFactor) * userScale;
+          rig.x = 0;
+          rig.y = 0;
+
+          const cPurple = customTint || 0x9333ea;
+          const cMagenta = customTint ? brightenHexInt(customTint, 0.28) : 0xd946ef;
+          const cCore = customTint ? brightenHexInt(customTint, 0.65) : 0xf5d0fe;
+
+          const surge = Math.min(1, p / 0.28);
+          const surgeEase = 1 - Math.pow(1 - surge, 3);
+          const fade = p < 0.65 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.65) / 0.35), 1.45);
+          const breathe = 0.96 + 0.05 * Math.sin(p * Math.PI * 7);
+
+          const baseConeSc = coneLen / (texW * 0.785);
+          const sx = baseConeSc * (0.16 + 0.84 * surgeEase);
+          const sy = baseConeSc * (0.28 + 0.72 * surgeEase) * breathe;
+
+          mainSp.position.set(0, 0);
+          mainSp.rotation = 0;
+          mainSp.scale.set(sx, sy);
+          mainSp.alpha = (p < 0.06 ? p / 0.06 : 1) * fade * 0.94;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.position.set(0, 0);
+          echo1.rotation = Math.sin(p * 14) * 0.025;
+          echo1.scale.set(sx * 1.04, sy * 1.08);
+          echo1.alpha = fade * 0.56 * surgeEase;
+          echo1.tint = cPurple;
+
+          if (echo2) {
+            echo2.position.set(0, 0);
+            echo2.rotation = -Math.sin(p * 11) * 0.03;
+            echo2.scale.set(sx * 0.96, sy * 1.14);
+            echo2.alpha = fade * 0.38 * surgeEase;
+            echo2.tint = cMagenta;
+          }
+
+          if (shadowHandsRig) {
+            const clawTexW =
+              shadowHandsRig[0]?.clawSp?.texture?.baseTexture?.valid && shadowHandsRig[0].clawSp.texture.width >= 64
+                ? shadowHandsRig[0].clawSp.texture.width
+                : 1024;
+            for (const h of shadowHandsRig) {
+              const hp = Math.max(0, Math.min(1, (p - h.delay) / Math.max(0.2, 0.88 - h.delay)));
+              if (hp <= 0.001) {
+                h.clawSp.alpha = 0;
+                h.glowSp.alpha = 0;
+                continue;
+              }
+              const lunge = hp < 0.34 ? 1 - Math.pow(1 - hp / 0.34, 3) : 1;
+              const recoil = hp > 0.58 ? (hp - 0.58) / 0.42 : 0;
+              const graspPulse = hp >= 0.34 && hp <= 0.68 ? Math.sin(((hp - 0.34) / 0.34) * Math.PI) : 0;
+              const handFade = hp < 0.1 ? hp / 0.1 : hp < 0.62 ? 1 : Math.pow(Math.max(0, 1 - (hp - 0.62) / 0.38), 1.45);
+
+              const sway = Math.sin(hp * Math.PI * 4.2 + h.phase) * 0.065;
+              const curAng = h.ang + sway;
+              const travelDist = coneLen * (0.06 + (0.48 * lunge - 0.08 * recoil) * h.reach);
+              const handPx = coneLen * (0.58 + 0.16 * lunge + 0.08 * graspPulse) * h.scaleMult;
+              const scX = (handPx / (clawTexW * 0.82)) * (1 + 0.08 * graspPulse);
+              const scY = (handPx / (clawTexW * 0.82)) * (1 - 0.06 * graspPulse) * h.flipY;
+
+              const hx = Math.cos(curAng) * travelDist;
+              const hy = Math.sin(curAng) * travelDist;
+
+              h.clawSp.position.set(hx, hy);
+              h.clawSp.rotation = curAng;
+              h.clawSp.scale.set(scX, scY);
+              h.clawSp.alpha = handFade * 0.98;
+              h.clawSp.tint = customTint || 0xffffff;
+
+              h.glowSp.position.set(hx, hy);
+              h.glowSp.rotation = curAng;
+              h.glowSp.scale.set(scX * 1.07, scY * 1.09);
+              h.glowSp.alpha = handFade * (0.46 + 0.32 * graspPulse);
+              h.glowSp.tint = cMagenta;
+            }
+          }
+
+          const muzzleR = (16 + 20 * surgeEase) * effScale;
+          fxG.beginFill(cPurple, 0.32 * fade * (1 - p * 0.4));
+          fxG.drawCircle(0, 0, muzzleR);
+          fxG.endFill();
+          fxG.beginFill(cCore, 0.72 * fade * (1 - p * 0.55));
+          fxG.drawCircle(0, 0, muzzleR * 0.38);
+          fxG.endFill();
+
+          for (const s of sparks) {
+            const ang = (s.f1 * 2 - 1) * 0.52 + Math.sin(p * 8 + s.f3 * 6) * 0.04;
+            const frac = Math.min(1, s.f2 * 0.32 + Math.pow(p, 0.62) * (0.85 + s.f3 * 0.45));
+            const rDist = coneLen * (0.08 + frac * 0.98);
+            const sxPos = Math.cos(ang) * rDist;
+            const syPos = Math.sin(ang) * rDist;
+            const sa = fade * (0.55 + 0.45 * Math.sin(p * 18 + s.f3 * 8)) * (1 - frac * 0.35);
+            const sr = Math.max(1.3, (1.8 + s.f3 * 2.6) * effScale * (1 - p * 0.35));
+            fxG.beginFill(s.isPink ? cMagenta : cPurple, sa * 0.92);
+            fxG.drawCircle(sxPos, syPos, sr);
+            fxG.endFill();
+            if (s.f2 > 0.62) {
+              fxG.beginFill(cCore, sa * 0.88);
+              fxG.drawCircle(sxPos, syPos, sr * 0.45);
+              fxG.endFill();
+            }
+          }
+          return;
+        }
+
+        if (cMode === "shadow-claw") {
+          const reachLen = Math.max(115 * scaleGridFactor, isStretch && dist > 12 ? dist : 185 * scaleGridFactor) * userScale;
+          rig.x = 0;
+          rig.y = 0;
+
+          const cPurple = customTint || 0x9333ea;
+          const cMagenta = customTint ? brightenHexInt(customTint, 0.28) : 0xd946ef;
+          const cCore = customTint ? brightenHexInt(customTint, 0.65) : 0xf5d0fe;
+
+          const lunge = p < 0.34 ? 1 - Math.pow(1 - p / 0.34, 3) : 1;
+          const grasp = p >= 0.34 && p <= 0.68 ? Math.sin(((p - 0.34) / 0.34) * Math.PI) : 0;
+          const fade = p < 0.08 ? p / 0.08 : p < 0.64 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.64) / 0.36), 1.45);
+
+          const sx = (reachLen / (texW * 0.82)) * (0.25 + 0.78 * lunge + 0.07 * grasp);
+          const sy = (Math.min(reachLen * 0.88, 175 * effScale) / (texW * 0.56)) * (0.65 + 0.35 * lunge) * (1 - 0.06 * grasp);
+
+          mainSp.position.set(0, 0);
+          mainSp.rotation = Math.sin(p * Math.PI * 3) * 0.04;
+          mainSp.scale.set(sx, sy);
+          mainSp.alpha = fade * 0.98;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.position.set(-reachLen * 0.05 * (1 - lunge), 0);
+          echo1.rotation = -Math.sin(p * Math.PI * 3) * 0.05;
+          echo1.scale.set(sx * 1.06, sy * 1.12);
+          echo1.alpha = fade * (0.52 + 0.28 * grasp);
+          echo1.tint = cPurple;
+
+          if (echo2) {
+            echo2.position.set(reachLen * 0.03 * grasp, 0);
+            echo2.rotation = 0;
+            echo2.scale.set(sx * 1.02, sy * 1.16);
+            echo2.alpha = fade * (0.35 + 0.3 * grasp);
+            echo2.tint = cMagenta;
+          }
+
+          const tipX = reachLen * (0.25 + 0.75 * lunge);
+          if (p > 0.24) {
+            const impP = Math.min(1, (p - 0.24) / 0.76);
+            const impFade = Math.pow(Math.max(0, 1 - impP), 1.4);
+            fxG.lineStyle(Math.max(1.5, 3.2 * effScale * impFade), cMagenta, impFade * 0.88);
+            fxG.drawCircle(tipX, 0, (18 + 46 * Math.pow(impP, 0.5)) * effScale);
+            fxG.lineStyle(0);
+          }
+
+          for (const s of sparks) {
+            const frac = (s.f1 * 0.5 + p * (0.7 + s.f2 * 0.5)) % 1;
+            const sxPos = tipX * frac;
+            const syPos = (s.f2 * 2 - 1) * (32 * effScale) * (0.4 + 0.6 * frac);
+            const sr = Math.max(1.3, (1.8 + s.f3 * 2.4) * effScale * (1 - p * 0.4));
+            fxG.beginFill(s.isPink ? cMagenta : cPurple, fade * 0.9);
+            fxG.drawCircle(sxPos, syPos, sr);
+            fxG.endFill();
+            if (s.f2 > 0.65) {
+              fxG.beginFill(cCore, fade * 0.85);
+              fxG.drawCircle(sxPos, syPos, sr * 0.45);
               fxG.endFill();
             }
           }
@@ -1606,7 +1889,8 @@ export class CoriaWorkshopVfx {
           config: cfg,
           from: payload.from,
           to: payload.to,
-          loopGroupKey: cfg.loop ? loopKey : null
+          loopGroupKey: cfg.loop ? loopKey : null,
+          actorId: payload.actorId || ""
         });
       };
       if (cleanDelay <= 0) {
@@ -1673,7 +1957,9 @@ export class CoriaWorkshopVfx {
     const normEff = normalizeKey(effectNameLower.replace(/^concentrating:\s*/i, ""));
     for (const [key, handles] of Array.from(this._activeLoops.entries())) {
       if (!key.startsWith(`${actorId}:`)) continue;
-      if (!normEff || key.includes(normEff)) {
+      const keySlug = key.slice(actorId.length + 1);
+      // Match exact/substring OR suffixed ActiveEffect names like "Shadow Armor (5 Necrotic Retaliation)" -> "shadow-armor-..."
+      if (!normEff || key.includes(normEff) || (keySlug && normEff.startsWith(keySlug))) {
         for (const h of handles) h.stop();
         this._activeLoops.delete(key);
       }
@@ -1892,7 +2178,7 @@ export class CoriaWorkshopVfx {
     }
   }
 
-  static broadcastAndPlay(actor, item, { targetPoints = null, variantHint = "" } = {}) {
+  static broadcastAndPlay(actor, item, { fromPoint = null, targetPoints = null, variantHint = "" } = {}) {
     if (!actor || !item || !canvas?.ready) return;
     const resolved = this.resolveItemVfxConfig(actor, item, variantHint);
     if (!resolved) return;
@@ -1903,7 +2189,7 @@ export class CoriaWorkshopVfx {
     if (now - (this._recentTriggers.get(dedupeKey) || 0) < 900) return;
     this._recentTriggers.set(dedupeKey, now);
 
-    const casterCenter = this._getActorTokenCenter(actor);
+    const casterCenter = fromPoint || this._getActorTokenCenter(actor);
     if (!casterCenter) return;
     const destinations = Array.isArray(targetPoints) && targetPoints.length > 0
       ? targetPoints
@@ -2947,6 +3233,13 @@ export class CoriaWorkshopVfx {
         for (const h of handles) h.stop();
       }
       this._activeLoops.clear();
+      for (const holder of Array.from(this._belowVfxHolders || [])) {
+        try {
+          if (holder.parent) holder.parent.removeChild(holder);
+          if (!holder.destroyed) holder.destroy({ children: true });
+        } catch (_e) {}
+      }
+      this._belowVfxHolders?.clear?.();
       for (const rec of this._summonRigs.values()) rec.stop();
       this._summonRigs.clear();
       this._summonLayer = null;
@@ -3023,6 +3316,24 @@ export class CoriaWorkshopVfx {
         const tx = Number(doc.x ?? doc.shapes?.[0]?.x ?? NaN);
         const ty = Number(doc.y ?? doc.shapes?.[0]?.y ?? NaN);
         if (!Number.isFinite(tx) || !Number.isFinite(ty)) return;
+
+        // Directional templates (Cone / Ray — e.g., Kyrion's 15-ft Shadow Hands):
+        // (doc.x, doc.y) is the origin apex, while `direction` (deg) + `distance` (ft) define the exact far endpoint!
+        const tplType = String(doc.t || doc.shapes?.[0]?.type || "").toLowerCase();
+        if (tplType === "cone" || tplType === "ray") {
+          const dirDeg = Number(doc.direction ?? doc.shapes?.[0]?.direction ?? 0) || 0;
+          const distUnits = Number(doc.distance ?? doc.shapes?.[0]?.radius ?? 15) || 15;
+          const gridDist = Math.max(1, Number(canvas.scene?.grid?.distance || 5));
+          const gridSize = Number(canvas.scene?.grid?.size || 100);
+          const distPx = (distUnits / gridDist) * gridSize;
+          const rad = (dirDeg * Math.PI) / 180;
+          this.broadcastAndPlay(actor, item, {
+            fromPoint: { x: tx, y: ty },
+            targetPoints: [{ x: tx + Math.cos(rad) * distPx, y: ty + Math.sin(rad) * distPx }]
+          });
+          return;
+        }
+
         this.broadcastAndPlay(actor, item, { targetPoints: [{ x: tx, y: ty }] });
       } catch (_e) {}
     };

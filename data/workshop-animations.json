@@ -1,6 +1,6 @@
 {
   "worldId": "curated-default",
-  "exportedAt": "2026-11-29T00:30:00.000Z",
+  "exportedAt": "2026-11-30T04:04:46.257Z",
   "characters": {
     "altarion": {
       "arcane-blade": {
@@ -13,19 +13,23 @@
           "default": {
             "variantKey": "default",
             "variantLabel": "Arcane Blade (Padrão)",
-            "trail": {
-              "animationId": "custom:arcane-blade-slash-hd",
-              "animationName": "Arcane Blade — Espada Arcana & Corte Horizontal (HD)",
+            "trail": null,
+            "area": {
+              "animationId": "custom:arcane-blade-impact-hd",
+              "animationName": "Arcane Blade — Impacto de Energia Arcana (HD)",
               "mediaType": "image",
-              "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-slash-hd.png",
-              "secondaryMediaUrl": "/custom-animations/arcane-blade/arcane-blade-greatsword-hd.png",
-              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-slash-hd.png",
-              "secondaryFoundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-greatsword-hd.png",
-              "animationMode": "horizontal-slash",
-              "proceduralStyle": "horizontal-slash",
-              "scale": 1.15,
-              "speed": 1.0,
-              "delay": 0,
+              "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-impact-hd.png",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-impact-hd.png",
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": "arcane-impact",
+              "proceduralStyle": "arcane-impact",
+              "scale": 0.9,
+              "speed": 0.4,
+              "delay": 600,
+              "startAnchor": null,
+              "endAnchor": null,
+              "anchorMode": "stretch",
               "tint": "",
               "opacity": 0.96,
               "rotation": 0,
@@ -33,24 +37,8 @@
               "offsetY": 0,
               "loop": false
             },
-            "area": {
-              "animationId": "custom:arcane-blade-impact-hd",
-              "animationName": "Arcane Blade — Impacto de Energia Arcana (HD)",
-              "mediaType": "image",
-              "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-impact-hd.png",
-              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-impact-hd.png",
-              "animationMode": "arcane-impact",
-              "proceduralStyle": "arcane-impact",
-              "scale": 0.9,
-              "speed": 1.0,
-              "delay": 250,
-              "tint": "",
-              "opacity": 0.96,
-              "rotation": 0,
-              "offsetX": 0,
-              "offsetY": 0,
-              "loop": false
-            }
+            "updatedAt": "2026-11-29T07:17:49.145Z",
+            "updatedBy": "Altarion"
           },
           "movement": {
             "variantKey": "movement",
@@ -65,7 +53,41 @@
               "animationMode": "arcane-explosion",
               "proceduralStyle": "arcane-explosion",
               "scale": 1.15,
-              "speed": 1.0,
+              "speed": 1,
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "updatedAt": "2026-11-29T00:30:00.000Z",
+            "updatedBy": "Workshop Agent"
+          }
+        }
+      },
+      "arcane-bolt": {
+        "itemKey": "arcane-bolt",
+        "normalizedNameKey": "arcane-bolt",
+        "foundryId": null,
+        "itemName": "Arcane Bolt",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Arcane Bolt (Padrão)",
+            "trail": {
+              "animationId": "jb2a:1st_level/magic_missile/magicmissile_01_regular_purple_60ft_01_2800x400.webm",
+              "animationName": "Magic Missile 01 Purple 01 (60ft • 2800x400)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/1st_Level/Magic_Missile/MagicMissile_01_Regular_Purple_60ft_01_2800x400.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 1,
+              "speed": 1,
               "delay": 0,
               "tint": "",
               "opacity": 0.96,
@@ -73,7 +95,430 @@
               "offsetX": 0,
               "offsetY": 0,
               "loop": false
-            }
+            },
+            "area": null,
+            "updatedAt": "2026-11-29T01:21:16.939Z",
+            "updatedBy": "Altarion"
+          }
+        }
+      },
+      "light-rnjtpkbxenhz3zgj": {
+        "itemKey": "light-rnjtpkbxenhz3zgj",
+        "normalizedNameKey": "light",
+        "foundryId": "RNjTpKbxEnHz3zgJ",
+        "itemName": "Light",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Light (Padrão)",
+            "trail": null,
+            "area": {
+              "animationId": "jb2a:1st_level/sleep/cloud01_01_regular_pink_400x400.webm",
+              "animationName": "Cloud 01 01 Pink (400x400)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/1st_Level/Sleep/Cloud01_01_Regular_Pink_400x400.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 1,
+              "speed": 1,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "caster",
+              "anchorMode": "stretch",
+              "tint": "#b662d5",
+              "opacity": 0.25,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": true
+            },
+            "updatedAt": "2026-11-29T01:53:06.935Z",
+            "updatedBy": "Altarion"
+          }
+        }
+      },
+      "ancestral-weapon": {
+        "itemKey": "ancestral-weapon",
+        "normalizedNameKey": "ancestral-weapon",
+        "foundryId": null,
+        "itemName": "Ancestral Weapon",
+        "itemType": "weapon",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Ancestral Weapon (Padrão)",
+            "trail": {
+              "animationId": "custom:arcane-blade-slash-hd",
+              "animationName": "Arcane Blade — Espada Arcana & Corte Horizontal (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/arcane-blade/arcane-blade-slash-hd.png",
+              "secondaryMediaUrl": "/custom-animations/arcane-blade/arcane-blade-greatsword-hd.png",
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-slash-hd.png",
+              "secondaryFoundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-greatsword-hd.png",
+              "animationMode": "horizontal-slash",
+              "proceduralStyle": "horizontal-slash",
+              "scale": 0.5,
+              "speed": 0.65,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "caster",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.65,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "area": null,
+            "updatedAt": "2026-11-29T07:16:21.428Z",
+            "updatedBy": "Altarion"
+          }
+        }
+      }
+    },
+    "flinn": {
+      "spirit-guardians": {
+        "itemKey": "spirit-guardians",
+        "normalizedNameKey": "spirit-guardians",
+        "foundryId": null,
+        "itemName": "Spirit Guardians",
+        "itemType": "spell",
+        "variants": {
+          "radiant": {
+            "variantKey": "radiant",
+            "variantLabel": "Spirit Guardians - Radiant",
+            "trail": null,
+            "area": {
+              "animationId": "jb2a:3rd_level/spirit_guardians/spiritguardians_01_light_blueyellow_600x600.webm",
+              "animationName": "Spirit Guardians 01 Light Blue Yellow (600x600)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/3rd_Level/Spirit_Guardians/SpiritGuardians_01_Light_BlueYellow_600x600.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 3.1,
+              "speed": 1,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "caster",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": true
+            },
+            "aura": {
+              "enabled": true,
+              "radiusFt": 15,
+              "opacity": 0.05,
+              "color": "#26978f",
+              "visualStyle": "sunburst",
+              "showCircularBorder": true,
+              "showGridHighlight": true,
+              "gridHighlightColor": "",
+              "gridHighlightOpacity": 0.4
+            },
+            "updatedAt": "2026-11-29T08:14:50.572Z",
+            "updatedBy": "Altarion"
+          }
+        }
+      },
+      "spiritual-weapon": {
+        "itemKey": "spiritual-weapon",
+        "normalizedNameKey": "spiritual-weapon",
+        "foundryId": null,
+        "itemName": "Spiritual Weapon",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Spiritual Weapon (Padrão)",
+            "trail": {
+              "animationId": "custom:spectral-tophat-ray-hd",
+              "animationName": "Spiritual Weapon — Raio Espectral Carregado (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/summons/spectral-tophat-ray-hd.png",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/summons/spectral-tophat-ray-hd.png",
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": "spectral-ray",
+              "proceduralStyle": "spectral-ray",
+              "scale": 1.1,
+              "speed": 1,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": -5,
+              "loop": false
+            },
+            "area": null,
+            "aura": {
+              "enabled": false,
+              "radiusFt": 15,
+              "opacity": 0.75,
+              "color": "#facc15",
+              "visualStyle": "sunburst",
+              "showCircularBorder": true,
+              "showGridHighlight": true,
+              "gridHighlightColor": "",
+              "gridHighlightOpacity": 0.75
+            },
+            "token": {
+              "enabled": true,
+              "summonType": "spiritual-weapon",
+              "scale": 1,
+              "opacity": 0.7,
+              "speed": 1,
+              "tint": "",
+              "attackSyncDelayMs": 180
+            },
+            "updatedAt": "2026-11-29T19:56:22.438Z",
+            "updatedBy": "Altarion"
+          }
+        }
+      }
+    },
+    "parva": {
+      "tentacle-of-the-deeps": {
+        "itemKey": "tentacle-of-the-deeps",
+        "normalizedNameKey": "tentacle-of-the-deeps",
+        "foundryId": null,
+        "itemName": "Tentacle of the Deeps",
+        "itemType": "feat",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Tentacle of the Deeps (Padrão)",
+            "trail": null,
+            "area": {
+              "animationId": "custom:tentacle-abyssal-smash-hd",
+              "animationName": "Tentacle of the Deeps — Explosão Aquosa Espectral (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/summons/tentacle-abyssal-smash-hd.png",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/summons/tentacle-abyssal-smash-hd.png",
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": "abyssal-smash",
+              "proceduralStyle": "abyssal-smash",
+              "scale": 0.55,
+              "speed": 1,
+              "delay": 350,
+              "startAnchor": "target",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.5,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "aura": null,
+            "token": {
+              "enabled": true,
+              "summonType": "tentacle-of-the-deeps",
+              "scale": 0.85,
+              "opacity": 0.6,
+              "speed": 1,
+              "tint": "",
+              "attackSyncDelayMs": 420
+            },
+            "updatedAt": "2026-11-29T20:42:24.585Z",
+            "updatedBy": "Altarion"
+          }
+        }
+      }
+    },
+    "kyrion": {
+      "dark-blade": {
+        "itemKey": "dark-blade",
+        "normalizedNameKey": "dark-blade",
+        "foundryId": null,
+        "itemName": "Dark Blade",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Dark Blade (Padrão)",
+            "trail": null,
+            "area": {
+              "animationId": "custom:dark-blade-impact-hd",
+              "animationName": "Dark Blade — Explosão de Chamas Sombrias (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/dark-blade/dark-blade-impact-hd.png",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/dark-blade/dark-blade-impact-hd.png",
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": "dark-impact",
+              "proceduralStyle": "dark-impact",
+              "scale": 0.95,
+              "speed": 0.65,
+              "delay": 0,
+              "startAnchor": "target",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.4,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "aura": null,
+            "token": null,
+            "updatedAt": "2026-11-29T11:36:47.853Z",
+            "updatedBy": "Altarion"
+          },
+          "movement": {
+            "variantKey": "movement",
+            "variantLabel": "Dark Blade (Dano de Movimentação)",
+            "trail": null,
+            "area": {
+              "animationId": "custom:dark-blade-explosion-hd",
+              "animationName": "Dark Blade — Detonação de Sombras Flamejantes (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/dark-blade/dark-blade-explosion-hd.png",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/dark-blade/dark-blade-explosion-hd.png",
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": "dark-explosion",
+              "proceduralStyle": "dark-explosion",
+              "scale": 1.15,
+              "speed": 1,
+              "delay": 0,
+              "startAnchor": "target",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "updatedAt": "2026-11-29T11:16:06.282Z",
+            "updatedBy": "Workshop Agent"
+          }
+        }
+      },
+      "shadow-hands": {
+        "itemKey": "shadow-hands",
+        "normalizedNameKey": "shadow-hands",
+        "foundryId": null,
+        "itemName": "Shadow Hands",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Shadow Hands (Padrão)",
+            "trail": {
+              "animationId": "custom:shadow-hands-hd",
+              "animationName": "Shadow Hands — Mãos Sombrias em Cone (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/shadow-hands/shadow-hands-cone-hd.png",
+              "secondaryMediaUrl": "/custom-animations/shadow-hands/shadow-hands-claw-hd.png",
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/shadow-hands/shadow-hands-cone-hd.png",
+              "secondaryFoundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/shadow-hands/shadow-hands-claw-hd.png",
+              "animationMode": "shadow-hands",
+              "proceduralStyle": "shadow-hands",
+              "scale": 1,
+              "speed": 0.9,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false,
+              "belowTokens": false
+            },
+            "area": {
+              "animationId": "jb2a:1st_level/burning_hands/burninghands_01_regular_orange_600x600.webm",
+              "animationName": "Burning Hands 01 Orange (600x600)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/1st_Level/Burning_Hands/BurningHands_01_Regular_Orange_600x600.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 1.75,
+              "speed": 0.5,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "#400080",
+              "opacity": 0.9,
+              "rotation": 0,
+              "offsetX": 20,
+              "offsetY": 0,
+              "loop": false,
+              "belowTokens": false
+            },
+            "aura": null,
+            "token": null,
+            "updatedAt": "2026-11-30T03:56:00.000Z",
+            "updatedBy": "Workshop Agent"
+          }
+        }
+      },
+      "shadow-armor": {
+        "itemKey": "shadow-armor",
+        "normalizedNameKey": "shadow-armor",
+        "foundryId": null,
+        "itemName": "Shadow Armor",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Shadow Armor (Padrão)",
+            "trail": null,
+            "area": {
+              "animationId": "jb2a:1st_level/arms_of_hadar/armsofhadar_01_dark_purple_500x500.webm",
+              "animationName": "Arms Of Hadar 01 Dark Purple (500x500)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/1st_Level/Arms_Of_Hadar/ArmsOfHadar_01_Dark_Purple_500x500.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 0.9,
+              "speed": 1.6,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "caster",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.55,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": true,
+              "belowTokens": true
+            },
+            "aura": null,
+            "token": null,
+            "updatedAt": "2026-11-30T03:56:00.000Z",
+            "updatedBy": "Workshop Agent"
           }
         }
       }
