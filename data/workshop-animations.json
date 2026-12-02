@@ -1,6 +1,6 @@
 {
   "worldId": "curated-default",
-  "exportedAt": "2026-11-30T04:04:46.257Z",
+  "exportedAt": "2026-12-02T03:39:00.609Z",
   "characters": {
     "altarion": {
       "arcane-blade": {
@@ -161,21 +161,24 @@
               "secondaryFoundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/arcane-blade/arcane-blade-greatsword-hd.png",
               "animationMode": "horizontal-slash",
               "proceduralStyle": "horizontal-slash",
-              "scale": 0.5,
+              "scale": 0.65,
               "speed": 0.65,
               "delay": 0,
               "startAnchor": "caster",
-              "endAnchor": "caster",
+              "endAnchor": "target",
               "anchorMode": "stretch",
               "tint": "",
               "opacity": 0.65,
               "rotation": 0,
               "offsetX": 0,
               "offsetY": 0,
-              "loop": false
+              "loop": false,
+              "belowTokens": false
             },
             "area": null,
-            "updatedAt": "2026-11-29T07:16:21.428Z",
+            "aura": null,
+            "token": null,
+            "updatedAt": "2026-12-02T00:47:20.127Z",
             "updatedBy": "Altarion"
           }
         }
@@ -435,13 +438,13 @@
               "secondaryFoundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/shadow-hands/shadow-hands-claw-hd.png",
               "animationMode": "shadow-hands",
               "proceduralStyle": "shadow-hands",
-              "scale": 1,
-              "speed": 0.9,
+              "scale": 0.85,
+              "speed": 0.65,
               "delay": 0,
               "startAnchor": "caster",
-              "endAnchor": "target",
+              "endAnchor": "caster",
               "anchorMode": "stretch",
-              "tint": "",
+              "tint": "#400040",
               "opacity": 0.96,
               "rotation": 0,
               "offsetX": 0,
@@ -449,34 +452,11 @@
               "loop": false,
               "belowTokens": false
             },
-            "area": {
-              "animationId": "jb2a:1st_level/burning_hands/burninghands_01_regular_orange_600x600.webm",
-              "animationName": "Burning Hands 01 Orange (600x600)",
-              "mediaType": "video",
-              "mediaUrl": "/foundry-assets/jb2a/Library/1st_Level/Burning_Hands/BurningHands_01_Regular_Orange_600x600.webm",
-              "secondaryMediaUrl": null,
-              "foundryFallbackUrl": null,
-              "secondaryFoundryFallbackUrl": null,
-              "animationMode": null,
-              "proceduralStyle": "video",
-              "scale": 1.75,
-              "speed": 0.5,
-              "delay": 0,
-              "startAnchor": "caster",
-              "endAnchor": "target",
-              "anchorMode": "stretch",
-              "tint": "#400080",
-              "opacity": 0.9,
-              "rotation": 0,
-              "offsetX": 20,
-              "offsetY": 0,
-              "loop": false,
-              "belowTokens": false
-            },
+            "area": null,
             "aura": null,
             "token": null,
-            "updatedAt": "2026-11-30T03:56:00.000Z",
-            "updatedBy": "Workshop Agent"
+            "updatedAt": "2026-11-30T05:14:06.402Z",
+            "updatedBy": "Kyrion"
           }
         }
       },
@@ -501,14 +481,14 @@
               "secondaryFoundryFallbackUrl": null,
               "animationMode": null,
               "proceduralStyle": "video",
-              "scale": 0.9,
-              "speed": 1.6,
+              "scale": 1.1,
+              "speed": 0.9,
               "delay": 0,
               "startAnchor": "caster",
               "endAnchor": "caster",
               "anchorMode": "stretch",
-              "tint": "",
-              "opacity": 0.55,
+              "tint": "#5b5b5b",
+              "opacity": 1,
               "rotation": 0,
               "offsetX": 0,
               "offsetY": 0,
@@ -517,8 +497,193 @@
             },
             "aura": null,
             "token": null,
-            "updatedAt": "2026-11-30T03:56:00.000Z",
-            "updatedBy": "Workshop Agent"
+            "updatedAt": "2026-11-30T05:34:30.922Z",
+            "updatedBy": "Kyrion"
+          }
+        }
+      },
+      "shadow-blast": {
+        "itemKey": "shadow-blast",
+        "normalizedNameKey": "shadow-blast",
+        "foundryId": null,
+        "itemName": "Shadow Blast",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Shadow Blast (Padrão)",
+            "trail": {
+              "animationId": "jb2a:cantrip/eldritch_blast/eldritchblast_01_regular_purple_15ft_1000x400.webm",
+              "animationName": "Eldritch Blast 01 Purple (15ft • 1000x400)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/Cantrip/Eldritch_Blast/EldritchBlast_01_Regular_Purple_15ft_1000x400.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 0.9,
+              "speed": 1,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "area": null,
+            "aura": null,
+            "token": null,
+            "updatedAt": "2026-11-30T03:43:40.133Z",
+            "updatedBy": "Kyrion"
+          }
+        }
+      },
+      "shadow-rebuke": {
+        "itemKey": "shadow-rebuke",
+        "normalizedNameKey": "shadow-rebuke",
+        "foundryId": null,
+        "itemName": "Shadow Rebuke",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Shadow Rebuke (Padrão)",
+            "trail": null,
+            "area": {
+              "animationId": "custom:dark-blade-impact-hd",
+              "animationName": "Dark Blade — Explosão de Chamas Sombrias (HD)",
+              "mediaType": "image",
+              "mediaUrl": "/custom-animations/dark-blade/dark-blade-impact-hd.png",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": "modules/altarion-aitusa/assets/vfx/dark-blade/dark-blade-impact-hd.png",
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": "dark-impact",
+              "proceduralStyle": "dark-impact",
+              "scale": 1.5,
+              "speed": 0.3,
+              "delay": 0,
+              "startAnchor": "target",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "",
+              "opacity": 0.45,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "aura": {
+              "enabled": false,
+              "radiusFt": 15,
+              "opacity": 0.75,
+              "color": "#facc15",
+              "visualStyle": "sunburst",
+              "showCircularBorder": true,
+              "showGridHighlight": true,
+              "gridHighlightColor": "",
+              "gridHighlightOpacity": 0.75
+            },
+            "token": null,
+            "updatedAt": "2026-11-30T03:46:11.114Z",
+            "updatedBy": "Kyrion"
+          }
+        }
+      },
+      "shield-maams8qvsd9ywd1a": {
+        "itemKey": "shield-maams8qvsd9ywd1a",
+        "normalizedNameKey": "shield",
+        "foundryId": "MAAmS8qvSD9YWD1A",
+        "itemName": "Shield",
+        "itemType": "spell",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Shield (Padrão)",
+            "trail": null,
+            "area": {
+              "animationId": "jb2a:1st_level/shield/shield_01_regular_blue_complete_400x400.webm",
+              "animationName": "Shield 01 Blue Complete (400x400)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/1st_Level/Shield/Shield_01_Regular_Blue_Complete_400x400.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 0.85,
+              "speed": 1,
+              "delay": 0,
+              "startAnchor": "caster",
+              "endAnchor": "caster",
+              "anchorMode": "stretch",
+              "tint": "#8000ff",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": 0,
+              "loop": false
+            },
+            "aura": null,
+            "token": null,
+            "updatedAt": "2026-11-30T03:51:52.172Z",
+            "updatedBy": "Kyrion"
+          }
+        }
+      },
+      "hexblade-s-curse": {
+        "itemKey": "hexblade-s-curse",
+        "normalizedNameKey": "hexblade-s-curse",
+        "foundryId": null,
+        "itemName": "Hexblade's Curse",
+        "itemType": "feat",
+        "variants": {
+          "default": {
+            "variantKey": "default",
+            "variantLabel": "Hexblade's Curse (Padrão)",
+            "trail": null,
+            "area": {
+              "animationId": "jb2a:generic/eyes/eyes_single01_01_dark_green_300x300.webm",
+              "animationName": "Eyes Single 01 01 Dark Green (300x300)",
+              "mediaType": "video",
+              "mediaUrl": "/foundry-assets/jb2a/Library/Generic/Eyes/Eyes_Single01_01_Dark_Green_300x300.webm",
+              "secondaryMediaUrl": null,
+              "foundryFallbackUrl": null,
+              "secondaryFoundryFallbackUrl": null,
+              "animationMode": null,
+              "proceduralStyle": "video",
+              "scale": 0.55,
+              "speed": 0.55,
+              "delay": 0,
+              "startAnchor": "target",
+              "endAnchor": "target",
+              "anchorMode": "stretch",
+              "tint": "#400040",
+              "opacity": 0.96,
+              "rotation": 0,
+              "offsetX": 0,
+              "offsetY": -25,
+              "loop": false,
+              "belowTokens": false
+            },
+            "aura": {
+              "enabled": false,
+              "radiusFt": 15,
+              "opacity": 0.75,
+              "color": "#facc15",
+              "visualStyle": "sunburst",
+              "showCircularBorder": true,
+              "showGridHighlight": true,
+              "gridHighlightColor": "",
+              "gridHighlightOpacity": 0.75
+            },
+            "token": null,
+            "updatedAt": "2026-11-30T05:32:20.195Z",
+            "updatedBy": "Kyrion"
           }
         }
       }

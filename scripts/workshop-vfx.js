@@ -3271,8 +3271,15 @@ export class CoriaWorkshopVfx {
         const actor = item?.actor;
         if (!actor || !item || isIgnoredBackupActor(actor)) return;
         // Skip summon-token features on initial summon placement (their attack animation + Trail/Area fire when the summon token attacks!)
+        // Also skip Mass Healing Word here because `handleMassHealingWordSpellCast` triggers VFX strictly on the targets chosen in its picker dialog!
         const normItemName = normalizeKey(item.name);
-        if (normItemName === "spiritual-weapon" || normItemName === "spectral-weapon" || normItemName === "tentacle-of-the-deeps") {
+        if (
+          normItemName === "spiritual-weapon" ||
+          normItemName === "spectral-weapon" ||
+          normItemName === "tentacle-of-the-deeps" ||
+          normItemName === "mass-healing-word" ||
+          normItemName === "palavra-curativa-em-massa"
+        ) {
           return;
         }
         // Skip attack activities (e.g. Ancestral Weapon, spell attacks): their VFX plays strictly ONCE

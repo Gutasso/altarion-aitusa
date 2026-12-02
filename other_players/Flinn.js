@@ -294,6 +294,7 @@ export class FlinnManager {
           await this.ensureSpiritualWeaponConfigured(flinn);
           await this.ensureHarnessDivinePowerConfigured(flinn);
           await this.ensureAidSpellConfigured(flinn);
+          await this.ensureMassHealingWordSpellConfigured(flinn);
         }
       } catch (_e) {
         // ignore
@@ -3779,6 +3780,7 @@ export class FlinnManager {
 
     await this.ensureSpiritualWeaponConfigured(actor);
     await this.ensureAidSpellConfigured(actor);
+    await this.ensureMassHealingWordSpellConfigured(actor);
   }
 
   static configureSpiritualWeaponDoc(doc) {
@@ -4062,6 +4064,237 @@ export class FlinnManager {
       "system.activities": actPatch,
       [`flags.${MODULE_ID}.isAutomatedAidSpell`]: true,
       [`flags.${MODULE_ID}.aidSchemaVersion`]: 2,
+      [`flags.${MODULE_ID}.flinnSpellOrigin`]: "cleric",
+      [`flags.${MODULE_ID}.isClericSpellListImport`]: true,
+      [`flags.${MODULE_ID}.isSecondaryClassItem`]: true
+    });
+    return primaryItem;
+  }
+
+  /**
+   * Detect whether a `Mass Healing Word` spell document uses 2014 rules (1d4 + mod base)
+   * or 2024 rules (2d4 + mod base) before normalizing its activities.
+   */
+  static detectMassHealingWordBaseDice(doc = null) {
+    if (!doc) return 1;
+    const saved = Number(doc.flags?.[MODULE_ID]?.massHealingWordBaseDice || 0);
+    if (saved === 1 || saved === 2) return saved;
+
+    const rules = String(doc.system?.source?.rules || "").trim();
+    if (rules === "2024") return 2;
+
+    const rawActs = doc.system?.activities;
+    const actList = rawActs
+      ? typeof rawActs.values === "function"
+        ? Array.from(rawActs.values())
+        : Object.values(rawActs)
+      : [];
+    for (const act of actList) {
+      if (!act || act.type !== "heal") continue;
+      const num = Number(act.healing?.number || 0);
+      if (num === 2) return 2;
+      const customF = String(act.healing?.custom?.formula || "");
+      if (/\b2d4\b/i.test(customF)) return 2;
+    }
+
+    const desc = String(doc.system?.description?.value || "");
+    if (
+      /regain\s+hit\s+points\s+equal\s+to\s+(?:\[\[\/r\s*)?2d4/i.test(desc) ||
+      /\b2d4\s*\+\s*your\s+spellcasting/i.test(desc)
+    ) {
+      return 2;
+    }
+    return 1;
+  }
+
+  /**
+   * Build / normalize our automated `Mass Healing Word` spell document (3rd-level Evocation, Cleric / INT on Flinn)
+   * with a single clean 16-char `utility` activity (`massHealWrd00001`) and `consumption.spellSlot: true`,
+   * so casting Mass Healing Word cleanly allows upcasting (3rd–9th level) and opens our interactive 6-target healing picker
+   * without triggering a redundant manual Foundry heal-roll dialog.
+   */
+  static configureMassHealingWordSpellDoc(doc = null, { preservePrepared = null } = {}) {
+    const base = doc
+      ? foundry.utils.deepClone(doc)
+      : { name: "Mass Healing Word", type: "spell", system: {}, flags: {} };
+    const baseDice = this.detectMassHealingWordBaseDice(base);
+
+    base.name = "Mass Healing Word";
+    base.type = "spell";
+    base.img =
+      base.img && !String(base.img).includes("mystery-man")
+        ? base.img
+        : "icons/magic/life/heart-cross-strong-flame-green.webp";
+    base.effects = [];
+    base.system = base.system || {};
+    base.system.level = 3;
+    base.system.school = "evo";
+    base.system.method = "spell";
+    base.system.ability = "int";
+    base.system.sourceItem = "class:cleric";
+    if (preservePrepared !== null && preservePrepared !== undefined) {
+      base.system.prepared = Number(preservePrepared);
+    }
+    base.system.properties = ["vocal"];
+    base.system.materials = {
+      value: "",
+      consumed: false,
+      cost: 0,
+      supply: 0
+    };
+    base.system.activation = { type: "bonus", value: 1, condition: "" };
+    base.system.duration = { value: "", units: "inst", concentration: false };
+    base.system.range = { value: 60, units: "ft", special: "" };
+    base.system.target = {
+      template: { count: "", contiguous: false, type: "", size: "", width: "", height: "", units: "ft" },
+      affects: { count: "6", type: "creature", choice: false, special: "" }
+    };
+    if (!String(base.system.description?.value || "").trim()) {
+      base.system.description = {
+        value: `<p>As you call out words of restoration, up to six creatures of your choice that you can see within range regain hit points equal to <strong>${baseDice}d4 + your spellcasting ability modifier</strong>. This spell has no effect on undead or constructs.</p><p><strong>At Higher Levels.</strong> When you cast this spell using a spell slot of 4th level or higher, the healing increases by <strong>1d4</strong> for each slot level above 3rd.</p>`
+      };
+    }
+    base.system.activities = {
+      massHealWrd00001: {
+        _id: "massHealWrd00001",
+        type: "utility",
+        name: `Cast Mass Healing Word (${baseDice}d4 + Mod, Up to 6 Targets, 60 ft)`,
+        activation: {
+          type: "bonus",
+          value: 1,
+          condition: "",
+          override: false
+        },
+        consumption: {
+          targets: [],
+          scaling: { allowed: false, max: "" },
+          spellSlot: true
+        },
+        description: {
+          chatFlavor: `Choose up to 6 creatures within 60 feet to automatically roll and restore ${baseDice}d4 + spellcasting modifier HP (+1d4 per slot level above 3rd).`
+        },
+        duration: {
+          concentration: false,
+          value: "",
+          units: "inst",
+          special: "",
+          override: false
+        },
+        effects: [],
+        range: {
+          value: 60,
+          units: "ft",
+          special: "",
+          override: false
+        },
+        target: {
+          template: { count: "", contiguous: false, type: "", size: "", width: "", height: "", units: "ft" },
+          affects: { count: "6", type: "creature", choice: false, special: "" },
+          prompt: false,
+          override: false
+        },
+        uses: { spent: 0, max: "", recovery: [] },
+        roll: { prompt: false, visible: false, name: "", formula: "" },
+        sort: 0
+      }
+    };
+    base.flags = foundry.utils.mergeObject(base.flags || {}, {
+      [MODULE_ID]: {
+        isAutomatedMassHealingWordSpell: true,
+        massHealingWordSchemaVersion: 1,
+        massHealingWordBaseDice: baseDice,
+        flinnSpellOrigin: "cleric",
+        isClericSpellListImport: true,
+        isSecondaryClassItem: true
+      }
+    });
+    return base;
+  }
+
+  /**
+   * Inspect Flinn's sheet for any `Mass Healing Word` (or `Palavra Curativa em Massa`) spell.
+   * Normalizes it in-place (preserving Prepared state, icon & 2014/2024 base dice) so casting it
+   * always supports upcasting and opens our automated 6-target healing picker cleanly.
+   */
+  static async ensureMassHealingWordSpellConfigured(actor) {
+    if (!actor || !actor.isOwner || isIgnoredBackupActor(actor)) return null;
+    const matches = actor.items.filter(i => {
+      if (i.type !== "spell") return false;
+      const n = String(i.name || "").trim().toLowerCase();
+      return (
+        Boolean(i.flags?.[MODULE_ID]?.isAutomatedMassHealingWordSpell) ||
+        n === "mass healing word" ||
+        n === "palavra curativa em massa" ||
+        n.startsWith("mass healing word (") ||
+        n.startsWith("mass healing word -")
+      );
+    });
+    if (matches.length === 0) return null;
+
+    matches.sort((a, b) => Number(b.system?.prepared || 0) - Number(a.system?.prepared || 0));
+    const primaryItem = matches[0];
+    if (matches.length > 1) {
+      await actor.deleteEmbeddedDocuments(
+        "Item",
+        matches.slice(1).map(i => i.id)
+      );
+    }
+
+    const rawObj = primaryItem.toObject();
+    const rawActs = rawObj.system?.activities || {};
+    const actKeys = Object.keys(rawActs);
+    const hasOnlyAutomatedUtility =
+      actKeys.length === 1 &&
+      actKeys[0] === "massHealWrd00001" &&
+      rawActs.massHealWrd00001?.type === "utility";
+    const hasRawEffects = (primaryItem.effects?.size || 0) > 0;
+    const isAlreadyClean =
+      primaryItem.name === "Mass Healing Word" &&
+      Boolean(primaryItem.flags?.[MODULE_ID]?.isAutomatedMassHealingWordSpell) &&
+      Number(primaryItem.flags?.[MODULE_ID]?.massHealingWordSchemaVersion || 0) >= 1 &&
+      hasOnlyAutomatedUtility &&
+      !hasRawEffects &&
+      primaryItem.system?.ability === "int" &&
+      primaryItem.system?.sourceItem === "class:cleric";
+
+    if (isAlreadyClean) return primaryItem;
+
+    if (hasRawEffects) {
+      const rawEffIds = Array.from(primaryItem.effects || []).map(e => e.id).filter(Boolean);
+      if (rawEffIds.length > 0) {
+        await primaryItem.deleteEmbeddedDocuments("ActiveEffect", rawEffIds);
+      }
+    }
+
+    const preservedPrepared = Number(primaryItem.system?.prepared ?? 0);
+    const stub = this.configureMassHealingWordSpellDoc(rawObj, { preservePrepared: preservedPrepared });
+    const actPatch = foundry.utils.deepClone(stub.system.activities);
+    for (const oldKey of actKeys) {
+      if (!(oldKey in actPatch)) {
+        actPatch[`-=${oldKey}`] = null;
+      }
+    }
+
+    await primaryItem.update({
+      name: stub.name,
+      img: stub.img,
+      "system.level": stub.system.level,
+      "system.school": stub.system.school,
+      "system.method": stub.system.method,
+      "system.ability": stub.system.ability,
+      "system.sourceItem": stub.system.sourceItem,
+      "system.prepared": preservedPrepared,
+      "system.properties": stub.system.properties,
+      "system.materials": stub.system.materials,
+      "system.activation": stub.system.activation,
+      "system.duration": stub.system.duration,
+      "system.range": stub.system.range,
+      "system.target": stub.system.target,
+      "system.description.value": stub.system.description.value,
+      "system.activities": actPatch,
+      [`flags.${MODULE_ID}.isAutomatedMassHealingWordSpell`]: true,
+      [`flags.${MODULE_ID}.massHealingWordSchemaVersion`]: 1,
+      [`flags.${MODULE_ID}.massHealingWordBaseDice`]: stub.flags[MODULE_ID].massHealingWordBaseDice,
       [`flags.${MODULE_ID}.flinnSpellOrigin`]: "cleric",
       [`flags.${MODULE_ID}.isClericSpellListImport`]: true,
       [`flags.${MODULE_ID}.isSecondaryClassItem`]: true

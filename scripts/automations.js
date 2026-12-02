@@ -45,6 +45,12 @@ export class AltarionAutomationManager {
   static _lastArcaneWardSpellTriggerKey = null;
 
   /**
+   * Prevent duplicate Mass Healing Word dialogs & preserve detected 2014/2024 base dice across hooks
+   */
+  static _lastMassHealingWordTriggerKey = null;
+  static _mhwDetectedBaseDice = new Map();
+
+  /**
    * Track most recent Save DC & feature context so failed saving throws automatically receive status effects
    */
   static _pendingSaveContext = null;
@@ -359,6 +365,50 @@ export class AltarionAutomationManager {
     }
 
     return baseLevel;
+  }
+
+  static isMassHealingWordSpell(item) {
+    if (!item || item.type !== "spell") return false;
+    if (Boolean(item.flags?.["altarion-aitusa"]?.isAutomatedMassHealingWordSpell)) return true;
+    const n = String(item.name || "").trim().toLowerCase().replace(/’/g, "'");
+    return (
+      n === "mass healing word" ||
+      n === "palavra curativa em massa" ||
+      n.startsWith("mass healing word (") ||
+      n.startsWith("mass healing word -")
+    );
+  }
+
+  static detectMassHealingWordBaseDice(item) {
+    if (!item) return 1;
+    const savedFlag = Number(item.flags?.["altarion-aitusa"]?.massHealingWordBaseDice || 0);
+    if (savedFlag === 1 || savedFlag === 2) return savedFlag;
+    if (item.id && this._mhwDetectedBaseDice.has(item.id)) {
+      return this._mhwDetectedBaseDice.get(item.id);
+    }
+    const rules = String(item.system?.source?.rules || "").trim();
+    if (rules === "2024") return 2;
+
+    const rawActs = item.system?.activities;
+    const actList = rawActs
+      ? typeof rawActs.values === "function"
+        ? Array.from(rawActs.values())
+        : Object.values(rawActs)
+      : [];
+    for (const act of actList) {
+      if (!act || act.type !== "heal") continue;
+      if (Number(act.healing?.number || 0) === 2) return 2;
+      if (/\b2d4\b/i.test(String(act.healing?.custom?.formula || ""))) return 2;
+    }
+
+    const desc = String(item.system?.description?.value || "");
+    if (
+      /regain\s+hit\s+points\s+equal\s+to\s+(?:\[\[\/r\s*)?2d4/i.test(desc) ||
+      /\b2d4\s*\+\s*your\s+spellcasting/i.test(desc)
+    ) {
+      return 2;
+    }
+    return 1;
   }
 
   static getArcaneArmorEffect(actor) {
@@ -1434,6 +1484,8 @@ export class AltarionAutomationManager {
               "spirit shroud",
               "spiritual weapon",
               "aid",
+              "mass healing word",
+              "palavra curativa em massa",
               "warding bond",
               "arcane armor",
               "shadow armor",
@@ -1481,6 +1533,7 @@ export class AltarionAutomationManager {
             itemNameLower === "aid" ||
             itemNameLower === "ajuda" ||
             Boolean(item.flags?.["altarion-aitusa"]?.isAutomatedAidSpell) ||
+            this.isMassHealingWordSpell(item) ||
             itemNameLower === "warding bond" ||
             itemNameLower === "blur" ||
             itemNameLower === "mirror image" ||
@@ -1530,6 +1583,12 @@ export class AltarionAutomationManager {
               this.isFlinn(actor)
             ) {
               await globalThis.FlinnManager?.ensureAidSpellConfigured?.(actor);
+            } else if (this.isMassHealingWordSpell(item)) {
+              const detectedBase = this.detectMassHealingWordBaseDice(item);
+              if (item.id) this._mhwDetectedBaseDice.set(item.id, detectedBase);
+              if (this.isFlinn(actor)) {
+                await globalThis.FlinnManager?.ensureMassHealingWordSpellConfigured?.(actor);
+              }
             } else if (itemNameLower === "tentacle of the deeps") {
               await globalThis.ParvaManager?.ensureTentacleOfTheDeepsConfigured?.(actor);
             } else if (itemNameLower.includes("abjurer's echo")) {
@@ -1631,6 +1690,8 @@ export class AltarionAutomationManager {
             "spirit shroud",
             "spiritual weapon",
             "aid",
+            "mass healing word",
+            "palavra curativa em massa",
             "warding bond",
             "blur",
             "mirror image",
@@ -1653,6 +1714,26 @@ export class AltarionAutomationManager {
         }
 
         const slotLevel = this.getEffectiveSpellSlotLevel(actor, item, usageConfig, null, activity);
+        const preSlotsSnapshot = {};
+        for (let lvl = 1; lvl <= 9; lvl++) {
+          const sk = `spell${lvl}`;
+          if (actor.system?.spells?.[sk]) {
+            preSlotsSnapshot[sk] = Number(actor.system.spells[sk].value ?? 0);
+          }
+        }
+        if (actor.system?.spells?.pact) {
+          preSlotsSnapshot.pact = Number(actor.system.spells.pact.value ?? 0);
+        }
+        const consumeFlag =
+          usageConfig?.consume === true ||
+          (typeof usageConfig?.consume === "object" && usageConfig?.consume?.spellSlot !== false);
+        const intendedSlotKey =
+          typeof usageConfig?.spell?.slot === "string" && usageConfig.spell.slot
+            ? usageConfig.spell.slot
+            : slotLevel >= 1
+              ? `spell${slotLevel}`
+              : "";
+
         this._lastSpellCastContext = {
           actorId: actor.id,
           itemId: item.id,
@@ -1660,6 +1741,9 @@ export class AltarionAutomationManager {
           school: String(item.system?.school || "").toLowerCase(),
           baseLevel: Number(item.system?.level || 0),
           slotLevel,
+          consumeSpellSlot: Boolean(consumeFlag),
+          intendedSlotKey,
+          preSlotsSnapshot,
           useLinkedCasting: Boolean(usageConfig?.useLinkedCasting),
           timestamp: Date.now()
         };
@@ -2122,6 +2206,15 @@ export class AltarionAutomationManager {
           Boolean(item.flags?.["altarion-aitusa"]?.isAutomatedAidSpell))
       ) {
         await this.handleAidSpellCast(actor, item, usageConfig, results, activity);
+      }
+
+      // 0d2. Mass Healing Word Spell Automation (Up to 6 targets within 60 ft, upcasting 3rd–9th level, auto-roll & heal + Undo/Re-apply)
+      if (this.isMassHealingWordSpell(item)) {
+        const triggerKey = results?.message?.id || `${actor.id}:${item.id}:${Math.floor(Date.now() / 600)}`;
+        if (this._lastMassHealingWordTriggerKey !== triggerKey) {
+          this._lastMassHealingWordTriggerKey = triggerKey;
+          await this.handleMassHealingWordSpellCast(actor, item, usageConfig, results, activity);
+        }
       }
 
       // 0e. Spirit Shroud Spell Automation (Choose Radiant / Necrotic / Cold; +Xd8 on attacks within 10 ft for 1 min)
@@ -4918,6 +5011,918 @@ export class AltarionAutomationManager {
         }
       }
     }
+  }
+
+  /* -------------------------------------------- */
+  /*  Mass Healing Word Automation                */
+  /* -------------------------------------------- */
+
+  static hasBeaconOfHopeEffect(actor) {
+    if (!actor?.effects) return false;
+    return Boolean(
+      actor.effects.find(e => {
+        if (!e || e.disabled) return false;
+        const n = String(e.name || "").trim().toLowerCase();
+        return (
+          n === "beacon of hope" ||
+          n.startsWith("beacon of hope ") ||
+          n.startsWith("beacon of hope(") ||
+          n.includes("farol de esperança") ||
+          e.statuses?.has?.("beacon-of-hope") ||
+          e.flags?.["altarion-aitusa"]?.statusId === "beacon-of-hope"
+        );
+      })
+    );
+  }
+
+  static getCreatureUndeadOrConstructTag(actor) {
+    if (!actor) return "";
+    const rawType = String(actor.system?.details?.type?.value || "").trim().toLowerCase();
+    if (rawType === "undead") return "Morto-vivo";
+    if (rawType === "construct") return "Construto";
+    const raceObj = actor.system?.details?.race;
+    const raceStr = String(typeof raceObj === "string" ? raceObj : raceObj?.name || "").trim().toLowerCase();
+    if (raceStr.includes("undead")) return "Morto-vivo";
+    if (raceStr.includes("construct")) return "Construto";
+    return "";
+  }
+
+  static resolveSpellcastingAbilityForItem(actor, item, activity = null) {
+    const valid = new Set(["str", "dex", "con", "int", "wis", "cha"]);
+    if (this.isFlinn(actor)) {
+      const flinnAb = String(item?.system?.ability || "int").trim().toLowerCase();
+      if (valid.has(flinnAb) && flinnAb !== "wis") return flinnAb;
+      return "int";
+    }
+    const candidates = [
+      item?.system?.ability,
+      activity?.ability,
+      item?.abilityMod,
+      actor?.system?.attributes?.spellcasting
+    ];
+    for (const c of candidates) {
+      const k = String(c || "").trim().toLowerCase();
+      if (valid.has(k)) return k;
+    }
+    return "wis";
+  }
+
+  static async handleMassHealingWordSpellCast(actor, item, usageConfig, results, activity) {
+    if (!actor || !item) return;
+
+    const MAX_TARGETS = 6;
+    const RANGE_FT = 60;
+    const BASE_LEVEL = 3;
+
+    const msgFlagLvl = Number(results?.message?.flags?.["altarion-aitusa"]?.castSlotLevel ?? NaN);
+    let initialSlotLevel = Math.max(
+      BASE_LEVEL,
+      Number.isFinite(msgFlagLvl)
+        ? msgFlagLvl
+        : this.getEffectiveSpellSlotLevel(actor, item, usageConfig, results?.message, activity)
+    );
+
+    // Detect which spell slot (if any) was actually consumed by dnd5e during this cast
+    let consumedSlotKey = "";
+    const castCtx =
+      this._lastSpellCastContext &&
+      this._lastSpellCastContext.actorId === actor.id &&
+      this._lastSpellCastContext.itemId === item.id &&
+      Date.now() - (this._lastSpellCastContext.timestamp || 0) < 30000
+        ? this._lastSpellCastContext
+        : null;
+
+    if (castCtx?.preSlotsSnapshot) {
+      for (const [sKey, prevVal] of Object.entries(castCtx.preSlotsSnapshot)) {
+        const curVal = Number(actor.system?.spells?.[sKey]?.value ?? prevVal);
+        if (curVal < prevVal) {
+          consumedSlotKey = sKey;
+          break;
+        }
+      }
+    }
+    if (consumedSlotKey) {
+      if (consumedSlotKey === "pact") {
+        initialSlotLevel = Math.max(BASE_LEVEL, Number(actor.system?.spells?.pact?.level || initialSlotLevel));
+      } else {
+        const m = /^spell(\d+)$/i.exec(consumedSlotKey);
+        if (m) initialSlotLevel = Math.max(BASE_LEVEL, Number(m[1]));
+      }
+    }
+    initialSlotLevel = Math.clamp(initialSlotLevel, BASE_LEVEL, 9);
+
+    const baseDice = this.detectMassHealingWordBaseDice(item);
+    const abilityKey = this.resolveSpellcastingAbilityForItem(actor, item, activity);
+    const abilityLabel = abilityKey.toUpperCase();
+    const abilityMod = Number(actor.system?.abilities?.[abilityKey]?.mod ?? 0);
+    const hasDiscipleOfLife = Boolean(
+      actor.items?.some(
+        i => i.type === "feat" && String(i.name || "").trim().toLowerCase().includes("disciple of life")
+      )
+    );
+    const sheetHealBonus = String(actor.system?.bonuses?.spell?.heal || "").trim();
+
+    const computeHealSpec = (lvl) => {
+      const clampedLvl = Math.clamp(Number(lvl || BASE_LEVEL), BASE_LEVEL, 9);
+      const totalDice = baseDice + Math.max(0, clampedLvl - BASE_LEVEL);
+      const discipleBonus = hasDiscipleOfLife ? 2 + clampedLvl : 0;
+      const flatBonus = abilityMod + discipleBonus;
+      let formula = `${totalDice}d4`;
+      if (flatBonus > 0) formula += ` + ${flatBonus}`;
+      else if (flatBonus < 0) formula += ` - ${Math.abs(flatBonus)}`;
+      if (sheetHealBonus) formula += ` + (${sheetHealBonus})`;
+
+      const bonusParts = [`${abilityLabel} ${abilityMod >= 0 ? `+${abilityMod}` : abilityMod}`];
+      if (discipleBonus > 0) bonusParts.push(`Disciple of Life +${discipleBonus}`);
+      if (sheetHealBonus) bonusParts.push(`Bônus ${sheetHealBonus}`);
+
+      return {
+        slotLevel: clampedLvl,
+        totalDice,
+        flatBonus,
+        formula,
+        approxMaxHeal: Math.max(1, totalDice * 4 + flatBonus),
+        bonusSummary: bonusParts.join(" · ")
+      };
+    };
+
+    const getSlotAvailability = (lvl) => {
+      const key = `spell${lvl}`;
+      const obj = actor.system?.spells?.[key];
+      const value = Math.max(0, Number(obj?.value ?? 0));
+      const max = Math.max(0, Number(obj?.max ?? 0));
+      const pactObj = actor.system?.spells?.pact;
+      const pactLvl = Number(pactObj?.level ?? 0);
+      const pactVal = pactLvl === lvl ? Math.max(0, Number(pactObj?.value ?? 0)) : 0;
+      const pactMax = pactLvl === lvl ? Math.max(0, Number(pactObj?.max ?? 0)) : 0;
+      return {
+        slotKey: key,
+        value,
+        max,
+        pactVal,
+        pactMax,
+        hasAvailable: value > 0 || pactVal > 0,
+        usePactKey: value <= 0 && pactVal > 0 ? "pact" : key
+      };
+    };
+
+    // Gather all visible creature tokens within 60 ft of the caster (excluding spectral summon tokens)
+    const casterTok = this.getActorCanvasToken(actor);
+    const preTargetedTokenIds = new Set(Array.from(game.user?.targets || []).map(t => t.id));
+    const candidates = [];
+
+    const buildCandidate = ({ token = null, candActor }) => {
+      if (!candActor) return null;
+      const hpObj = candActor.system?.attributes?.hp || {};
+      const hpValue = Math.max(0, Number(hpObj.value ?? 0));
+      const baseMax = Math.max(0, Number(hpObj.max ?? 0));
+      const tempMax = Number(hpObj.tempmax ?? 0) || 0;
+      const hpMax = Math.max(
+        1,
+        Number(hpObj.effectiveMax ?? (baseMax + tempMax)) || baseMax || hpValue || 1
+      );
+      const hpMissing = Math.max(0, hpMax - hpValue);
+      const hpPct = Math.clamp(Math.round((hpValue / hpMax) * 100), 0, 100);
+      const isSelf = candActor.id === actor.id;
+      const isFriendly = Boolean(
+        isSelf ||
+          Number(token?.document?.disposition ?? 1) === 1 ||
+          candActor.hasPlayerOwner ||
+          candActor.type === "character"
+      );
+      const hasDarkVitality = this.isDarkVitalityActive(candActor);
+      const hasBeaconOfHope = this.hasBeaconOfHopeEffect(candActor);
+      const immuneTag = this.getCreatureUndeadOrConstructTag(candActor);
+      const dist =
+        token && casterTok && token.id !== casterTok.id
+          ? this.getTokenDistanceFt(casterTok, token)
+          : 0;
+
+      return {
+        pickId: token?.id || `actor:${candActor.id}`,
+        tokenId: token?.id || "",
+        token,
+        actor: candActor,
+        actorId: candActor.id,
+        uuid: token?.document?.uuid || candActor.uuid || "",
+        name: token?.name || candActor.name || "Criatura",
+        img: token?.document?.texture?.src || candActor.img || "icons/svg/mystery-man.svg",
+        dist: dist ?? 0,
+        isSelf,
+        isFriendly,
+        hpValue,
+        hpMax,
+        hpMissing,
+        hpPct,
+        isDowned: hpValue <= 0,
+        hasDarkVitality,
+        hasBeaconOfHope,
+        immuneTag,
+        isSafeAlly: isFriendly && !hasDarkVitality && !immuneTag
+      };
+    };
+
+    if (canvas?.ready && canvas?.tokens?.placeables?.length) {
+      for (const tok of canvas.tokens.placeables) {
+        if (!tok?.actor || tok.document?.hidden) continue;
+        if (
+          tok.document?.flags?.["altarion-aitusa"]?.summonData?.isCoriaSummonToken ||
+          tok.actor?.flags?.["altarion-aitusa"]?.summonData?.isCoriaSummonToken
+        ) {
+          continue;
+        }
+        const dist = casterTok && tok.id !== casterTok.id ? this.getTokenDistanceFt(casterTok, tok) : 0;
+        if (dist !== null && dist <= RANGE_FT) {
+          const cand = buildCandidate({ token: tok, candActor: tok.actor });
+          if (cand) candidates.push(cand);
+        }
+      }
+    }
+
+    // Fallback when no scene/tokens exist: list non-backup party character actors
+    if (candidates.length === 0 && game.actors) {
+      for (const a of game.actors) {
+        if (!a || a.type !== "character" || isIgnoredBackupActor(a)) continue;
+        if (!a.hasPlayerOwner && a.id !== actor.id) continue;
+        const cand = buildCandidate({ token: null, candActor: a });
+        if (cand) candidates.push(cand);
+      }
+    }
+
+    if (candidates.length === 0) {
+      const selfCand = buildCandidate({ token: casterTok, candActor: actor });
+      if (selfCand) candidates.push(selfCand);
+    }
+
+    // Sort candidates: Downed safe allies -> Injured safe allies -> Full safe allies -> Warning allies (Dark Vitality/Immune) -> Other creatures
+    candidates.sort((a, b) => {
+      const rank = (c) => {
+        if (c.isSafeAlly && c.isDowned) return 0;
+        if (c.isSafeAlly && c.hpMissing > 0) return 1;
+        if (c.isSafeAlly) return 2;
+        if (c.isFriendly) return 3;
+        return 4;
+      };
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      if (ra === 1 && a.hpPct !== b.hpPct) return a.hpPct - b.hpPct;
+      return a.dist - b.dist;
+    });
+
+    // Smart default pre-selection (up to 6):
+    // 1. Explicitly targeted Foundry tokens within 60 ft
+    // 2. Otherwise, injured/downed safe allies (never auto-select Dark Vitality or Undead/Construct!)
+    // 3. If all allies are full HP, pre-select safe allies (so player can confirm or toggle in 1 click)
+    const defaultSelectedIds = [];
+    for (const c of candidates) {
+      if (c.tokenId && preTargetedTokenIds.has(c.tokenId) && defaultSelectedIds.length < MAX_TARGETS) {
+        defaultSelectedIds.push(c.pickId);
+      }
+    }
+    if (defaultSelectedIds.length === 0) {
+      for (const c of candidates) {
+        if (c.isSafeAlly && c.hpMissing > 0 && defaultSelectedIds.length < MAX_TARGETS) {
+          defaultSelectedIds.push(c.pickId);
+        }
+      }
+    }
+    if (defaultSelectedIds.length === 0) {
+      for (const c of candidates) {
+        if (c.isSafeAlly && defaultSelectedIds.length < MAX_TARGETS) {
+          defaultSelectedIds.push(c.pickId);
+        }
+      }
+    }
+
+    const levelOptionsHtml = Array.from({ length: 7 }, (_, i) => {
+      const lvl = BASE_LEVEL + i;
+      const spec = computeHealSpec(lvl);
+      const avail = getSlotAvailability(lvl);
+      const isInitial = lvl === initialSlotLevel;
+      let slotText = "";
+      if (isInitial && consumedSlotKey) {
+        slotText =
+          avail.max > 0
+            ? ` — ${avail.value}/${avail.max} rest. (espaço já gasto)`
+            : " — espaço já gasto";
+      } else if (avail.max > 0) {
+        slotText = ` — ${avail.value}/${avail.max} disponível${avail.value === 1 ? "" : "is"}`;
+      } else if (avail.pactMax > 0) {
+        slotText = ` — Pact ${avail.pactVal}/${avail.pactMax}`;
+      } else {
+        slotText = " — sem espaços";
+      }
+      const upcastTag = lvl > BASE_LEVEL ? ` (+${lvl - BASE_LEVEL}d4)` : "";
+      return `<option value="${lvl}" ${isInitial ? "selected" : ""}>${lvl}º Círculo (${spec.formula})${upcastTag}${slotText}</option>`;
+    }).join("");
+
+    const rowsHtml = candidates
+      .map(c => {
+        const checked = defaultSelectedIds.includes(c.pickId) ? "checked" : "";
+        const hpBarColor = c.isDowned
+          ? "#ef4444"
+          : c.hpPct <= 45
+            ? "#f59e0b"
+            : c.hpMissing > 0
+              ? "#eab308"
+              : "#22c55e";
+        const hpTextColor = c.isDowned ? "#fca5a5" : c.hpMissing > 0 ? "#fde68a" : "#86efac";
+
+        const badges = [];
+        if (c.isSelf) {
+          badges.push(`<span class="coria-mhw-badge is-self">Você</span>`);
+        } else if (c.isFriendly) {
+          badges.push(`<span class="coria-mhw-badge is-ally">Aliado</span>`);
+        } else {
+          badges.push(`<span class="coria-mhw-badge is-other">Criatura</span>`);
+        }
+        if (c.isDowned) {
+          badges.push(`<span class="coria-mhw-badge is-downed"><i class="fas fa-skull-crossbones"></i> 0 PV</span>`);
+        }
+        if (c.hasBeaconOfHope) {
+          badges.push(`<span class="coria-mhw-badge is-beacon" title="Beacon of Hope ativo: recupera o valor máximo dos dados!"><i class="fas fa-sun"></i> Cura Máx</span>`);
+        }
+        if (c.hasDarkVitality) {
+          badges.push(`<span class="coria-mhw-badge is-danger" title="Dark Vitality ativo: cura será convertida em dano!"><i class="fas fa-biohazard"></i> Dark Vitality (Cura = Dano)</span>`);
+        }
+        if (c.immuneTag) {
+          badges.push(`<span class="coria-mhw-badge is-muted" title="Na regra 5e (2014), Mass Healing Word não afeta mortos-vivos nem construtos.">${c.immuneTag}</span>`);
+        }
+
+        const rowDangerClass = c.hasDarkVitality ? " is-dark-vitality" : c.isDowned ? " is-downed-row" : "";
+        return `
+          <label class="coria-creature-pick-row coria-mhw-pick-row${rowDangerClass}"
+                 data-token-id="${c.tokenId}"
+                 data-pick-id="${c.pickId}"
+                 data-safe-ally="${c.isSafeAlly ? "true" : "false"}"
+                 data-injured="${c.hpMissing > 0 ? "true" : "false"}">
+            <input type="checkbox" name="mhwTargetToken" value="${c.pickId}" ${checked} />
+            <img src="${c.img}" class="coria-mhw-pick-avatar" />
+            <div class="coria-mhw-pick-main">
+              <div class="coria-mhw-pick-top">
+                <span class="coria-mhw-pick-name">${foundry.utils.escapeHTML(c.name)}</span>
+                <span class="coria-mhw-pick-dist">${c.isSelf ? "Você" : `${c.dist} ft`}</span>
+              </div>
+              <div class="coria-mhw-pick-bottom">
+                <div class="coria-mhw-hp-wrap">
+                  <div class="coria-mhw-hp-bar"><span style="width:${c.hpPct}%;background:${hpBarColor};"></span></div>
+                  <span class="coria-mhw-hp-text" style="color:${hpTextColor};">${c.hpValue}/${c.hpMax} PV${c.hpMissing > 0 ? ` (-${c.hpMissing})` : ""}</span>
+                </div>
+                <div class="coria-mhw-badges">${badges.join("")}</div>
+              </div>
+            </div>
+          </label>
+        `;
+      })
+      .join("");
+
+    const initialSpec = computeHealSpec(initialSlotLevel);
+
+    const dialogChoice = await new Promise(resolve => {
+      let settled = false;
+      const finish = res => {
+        if (settled) return;
+        settled = true;
+        this.clearAllTokenHoverRings();
+        resolve(res);
+      };
+
+      createV2Dialog(
+        {
+          title: `Mass Healing Word (Nível ${initialSlotLevel}) — Selecione até ${MAX_TARGETS} Alvos (${RANGE_FT} ft)`,
+          content: `
+            <div class="coria-mhw-dialog-root">
+              <div class="coria-mhw-upcast-panel">
+                <div class="coria-mhw-upcast-row">
+                  <label class="coria-mhw-upcast-label" for="coria-mhw-slot-select">
+                    <i class="fas fa-arrow-up-right-dots"></i> Círculo da Magia (Upcast):
+                  </label>
+                  <select id="coria-mhw-slot-select" name="mhwSlotLevel" class="coria-mhw-slot-select">
+                    ${levelOptionsHtml}
+                  </select>
+                </div>
+                <div class="coria-mhw-formula-summary">
+                  <span>
+                    <i class="fas fa-hand-holding-heart"></i> Cura:
+                    <strong class="coria-mhw-formula-val">${initialSpec.formula}</strong>
+                    <span class="coria-mhw-upcast-pill" style="${initialSlotLevel > BASE_LEVEL ? "" : "display:none;"}">Upcast Nível ${initialSlotLevel}</span>
+                  </span>
+                  <span class="coria-mhw-formula-meta">${foundry.utils.escapeHTML(initialSpec.bonusSummary)}</span>
+                </div>
+                <div class="coria-mhw-slot-adjust-wrap" style="display:none;">
+                  <label class="coria-mhw-slot-adjust-label">
+                    <input type="checkbox" name="mhwAdjustSlot" checked />
+                    <span class="coria-mhw-slot-adjust-text"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="coria-mhw-toolbar">
+                <div class="coria-mhw-counter">
+                  Selecionados: <strong class="coria-mhw-count">${defaultSelectedIds.length}</strong> / ${MAX_TARGETS}
+                  <span class="coria-mhw-hint">(passe o mouse para destacar no mapa)</span>
+                </div>
+                <div class="coria-mhw-quick-btns">
+                  <button type="button" class="coria-mhw-quick-btn" data-mhw-quick="injured" title="Selecionar até 6 aliados feridos (ignora Dark Vitality)">
+                    <i class="fas fa-kit-medical"></i> Feridos
+                  </button>
+                  <button type="button" class="coria-mhw-quick-btn" data-mhw-quick="allies" title="Selecionar até 6 aliados seguros (ignora Dark Vitality)">
+                    <i class="fas fa-users"></i> Aliados
+                  </button>
+                  <button type="button" class="coria-mhw-quick-btn" data-mhw-quick="clear" title="Desmarcar todos os alvos">
+                    <i class="fas fa-eraser"></i> Limpar
+                  </button>
+                </div>
+              </div>
+
+              <div class="coria-mhw-list">
+                ${rowsHtml}
+              </div>
+            </div>
+          `,
+          render: html => {
+            const root = html instanceof HTMLElement ? html : html?.[0];
+            if (!root) return;
+            this.bindTokenHoverHighlightListeners(root, ".coria-creature-pick-row");
+
+            const slotSelect = root.querySelector('select[name="mhwSlotLevel"]');
+            const formulaValEl = root.querySelector(".coria-mhw-formula-val");
+            const formulaMetaEl = root.querySelector(".coria-mhw-formula-meta");
+            const upcastPillEl = root.querySelector(".coria-mhw-upcast-pill");
+            const adjustWrap = root.querySelector(".coria-mhw-slot-adjust-wrap");
+            const adjustCheckbox = root.querySelector('input[name="mhwAdjustSlot"]');
+            const adjustText = root.querySelector(".coria-mhw-slot-adjust-text");
+            const countEl = root.querySelector(".coria-mhw-count");
+            const checkboxes = Array.from(root.querySelectorAll('input[name="mhwTargetToken"]'));
+            const confirmBtn = root.querySelector('button[data-button="confirm"]');
+            const titleEl = root.querySelector(".window-title");
+
+            const syncUi = () => {
+              const lvl = Math.clamp(Number(slotSelect?.value || initialSlotLevel), BASE_LEVEL, 9);
+              const spec = computeHealSpec(lvl);
+              const checkedCount = checkboxes.filter(el => el.checked).length;
+
+              if (formulaValEl) formulaValEl.textContent = spec.formula;
+              if (formulaMetaEl) formulaMetaEl.textContent = spec.bonusSummary;
+              if (upcastPillEl) {
+                if (lvl > BASE_LEVEL) {
+                  upcastPillEl.style.display = "";
+                  upcastPillEl.textContent = `Upcast Nível ${lvl}`;
+                } else {
+                  upcastPillEl.style.display = "none";
+                }
+              }
+              if (titleEl) {
+                titleEl.textContent = `Mass Healing Word (Nível ${lvl}) — Selecione até ${MAX_TARGETS} Alvos (${RANGE_FT} ft)`;
+              }
+              if (countEl) countEl.textContent = String(checkedCount);
+
+              if (adjustWrap && adjustCheckbox && adjustText) {
+                if (lvl !== initialSlotLevel) {
+                  const avail = getSlotAvailability(lvl);
+                  adjustWrap.style.display = "";
+                  if (avail.hasAvailable) {
+                    adjustCheckbox.disabled = false;
+                    if (!adjustCheckbox.dataset.userToggled) adjustCheckbox.checked = true;
+                    adjustText.innerHTML = consumedSlotKey
+                      ? `Trocar consumo de espaço automaticamente (devolver <strong>${initialSlotLevel}º</strong> e gastar <strong>${lvl}º círculo</strong>).`
+                      : `Consumir automaticamente <strong>1 espaço de ${lvl}º círculo</strong>.`;
+                  } else {
+                    adjustCheckbox.checked = false;
+                    adjustCheckbox.disabled = true;
+                    adjustText.innerHTML = `<span style="color:#fde68a;">Sem espaços livres de <strong>${lvl}º círculo</strong> — nenhum espaço adicional será descontado automaticamente.</span>`;
+                  }
+                } else {
+                  adjustWrap.style.display = "none";
+                }
+              }
+
+              if (confirmBtn) {
+                confirmBtn.disabled = checkedCount === 0;
+                const labelSpan = confirmBtn.querySelector("span") || confirmBtn;
+                const btnText =
+                  checkedCount > 0
+                    ? `Curar ${checkedCount} Alvo${checkedCount > 1 ? "s" : ""} (${spec.formula})`
+                    : `Selecione ao menos 1 alvo`;
+                if (labelSpan !== confirmBtn) {
+                  labelSpan.textContent = btnText;
+                } else {
+                  confirmBtn.innerHTML = `<i class="fas fa-hand-holding-heart"></i> ${btnText}`;
+                }
+              }
+            };
+
+            adjustCheckbox?.addEventListener("change", () => {
+              adjustCheckbox.dataset.userToggled = "true";
+            });
+
+            slotSelect?.addEventListener("change", () => {
+              if (adjustCheckbox) delete adjustCheckbox.dataset.userToggled;
+              syncUi();
+            });
+
+            for (const cb of checkboxes) {
+              cb.addEventListener("change", () => {
+                const checkedBoxes = checkboxes.filter(el => el.checked);
+                if (checkedBoxes.length > MAX_TARGETS) {
+                  cb.checked = false;
+                  ui.notifications.warn(
+                    `[Mass Healing Word] Você pode selecionar no máximo ${MAX_TARGETS} criaturas.`
+                  );
+                  return;
+                }
+                syncUi();
+              });
+            }
+
+            for (const qBtn of root.querySelectorAll(".coria-mhw-quick-btn")) {
+              qBtn.addEventListener("click", (ev) => {
+                ev.preventDefault();
+                const mode = qBtn.getAttribute("data-mhw-quick");
+                let count = 0;
+                for (const cb of checkboxes) {
+                  const row = cb.closest(".coria-mhw-pick-row");
+                  const isSafe = row?.getAttribute("data-safe-ally") === "true";
+                  const isInjured = row?.getAttribute("data-injured") === "true";
+                  if (mode === "clear") {
+                    cb.checked = false;
+                  } else if (mode === "injured") {
+                    if (isSafe && isInjured && count < MAX_TARGETS) {
+                      cb.checked = true;
+                      count++;
+                    } else {
+                      cb.checked = false;
+                    }
+                  } else if (mode === "allies") {
+                    if (isSafe && count < MAX_TARGETS) {
+                      cb.checked = true;
+                      count++;
+                    } else {
+                      cb.checked = false;
+                    }
+                  }
+                }
+                if (mode === "injured" && count === 0) {
+                  ui.notifications.info("[Mass Healing Word] Nenhum aliado ferido dentro de 60 pés no momento.");
+                }
+                syncUi();
+              });
+            }
+
+            syncUi();
+          },
+          buttons: {
+            confirm: {
+              icon: '<i class="fas fa-hand-holding-heart"></i>',
+              label: `Curar ${defaultSelectedIds.length} Alvo${defaultSelectedIds.length === 1 ? "" : "s"} (${initialSpec.formula})`,
+              callback: html => {
+                const root = html instanceof HTMLElement ? html : html?.[0];
+                const chosenIds = Array.from(root?.querySelectorAll('input[name="mhwTargetToken"]:checked') || [])
+                  .map(el => el.value)
+                  .slice(0, MAX_TARGETS);
+                const chosenLevel = Math.clamp(
+                  Number(root?.querySelector('select[name="mhwSlotLevel"]')?.value || initialSlotLevel),
+                  BASE_LEVEL,
+                  9
+                );
+                const adjustCb = root?.querySelector('input[name="mhwAdjustSlot"]');
+                const shouldAdjustSlot = Boolean(
+                  chosenLevel !== initialSlotLevel && adjustCb && !adjustCb.disabled && adjustCb.checked
+                );
+                finish({
+                  cancelled: chosenIds.length === 0,
+                  selectedIds: chosenIds,
+                  slotLevel: chosenLevel,
+                  shouldAdjustSlot
+                });
+              }
+            },
+            cancel: {
+              icon: '<i class="fas fa-times"></i>',
+              label: "Cancelar",
+              callback: () => finish({ cancelled: true })
+            }
+          },
+          default: "confirm",
+          close: () => finish({ cancelled: true })
+        },
+        { width: 510 }
+      ).render(true);
+    });
+
+    if (!dialogChoice || dialogChoice.cancelled || !dialogChoice.selectedIds?.length) {
+      // Refund the spell slot automatically if it was consumed during this cast and the user cancelled
+      if (consumedSlotKey && actor.isOwner && actor.system?.spells?.[consumedSlotKey]) {
+        try {
+          const curVal = Number(actor.system.spells[consumedSlotKey].value ?? 0);
+          const maxVal = Number(actor.system.spells[consumedSlotKey].max ?? curVal + 1);
+          if (curVal < maxVal) {
+            await actor.update({ [`system.spells.${consumedSlotKey}.value`]: curVal + 1 });
+            ui.notifications.info(
+              `[Mass Healing Word] Conjuração cancelada — espaço de magia de ${initialSlotLevel}º círculo devolvido.`
+            );
+          }
+        } catch (_e) {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    const chosenLevel = dialogChoice.slotLevel;
+    let slotAdjustedNote = "";
+
+    // Adjust spell slot consumption cleanly when the player changed upcast level inside the dialog
+    if (dialogChoice.shouldAdjustSlot && chosenLevel !== initialSlotLevel && actor.isOwner) {
+      const targetAvail = getSlotAvailability(chosenLevel);
+      if (targetAvail.hasAvailable) {
+        const targetKey = targetAvail.usePactKey;
+        const slotUpdates = {};
+        if (consumedSlotKey && consumedSlotKey !== targetKey && actor.system?.spells?.[consumedSlotKey]) {
+          const prevCur = Number(actor.system.spells[consumedSlotKey].value ?? 0);
+          const prevMax = Number(actor.system.spells[consumedSlotKey].max ?? prevCur + 1);
+          slotUpdates[`system.spells.${consumedSlotKey}.value`] = Math.min(prevMax, prevCur + 1);
+        }
+        const nextCur = Number(actor.system?.spells?.[targetKey]?.value ?? 0);
+        if (nextCur > 0) {
+          slotUpdates[`system.spells.${targetKey}.value`] = Math.max(0, nextCur - 1);
+          await actor.update(slotUpdates);
+          slotAdjustedNote = consumedSlotKey
+            ? `Espaço ajustado: ${initialSlotLevel}º → ${chosenLevel}º círculo`
+            : `Espaço de ${chosenLevel}º círculo consumido`;
+        }
+      }
+    }
+
+    const chosenSpec = computeHealSpec(chosenLevel);
+    const rollData = typeof actor.getRollData === "function" ? actor.getRollData() : {};
+    const healRoll = await new Roll(chosenSpec.formula, rollData).evaluate();
+    try {
+      if (game.dice3d?.showForRoll) {
+        await game.dice3d.showForRoll(healRoll, game.user, true);
+      }
+    } catch (_e) {
+      // ignore
+    }
+
+    const rolledHeal = Math.max(1, Math.trunc(Number(healRoll.total || 1)));
+    let maxPossibleHeal = chosenSpec.approxMaxHeal;
+    const selectedCandidates = dialogChoice.selectedIds
+      .map(pid => candidates.find(c => c.pickId === pid))
+      .filter(Boolean);
+
+    if (selectedCandidates.some(c => c.hasBeaconOfHope)) {
+      try {
+        const maxRoll = await new Roll(chosenSpec.formula, rollData).evaluate({ maximize: true });
+        maxPossibleHeal = Math.max(rolledHeal, Math.trunc(Number(maxRoll.total || chosenSpec.approxMaxHeal)));
+      } catch (_e) {
+        maxPossibleHeal = Math.max(rolledHeal, chosenSpec.approxMaxHeal);
+      }
+    }
+
+    // Format individual dice results nicely for the chat card
+    const diceParts = [];
+    for (const dTerm of healRoll.dice || []) {
+      const vals = (dTerm.results || []).filter(r => r.active !== false).map(r => r.result);
+      if (vals.length) diceParts.push(`[${vals.join(", ")}]`);
+    }
+    const diceBreakdownStr =
+      diceParts.length > 0
+        ? `${diceParts.join(" + ")}${chosenSpec.flatBonus > 0 ? ` + ${chosenSpec.flatBonus}` : chosenSpec.flatBonus < 0 ? ` - ${Math.abs(chosenSpec.flatBonus)}` : ""} = <strong>${rolledHeal}</strong>`
+        : `<strong>${rolledHeal}</strong>`;
+
+    // Apply healing automatically to every selected target (direct if owned, or via GM socket relay!)
+    const targetEntries = [];
+    const targetPoints = [];
+    for (const cand of selectedCandidates) {
+      const targetActor = cand.actor;
+      const healAmount = cand.hasBeaconOfHope ? maxPossibleHeal : rolledHeal;
+      const preHp = cand.hpValue;
+      const maxHp = cand.hpMax;
+      const darkVitalityActive = this.isDarkVitalityActive(targetActor);
+
+      const healPayload = {
+        targetActorId: targetActor.id,
+        targetUuid: cand.uuid || targetActor.uuid,
+        healAmount,
+        slotLevel: chosenLevel,
+        casterActorId: actor.id,
+        casterName: actor.name,
+        spellName: item.name || "Mass Healing Word"
+      };
+
+      let postHp = darkVitalityActive ? Math.max(0, preHp - healAmount) : Math.min(maxHp, preHp + healAmount);
+      let appliedHpDelta = darkVitalityActive ? 0 : Math.max(0, postHp - preHp);
+
+      if (targetActor.isOwner) {
+        const res = await this._applyMassHealingWordToTargetActor(targetActor, healPayload);
+        if (res && Number.isFinite(res.postHp)) {
+          postHp = res.postHp;
+          appliedHpDelta = darkVitalityActive ? 0 : Math.max(0, postHp - preHp);
+        }
+      } else if (game.socket && game.users?.activeGM) {
+        game.socket.emit("module.altarion-aitusa", {
+          type: "coriaApplyMassHealingWord",
+          params: healPayload
+        });
+      }
+
+      targetEntries.push({
+        targetActorId: targetActor.id,
+        targetUuid: cand.uuid || targetActor.uuid,
+        tokenId: cand.tokenId || "",
+        name: cand.name,
+        img: cand.img,
+        preHp,
+        postHp,
+        maxHp,
+        healAmount,
+        appliedHpDelta,
+        wasDowned: cand.isDowned,
+        beaconOfHope: cand.hasBeaconOfHope,
+        darkVitalityInverted: darkVitalityActive,
+        immuneTag: cand.immuneTag
+      });
+
+      const tokCenter = cand.token?.center || this.getActorCanvasToken(targetActor)?.center || null;
+      if (tokCenter) {
+        targetPoints.push({ x: tokCenter.x, y: tokCenter.y });
+      }
+    }
+
+    // Play any configured Workshop VFX directly on the chosen target tokens!
+    try {
+      globalThis.CoriaWorkshopVfx?.broadcastAndPlay?.(actor, item, {
+        targetPoints: targetPoints.length > 0 ? targetPoints : null
+      });
+    } catch (_vfxErr) {
+      // ignore
+    }
+
+    // Build rich combat chat card with per-target breakdown + Undo / Re-apply buttons
+    const rowsCardHtml = targetEntries
+      .map(e => {
+        let statusBadge = "";
+        if (e.darkVitalityInverted) {
+          statusBadge = `<span class="coria-hl-failure"><i class="fas fa-biohazard"></i> Dark Vitality (Invertido em dano!)</span>`;
+        } else if (e.appliedHpDelta > 0) {
+          const revived = e.wasDowned ? ` <em>(Reerguido!)</em>` : "";
+          const beacon = e.beaconOfHope ? ` <em>[Beacon Máx]</em>` : "";
+          statusBadge = `<span class="coria-hl-success">+${e.appliedHpDelta} PV</span> <span style="opacity:0.8;">(${e.preHp} &rarr; ${e.postHp}/${e.maxHp})</span>${revived}${beacon}`;
+        } else {
+          statusBadge = `<span style="opacity:0.75;">PV já cheios (${e.postHp}/${e.maxHp})</span>`;
+        }
+        return `
+          <div class="coria-mhw-chat-target-row">
+            <img src="${e.img}" class="coria-mhw-chat-avatar" />
+            <strong class="coria-mhw-chat-name">${foundry.utils.escapeHTML(e.name)}</strong>
+            <span class="coria-mhw-chat-result">${statusBadge}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    const undoableCount = targetEntries.filter(e => !e.darkVitalityInverted && e.appliedHpDelta > 0).length;
+    const upcastHeaderTag = chosenLevel > BASE_LEVEL ? ` · Upcast` : "";
+    const slotNoteHtml = slotAdjustedNote
+      ? `<div style="font-size:11px;color:#93c5fd;margin-top:3px;"><i class="fas fa-sparkles"></i> ${foundry.utils.escapeHTML(slotAdjustedNote)}</div>`
+      : "";
+
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `
+        <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card coria-mhw-chat-card">
+          <div class="altarion-ward-header">
+            <i class="fas fa-hand-holding-heart"></i>
+            <span>Mass Healing Word — Nível ${chosenLevel}${upcastHeaderTag} (+${rolledHeal} PV)</span>
+          </div>
+          <div class="altarion-ward-body">
+            <div style="margin-bottom:6px;">
+              &bull; <strong>Rolagem (${foundry.utils.escapeHTML(chosenSpec.formula)}):</strong> ${diceBreakdownStr}
+              ${slotNoteHtml}
+            </div>
+            <div class="coria-mhw-chat-targets">
+              ${rowsCardHtml}
+            </div>
+          </div>
+          <div class="altarion-arcane-armor-btn-row">
+            <button type="button" class="coria-min-card-btn-secondary coria-mhw-undo-btn" ${undoableCount > 0 ? "" : "disabled"}>
+              <i class="fas fa-undo"></i> Undo (Desfazer Cura)
+            </button>
+            <button type="button" class="coria-min-card-btn-primary coria-mhw-reapply-btn" disabled>
+              <i class="fas fa-hand-holding-heart"></i> Re-apply (+${rolledHeal} PV)
+            </button>
+          </div>
+        </div>
+      `,
+      flags: {
+        "altarion-aitusa": {
+          isMassHealingWordCard: true,
+          chatChannel: "combat",
+          massHealingWordCard: {
+            casterActorId: actor.id,
+            casterName: actor.name,
+            slotLevel: chosenLevel,
+            formula: chosenSpec.formula,
+            rolledHeal,
+            entries: targetEntries
+          }
+        }
+      }
+    });
+
+    ui.notifications.info(
+      `[Mass Healing Word — Nível ${chosenLevel}] Curou ${selectedCandidates.map(c => c.name).join(", ")} (+${rolledHeal} PV)!`
+    );
+  }
+
+  /**
+   * Apply Mass Healing Word restoration to a single target actor (via native `applyDamage` healing
+   * so token scrolling text, effectiveMax/Aid cap, and Kyrion's Dark Vitality work seamlessly).
+   */
+  static async _applyMassHealingWordToTargetActor(
+    targetActor,
+    { healAmount = 1, slotLevel = 3, casterActorId = "" } = {}
+  ) {
+    if (!targetActor || !targetActor.isOwner) return null;
+    const amt = Math.max(1, Math.trunc(Number(healAmount || 1)));
+    const preHp = Number(targetActor.system?.attributes?.hp?.value ?? 0);
+
+    if (typeof targetActor.applyDamage === "function") {
+      await targetActor.applyDamage([{ value: amt, type: "healing" }], {
+        isMassHealingWord: true,
+        slotLevel,
+        casterId: casterActorId
+      });
+    } else {
+      const hpObj = targetActor.system?.attributes?.hp || {};
+      const maxHp = Math.max(
+        1,
+        Number(hpObj.effectiveMax ?? (Number(hpObj.max ?? 0) + Number(hpObj.tempmax ?? 0))) || preHp + amt
+      );
+      await targetActor.update({
+        "system.attributes.hp.value": Math.min(maxHp, preHp + amt)
+      });
+    }
+
+    const postHp = Number(targetActor.system?.attributes?.hp?.value ?? preHp);
+    if (canvas?.ready) {
+      for (const tok of canvas.tokens?.placeables || []) {
+        if (tok?.actor?.id === targetActor.id) {
+          try {
+            tok.drawBars?.();
+          } catch (_e) {
+            // ignore
+          }
+        }
+      }
+    }
+    return { preHp, postHp };
+  }
+
+  /**
+   * Undo Mass Healing Word HP gain on a single target actor without triggering damage reactions,
+   * Arcane Ward, Warding Bond, or Dark Vitality.
+   */
+  static async _undoMassHealingWordOnTargetActor(
+    targetActor,
+    { appliedHpDelta = 0, preHp = null } = {}
+  ) {
+    if (!targetActor || !targetActor.isOwner) return false;
+    const delta = Math.max(0, Math.trunc(Number(appliedHpDelta || 0)));
+    if (delta <= 0) return false;
+
+    const curHp = Number(targetActor.system?.attributes?.hp?.value ?? 0);
+    const nextHp =
+      preHp !== null && preHp !== undefined && curHp >= Number(preHp)
+        ? Math.max(0, curHp - delta)
+        : Math.max(0, curHp - delta);
+
+    if (nextHp !== curHp) {
+      await targetActor.update(
+        { "system.attributes.hp.value": nextHp },
+        {
+          altarionBypassWard: true,
+          coriaDamageReactionInternal: true,
+          coriaDarkVitalityBypass: true,
+          wardingBondTransfer: true,
+          altarionTetherTransfer: true
+        }
+      );
+    }
+    if (canvas?.ready) {
+      for (const tok of canvas.tokens?.placeables || []) {
+        if (tok?.actor?.id === targetActor.id) {
+          try {
+            tok.drawBars?.();
+          } catch (_e) {
+            // ignore
+          }
+        }
+      }
+    }
+    return true;
   }
 
   static async handleSpiritShroudSpellCast(actor, item, usageConfig, results, activity) {
@@ -7983,6 +8988,116 @@ export class AltarionAutomationManager {
           dvAbsorbUndo.innerHTML = `<i class="fas fa-check"></i> Undone (HP → ${prevHp})`;
         });
       }
+
+      // 8. Bind Mass Healing Word Undo / Re-apply Buttons (Direct + GM Socket Relay for non-owned allies)
+      for (const mhwUndoBtn of rootEl.querySelectorAll(".coria-mhw-undo-btn")) {
+        if (mhwUndoBtn.dataset.bound) continue;
+        mhwUndoBtn.dataset.bound = "true";
+        mhwUndoBtn.addEventListener("click", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const cardData = message?.flags?.["altarion-aitusa"]?.massHealingWordCard;
+          const entries = Array.isArray(cardData?.entries) ? cardData.entries : [];
+          if (!entries.length) return;
+
+          const casterActor = cardData.casterActorId ? game.actors?.get(cardData.casterActorId) : null;
+          const canOperate = Boolean(game.user?.isGM || casterActor?.isOwner);
+          if (!canOperate) {
+            ui.notifications.warn("[Mass Healing Word] Apenas o Mestre ou o conjurador pode desfazer esta cura.");
+            return;
+          }
+
+          let undoneCount = 0;
+          for (const entry of entries) {
+            if (entry.darkVitalityInverted || Number(entry.appliedHpDelta || 0) <= 0) continue;
+            const target = await this.resolveActorFromUuidOrId(entry.targetUuid, entry.targetActorId);
+            if (!target) continue;
+            const undoPayload = {
+              targetUuid: entry.targetUuid || target.uuid,
+              targetActorId: entry.targetActorId || target.id,
+              appliedHpDelta: Number(entry.appliedHpDelta || 0),
+              preHp: entry.preHp
+            };
+            if (target.isOwner) {
+              await this._undoMassHealingWordOnTargetActor(target, undoPayload);
+              undoneCount++;
+            } else if (game.socket && game.users?.activeGM) {
+              game.socket.emit("module.altarion-aitusa", {
+                type: "coriaUndoMassHealingWord",
+                params: undoPayload
+              });
+              undoneCount++;
+            }
+          }
+
+          mhwUndoBtn.disabled = true;
+          mhwUndoBtn.innerHTML = `<i class="fas fa-check"></i> Cura Desfeita`;
+          const row = mhwUndoBtn.closest(".altarion-arcane-armor-btn-row") || rootEl;
+          const reapply = row.querySelector(".coria-mhw-reapply-btn");
+          if (reapply) reapply.disabled = false;
+          if (undoneCount > 0) {
+            ui.notifications.info(
+              `[Mass Healing Word] Cura desfeita em ${undoneCount} alvo${undoneCount > 1 ? "s" : ""}.`
+            );
+          }
+        });
+      }
+
+      for (const mhwReapplyBtn of rootEl.querySelectorAll(".coria-mhw-reapply-btn")) {
+        if (mhwReapplyBtn.dataset.bound) continue;
+        mhwReapplyBtn.dataset.bound = "true";
+        mhwReapplyBtn.addEventListener("click", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const cardData = message?.flags?.["altarion-aitusa"]?.massHealingWordCard;
+          const entries = Array.isArray(cardData?.entries) ? cardData.entries : [];
+          if (!entries.length) return;
+
+          const casterActor = cardData.casterActorId ? game.actors?.get(cardData.casterActorId) : null;
+          const canOperate = Boolean(game.user?.isGM || casterActor?.isOwner);
+          if (!canOperate) {
+            ui.notifications.warn("[Mass Healing Word] Apenas o Mestre ou o conjurador pode reaplicar esta cura.");
+            return;
+          }
+
+          let reappliedCount = 0;
+          for (const entry of entries) {
+            if (entry.darkVitalityInverted) continue;
+            const target = await this.resolveActorFromUuidOrId(entry.targetUuid, entry.targetActorId);
+            if (!target) continue;
+            const healPayload = {
+              targetUuid: entry.targetUuid || target.uuid,
+              targetActorId: entry.targetActorId || target.id,
+              healAmount: Math.max(1, Number(entry.healAmount || cardData.rolledHeal || 1)),
+              slotLevel: Number(cardData.slotLevel || 3),
+              casterActorId: cardData.casterActorId || ""
+            };
+            if (target.isOwner) {
+              await this._applyMassHealingWordToTargetActor(target, healPayload);
+              reappliedCount++;
+            } else if (game.socket && game.users?.activeGM) {
+              game.socket.emit("module.altarion-aitusa", {
+                type: "coriaApplyMassHealingWord",
+                params: healPayload
+              });
+              reappliedCount++;
+            }
+          }
+
+          mhwReapplyBtn.disabled = true;
+          const row = mhwReapplyBtn.closest(".altarion-arcane-armor-btn-row") || rootEl;
+          const undo = row.querySelector(".coria-mhw-undo-btn");
+          if (undo) {
+            undo.disabled = false;
+            undo.innerHTML = `<i class="fas fa-undo"></i> Undo (Desfazer Cura)`;
+          }
+          if (reappliedCount > 0) {
+            ui.notifications.info(
+              `[Mass Healing Word] Cura reaplicada em ${reappliedCount} alvo${reappliedCount > 1 ? "s" : ""}!`
+            );
+          }
+        });
+      }
     };
 
     Hooks.on("renderChatMessageHTML", onRender);
@@ -8065,6 +9180,18 @@ export class AltarionAutomationManager {
             const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
             if (targetActor) {
               await this._applyAidBuffToTargetActor(targetActor, p);
+            }
+          } else if (payload?.type === "coriaApplyMassHealingWord") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
+            if (targetActor) {
+              await this._applyMassHealingWordToTargetActor(targetActor, p);
+            }
+          } else if (payload?.type === "coriaUndoMassHealingWord") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
+            if (targetActor) {
+              await this._undoMassHealingWordOnTargetActor(targetActor, p);
             }
           } else if (payload?.type === "coriaApplyHeroismBuff") {
             const p = payload.params || {};
