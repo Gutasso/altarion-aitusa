@@ -172,19 +172,15 @@ function resolveClipPositioningConfig(config, channel = "area") {
   return {
     startAnchor:
       config?.startAnchor === "caster" || config?.startAnchor === "target" ? config.startAnchor : defaultStart,
-    startPosModeX: config?.startPosModeX === "snap" ? "snap" : "offset",
-    startOffsetX: Number(hasStartOffX ? config.startOffsetX : (config?.offsetX ?? 0)) || 0,
     startSnapX: VALID_SNAP_X.has(config?.startSnapX) ? config.startSnapX : "center",
-    startPosModeY: config?.startPosModeY === "snap" ? "snap" : "offset",
-    startOffsetY: Number(hasStartOffY ? config.startOffsetY : (config?.offsetY ?? 0)) || 0,
+    startOffsetX: Number(hasStartOffX ? config.startOffsetX : (config?.offsetX ?? 0)) || 0,
     startSnapY: VALID_SNAP_Y.has(config?.startSnapY) ? config.startSnapY : "center",
+    startOffsetY: Number(hasStartOffY ? config.startOffsetY : (config?.offsetY ?? 0)) || 0,
     endAnchor: config?.endAnchor === "caster" || config?.endAnchor === "target" ? config.endAnchor : "target",
-    endPosModeX: config?.endPosModeX === "snap" ? "snap" : "offset",
-    endOffsetX: Number(config?.endOffsetX ?? 0) || 0,
     endSnapX: VALID_SNAP_X.has(config?.endSnapX) ? config.endSnapX : "center",
-    endPosModeY: config?.endPosModeY === "snap" ? "snap" : "offset",
-    endOffsetY: Number(config?.endOffsetY ?? 0) || 0,
+    endOffsetX: Number(config?.endOffsetX ?? 0) || 0,
     endSnapY: VALID_SNAP_Y.has(config?.endSnapY) ? config.endSnapY : "center",
+    endOffsetY: Number(config?.endOffsetY ?? 0) || 0,
     anchorMode:
       config?.anchorMode === "translate" || config?.anchorMode === "stretch" ? config.anchorMode : "stretch"
   };
@@ -211,69 +207,59 @@ function computeDualAnchorGeometry({
   const ctDy = targetPt.y - casterPt.y;
   const ctDist = Math.hypot(ctDx, ctDy);
 
-  let refAngle = 0;
+  let snapAngle = 0;
   if (rawDist > 1) {
-    refAngle = Math.atan2(rawDy, rawDx);
+    snapAngle = Math.atan2(rawDy, rawDx);
   } else if (ctDist > 1) {
-    refAngle = Math.atan2(ctDy, ctDx);
+    snapAngle = Math.atan2(ctDy, ctDx);
   } else if (Number.isFinite(casterRotationDeg) && Math.abs(casterRotationDeg) > 0.1) {
-    refAngle = (casterRotationDeg * Math.PI) / 180;
+    snapAngle = (casterRotationDeg * Math.PI) / 180;
   }
 
-  const cosA = Math.cos(refAngle);
-  const sinA = Math.sin(refAngle);
+  const cosS = Math.cos(snapAngle);
+  const sinS = Math.sin(snapAngle);
 
-  const resolveLocal = (modeX, offX, snapX, modeY, offY, snapY, size) => {
+  const applySnap = (basePt, snapX, snapY, size) => {
     const halfW = Math.max(10, Number(size?.w || 100)) / 2;
     const halfH = Math.max(10, Number(size?.h || 100)) / 2;
-    const lx =
-      modeX === "snap"
-        ? snapX === "right"
-          ? halfW
-          : snapX === "left"
-            ? -halfW
-            : 0
-        : (Number(offX) || 0) * offsetScaleFactor;
-    const ly =
-      modeY === "snap"
-        ? snapY === "bottom"
-          ? halfH
-          : snapY === "top"
-            ? -halfH
-            : 0
-        : (Number(offY) || 0) * offsetScaleFactor;
+    const sx = snapX === "right" ? halfW : snapX === "left" ? -halfW : 0;
+    const sy = snapY === "bottom" ? halfH : snapY === "top" ? -halfH : 0;
     return {
-      wx: lx * cosA - ly * sinA,
-      wy: lx * sinA + ly * cosA
+      x: basePt.x + (sx * cosS - sy * sinS),
+      y: basePt.y + (sx * sinS + sy * cosS)
     };
   };
 
-  const startDisp = resolveLocal(
-    cfg.startPosModeX,
-    cfg.startOffsetX,
-    cfg.startSnapX,
-    cfg.startPosModeY,
-    cfg.startOffsetY,
-    cfg.startSnapY,
-    startSize
-  );
-  const endDisp = resolveLocal(
-    cfg.endPosModeX,
-    cfg.endOffsetX,
-    cfg.endSnapX,
-    cfg.endPosModeY,
-    cfg.endOffsetY,
-    cfg.endSnapY,
-    endSize
-  );
-
-  const pStart = { x: rawStart.x + startDisp.wx, y: rawStart.y + startDisp.wy };
-  const pEnd = { x: rawEnd.x + endDisp.wx, y: rawEnd.y + endDisp.wy };
+  // Stage 1: Resolve Start & End token snap points first
+  const snapStart = applySnap(rawStart, cfg.startSnapX, cfg.startSnapY, startSize);
+  const snapEnd = applySnap(rawEnd, cfg.endSnapX, cfg.endSnapY, endSize);
 
   const hasExplicitEndDelta =
-    (cfg.endPosModeX === "snap" ? cfg.endSnapX !== "center" : Math.abs(Number(cfg.endOffsetX || 0)) > 0.5) ||
-    (cfg.endPosModeY === "snap" ? cfg.endSnapY !== "center" : Math.abs(Number(cfg.endOffsetY || 0)) > 0.5);
+    cfg.endSnapX !== "center" ||
+    cfg.endSnapY !== "center" ||
+    Math.abs(Number(cfg.endOffsetX || 0)) > 0.5 ||
+    Math.abs(Number(cfg.endOffsetY || 0)) > 0.5;
   const isStationary = cfg.startAnchor === cfg.endAnchor && !hasExplicitEndDelta;
+
+  // Stage 2: Offset vector is strictly `(snapEnd - snapStart)` when non-stationary (falling back to `snapAngle` when stationary or coincident)
+  const snapDx = snapEnd.x - snapStart.x;
+  const snapDy = snapEnd.y - snapStart.y;
+  const snapDist = Math.hypot(snapDx, snapDy);
+  const offsetAngle = !isStationary && snapDist > 1 ? Math.atan2(snapDy, snapDx) : snapAngle;
+  const cosO = Math.cos(offsetAngle);
+  const sinO = Math.sin(offsetAngle);
+
+  const applyOffset = (pt, offX, offY) => {
+    const ox = (Number(offX) || 0) * offsetScaleFactor;
+    const oy = (Number(offY) || 0) * offsetScaleFactor;
+    return {
+      x: pt.x + (ox * cosO - oy * sinO),
+      y: pt.y + (ox * sinO + oy * cosO)
+    };
+  };
+
+  const pStart = applyOffset(snapStart, cfg.startOffsetX, cfg.startOffsetY);
+  const pEnd = applyOffset(snapEnd, cfg.endOffsetX, cfg.endOffsetY);
   const gdx = isStationary ? 0 : pEnd.x - pStart.x;
   const gdy = isStationary ? 0 : pEnd.y - pStart.y;
   const gdist = Math.hypot(gdx, gdy);
@@ -282,9 +268,13 @@ function computeDualAnchorGeometry({
   const isStretch = !isStationary && cfg.anchorMode !== "translate";
 
   return {
+    snapStart,
+    snapEnd,
     pStart,
     pEnd,
-    refAngle,
+    snapAngle,
+    offsetAngle,
+    refAngle: offsetAngle,
     isStationary,
     isStretch,
     isTranslate,
