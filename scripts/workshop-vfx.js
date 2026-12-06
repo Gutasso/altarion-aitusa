@@ -95,6 +95,279 @@ function getDefaultStyleColor(style) {
 
 const VALID_SNAP_X = new Set(["center", "left", "right"]);
 const VALID_SNAP_Y = new Set(["center", "top", "bottom"]);
+const TINT_BLEND_INDEX_MAP = new Map([
+  ["multiply", 0],
+  ["mix", 1],
+  ["overlay", 2],
+  ["screen", 3],
+  ["add", 4],
+  ["lighten", 5],
+  ["darken", 6],
+  ["soft-light", 7],
+  ["hard-light", 8],
+  ["linear-light", 9],
+  ["color-dodge", 10],
+  ["color-burn", 11],
+  ["difference", 12],
+  ["exclusion", 13],
+  ["subtract", 14],
+  ["divide", 15],
+  ["hue", 16],
+  ["saturation", 17],
+  ["color", 18],
+  ["value", 19]
+]);
+
+const CORIA_VFX_GRADING_FRAG = `
+  precision highp float;
+  varying vec2 vTextureCoord;
+  uniform sampler2D uSampler;
+  uniform vec4 inputSize;
+
+  uniform float uHue;
+  uniform float uSaturation;
+  uniform float uValue;
+  uniform float uBrightness;
+  uniform float uContrast;
+  uniform float uBlur;
+  uniform float uSharpness;
+  uniform float uGlare;
+  uniform vec3 uTintColor;
+  uniform float uTintMode;
+  uniform float uTintFactor;
+
+  vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+  }
+
+  vec3 hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+  }
+
+  float blendOverlayCh(float a, float b) {
+    return a < 0.5 ? (2.0 * a * b) : (1.0 - 2.0 * (1.0 - a) * (1.0 - b));
+  }
+
+  float blendSoftLightCh(float a, float b) {
+    if (b <= 0.5) {
+      return a - (1.0 - 2.0 * b) * a * (1.0 - a);
+    }
+    float d = a <= 0.25 ? ((16.0 * a - 12.0) * a + 4.0) * a : sqrt(max(0.0, a));
+    return a + (2.0 * b - 1.0) * (d - a);
+  }
+
+  float blendDodgeCh(float a, float b) {
+    return b >= 0.999 ? 1.0 : min(1.0, a / max(0.001, 1.0 - b));
+  }
+
+  float blendBurnCh(float a, float b) {
+    return b <= 0.001 ? 0.0 : 1.0 - min(1.0, (1.0 - a) / max(0.001, b));
+  }
+
+  vec3 applyTintBlend(vec3 a, vec3 b, float mode) {
+    if (mode < 0.5) {
+      return a * b;
+    } else if (mode < 1.5) {
+      return b;
+    } else if (mode < 2.5) {
+      return vec3(blendOverlayCh(a.r, b.r), blendOverlayCh(a.g, b.g), blendOverlayCh(a.b, b.b));
+    } else if (mode < 3.5) {
+      return 1.0 - (1.0 - a) * (1.0 - b);
+    } else if (mode < 4.5) {
+      return min(vec3(1.0), a + b);
+    } else if (mode < 5.5) {
+      return max(a, b);
+    } else if (mode < 6.5) {
+      return min(a, b);
+    } else if (mode < 7.5) {
+      return vec3(blendSoftLightCh(a.r, b.r), blendSoftLightCh(a.g, b.g), blendSoftLightCh(a.b, b.b));
+    } else if (mode < 8.5) {
+      return vec3(blendOverlayCh(b.r, a.r), blendOverlayCh(b.g, a.g), blendOverlayCh(b.b, a.b));
+    } else if (mode < 9.5) {
+      return clamp(a + 2.0 * b - 1.0, 0.0, 1.0);
+    } else if (mode < 10.5) {
+      return vec3(blendDodgeCh(a.r, b.r), blendDodgeCh(a.g, b.g), blendDodgeCh(a.b, b.b));
+    } else if (mode < 11.5) {
+      return vec3(blendBurnCh(a.r, b.r), blendBurnCh(a.g, b.g), blendBurnCh(a.b, b.b));
+    } else if (mode < 12.5) {
+      return abs(a - b);
+    } else if (mode < 13.5) {
+      return a + b - 2.0 * a * b;
+    } else if (mode < 14.5) {
+      return max(vec3(0.0), a - b);
+    } else if (mode < 15.5) {
+      return vec3(
+        b.r <= 0.001 ? 1.0 : min(1.0, a.r / b.r),
+        b.g <= 0.001 ? 1.0 : min(1.0, a.g / b.g),
+        b.b <= 0.001 ? 1.0 : min(1.0, a.b / b.b)
+      );
+    } else {
+      vec3 ha = rgb2hsv(a);
+      vec3 hb = rgb2hsv(b);
+      if (mode < 16.5) {
+        return hsv2rgb(vec3(hb.x, ha.y, ha.z));
+      } else if (mode < 17.5) {
+        return hsv2rgb(vec3(ha.x, hb.y, ha.z));
+      } else if (mode < 18.5) {
+        return hsv2rgb(vec3(hb.x, hb.y, ha.z));
+      } else {
+        return hsv2rgb(vec3(ha.x, ha.y, hb.z));
+      }
+    }
+  }
+
+  vec3 gradeAndTint(vec3 straightRgb) {
+    vec3 hsv = rgb2hsv(clamp(straightRgb, 0.0, 1.0));
+    hsv.x = fract(hsv.x + uHue);
+    hsv.y = clamp(hsv.y * uSaturation, 0.0, 1.0);
+    hsv.z = clamp(hsv.z * uValue, 0.0, 2.5);
+    vec3 rgb = hsv2rgb(hsv);
+    rgb = (rgb - 0.5) * uContrast + 0.5 + uBrightness;
+    rgb = clamp(rgb, 0.0, 1.0);
+    if (uTintFactor > 0.001) {
+      vec3 blended = applyTintBlend(rgb, uTintColor, uTintMode);
+      rgb = mix(rgb, clamp(blended, 0.0, 1.0), uTintFactor);
+    }
+    return clamp(rgb, 0.0, 1.0);
+  }
+
+  void main(void) {
+    vec2 texel = inputSize.zw;
+    vec4 basePremul = texture2D(uSampler, vTextureCoord);
+
+    if (uBlur > 0.01) {
+      vec4 acc = basePremul * 0.22;
+      vec2 r1 = texel * uBlur;
+      vec2 r2 = texel * (uBlur * 2.0);
+      acc += texture2D(uSampler, vTextureCoord + vec2( r1.x,  0.0)) * 0.095;
+      acc += texture2D(uSampler, vTextureCoord + vec2(-r1.x,  0.0)) * 0.095;
+      acc += texture2D(uSampler, vTextureCoord + vec2( 0.0,  r1.y)) * 0.095;
+      acc += texture2D(uSampler, vTextureCoord + vec2( 0.0, -r1.y)) * 0.095;
+      acc += texture2D(uSampler, vTextureCoord + vec2( r1.x,  r1.y) * 0.707) * 0.065;
+      acc += texture2D(uSampler, vTextureCoord + vec2(-r1.x,  r1.y) * 0.707) * 0.065;
+      acc += texture2D(uSampler, vTextureCoord + vec2( r1.x, -r1.y) * 0.707) * 0.065;
+      acc += texture2D(uSampler, vTextureCoord + vec2(-r1.x, -r1.y) * 0.707) * 0.065;
+      acc += texture2D(uSampler, vTextureCoord + vec2( r2.x,  0.0)) * 0.035;
+      acc += texture2D(uSampler, vTextureCoord + vec2(-r2.x,  0.0)) * 0.035;
+      acc += texture2D(uSampler, vTextureCoord + vec2( 0.0,  r2.y)) * 0.035;
+      acc += texture2D(uSampler, vTextureCoord + vec2( 0.0, -r2.y)) * 0.035;
+      basePremul = acc;
+    }
+
+    float outAlpha = clamp(basePremul.a, 0.0, 1.0);
+    vec3 rgb = outAlpha > 0.0005 ? (basePremul.rgb / outAlpha) : vec3(0.0);
+
+    if (uSharpness > 0.01 && outAlpha > 0.001) {
+      vec4 n1 = texture2D(uSampler, vTextureCoord + vec2( texel.x,  0.0));
+      vec4 n2 = texture2D(uSampler, vTextureCoord + vec2(-texel.x,  0.0));
+      vec4 n3 = texture2D(uSampler, vTextureCoord + vec2( 0.0,  texel.y));
+      vec4 n4 = texture2D(uSampler, vTextureCoord + vec2( 0.0, -texel.y));
+      vec3 s1 = n1.a > 0.001 ? n1.rgb / n1.a : rgb;
+      vec3 s2 = n2.a > 0.001 ? n2.rgb / n2.a : rgb;
+      vec3 s3 = n3.a > 0.001 ? n3.rgb / n3.a : rgb;
+      vec3 s4 = n4.a > 0.001 ? n4.rgb / n4.a : rgb;
+      vec3 avgN = (s1 + s2 + s3 + s4) * 0.25;
+      rgb = clamp(rgb + (rgb - avgN) * (uSharpness * 1.45), 0.0, 1.0);
+    }
+
+    if (outAlpha > 0.0005) {
+      rgb = gradeAndTint(rgb);
+    }
+
+    if (uGlare > 0.01) {
+      vec3 bloomPremul = vec3(0.0);
+      float bloomWeight = 0.0;
+      vec2 g1 = texel * (3.5 + uGlare * 3.0);
+      vec2 g2 = texel * (7.5 + uGlare * 6.5);
+      for (int i = 0; i < 8; i++) {
+        float ang = float(i) * 0.785398163;
+        vec2 dir = vec2(cos(ang), sin(ang));
+        vec4 sp1 = texture2D(uSampler, vTextureCoord + dir * g1);
+        if (sp1.a > 0.01) {
+          vec3 c1 = gradeAndTint(sp1.rgb / sp1.a);
+          float lum1 = dot(c1, vec3(0.299, 0.587, 0.114));
+          float hi1 = smoothstep(0.28, 0.92, lum1);
+          bloomPremul += c1 * (sp1.a * hi1 * 0.65);
+        }
+        vec4 sp2 = texture2D(uSampler, vTextureCoord + dir * g2);
+        if (sp2.a > 0.01) {
+          vec3 c2 = gradeAndTint(sp2.rgb / sp2.a);
+          float lum2 = dot(c2, vec3(0.299, 0.587, 0.114));
+          float hi2 = smoothstep(0.32, 0.95, lum2);
+          bloomPremul += c2 * (sp2.a * hi2 * 0.35);
+        }
+        bloomWeight += 1.0;
+      }
+      vec3 bloomAvg = (bloomPremul / max(1.0, bloomWeight)) * (uGlare * 1.65);
+      float bloomEnergy = max(bloomAvg.r, max(bloomAvg.g, bloomAvg.b));
+      vec3 premulOut = rgb * outAlpha + bloomAvg;
+      float finalAlpha = clamp(max(outAlpha, clamp(bloomEnergy * 0.85, 0.0, 1.0)), 0.0, 1.0);
+      gl_FragColor = vec4(clamp(premulOut, 0.0, 1.0), finalAlpha);
+      return;
+    }
+
+    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0) * outAlpha, outAlpha);
+  }
+`;
+
+function hexToRgbFloatTuple(hexStr) {
+  const clean = String(hexStr || "").trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return [1, 1, 1];
+  const n = parseInt(clean, 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function hasActiveGradingOrFx(cfg) {
+  if (!cfg) return false;
+  const hasTint = Boolean(cfg.tint && Number(cfg.tintFactor ?? 1) > 0.001);
+  return (
+    hasTint ||
+    Math.abs(Number(cfg.hue ?? 0)) > 0.01 ||
+    Math.abs(Number(cfg.saturation ?? 1) - 1) > 0.005 ||
+    Math.abs(Number(cfg.value ?? 1) - 1) > 0.005 ||
+    Math.abs(Number(cfg.brightness ?? 0)) > 0.005 ||
+    Math.abs(Number(cfg.contrast ?? 1) - 1) > 0.005 ||
+    Number(cfg.blur ?? 0) > 0.01 ||
+    Number(cfg.sharpness ?? 0) > 0.01 ||
+    Number(cfg.glare ?? 0) > 0.01
+  );
+}
+
+function createVfxGradingFilter(cfg, scaleGridFactor = 1) {
+  if (typeof PIXI === "undefined" || !PIXI?.Filter || !hasActiveGradingOrFx(cfg)) return null;
+  const tintRgb = hexToRgbFloatTuple(cfg.tint);
+  const blendKey = String(cfg.tintBlendMode || "multiply").trim().toLowerCase();
+  const blendIdx = TINT_BLEND_INDEX_MAP.has(blendKey) ? TINT_BLEND_INDEX_MAP.get(blendKey) : 0;
+  const tintFactor = cfg.tint ? Math.min(1, Math.max(0, Number(cfg.tintFactor ?? 1))) : 0;
+  const blur = Math.min(18, Math.max(0, (Number(cfg.blur ?? 0) || 0) * scaleGridFactor));
+  const glare = Math.min(2, Math.max(0, Number(cfg.glare ?? 0) || 0));
+  try {
+    const filter = new PIXI.Filter(undefined, CORIA_VFX_GRADING_FRAG, {
+      uHue: (Number(cfg.hue ?? 0) || 0) / 360,
+      uSaturation: Math.min(2.5, Math.max(0, Number(cfg.saturation ?? 1))),
+      uValue: Math.min(2.5, Math.max(0, Number(cfg.value ?? 1))),
+      uBrightness: Math.min(1, Math.max(-1, Number(cfg.brightness ?? 0) || 0)),
+      uContrast: Math.min(2.5, Math.max(0, Number(cfg.contrast ?? 1))),
+      uBlur: blur,
+      uSharpness: Math.min(2, Math.max(0, Number(cfg.sharpness ?? 0) || 0)),
+      uGlare: glare,
+      uTintColor: tintRgb,
+      uTintMode: blendIdx,
+      uTintFactor: tintFactor
+    });
+    filter.padding = Math.ceil(blur * 2.5 + glare * 18 * scaleGridFactor + 4);
+    return filter;
+  } catch (_e) {
+    return null;
+  }
+}
 
 function variantHasConfiguredVfx(v) {
   if (!v || typeof v !== "object") return false;
@@ -192,7 +465,6 @@ function computeDualAnchorGeometry({
   targetPt,
   casterSize = { w: 100, h: 100 },
   targetSize = { w: 100, h: 100 },
-  casterRotationDeg = 0,
   offsetScaleFactor = 1
 }) {
   const rawStart = cfg.startAnchor === "caster" ? casterPt : targetPt;
@@ -200,82 +472,69 @@ function computeDualAnchorGeometry({
   const startSize = cfg.startAnchor === "caster" ? casterSize : targetSize;
   const endSize = cfg.endAnchor === "caster" ? casterSize : targetSize;
 
+  const isStationary = cfg.startAnchor === cfg.endAnchor;
+  const startHalfW = Math.max(10, Number(startSize?.w || 100)) / 2;
+  const startHalfH = Math.max(10, Number(startSize?.h || 100)) / 2;
+  const startLocalX =
+    (cfg.startSnapX === "right" ? startHalfW : cfg.startSnapX === "left" ? -startHalfW : 0) +
+    (Number(cfg.startOffsetX) || 0) * offsetScaleFactor;
+  const startLocalY =
+    (cfg.startSnapY === "bottom" ? startHalfH : cfg.startSnapY === "top" ? -startHalfH : 0) +
+    (Number(cfg.startOffsetY) || 0) * offsetScaleFactor;
+
+  if (isStationary) {
+    const pStart = { x: rawStart.x + startLocalX, y: rawStart.y + startLocalY };
+    return {
+      pStart,
+      pEnd: { x: pStart.x, y: pStart.y },
+      refAngle: 0,
+      isStationary: true,
+      isStretch: false,
+      isTranslate: false,
+      dx: 0,
+      dy: 0,
+      dist: 0,
+      baseAngle: 0
+    };
+  }
+
   const rawDx = rawEnd.x - rawStart.x;
   const rawDy = rawEnd.y - rawStart.y;
   const rawDist = Math.hypot(rawDx, rawDy);
-  const ctDx = targetPt.x - casterPt.x;
-  const ctDy = targetPt.y - casterPt.y;
-  const ctDist = Math.hypot(ctDx, ctDy);
+  const refAngle = rawDist > 1 ? Math.atan2(rawDy, rawDx) : 0;
+  const cosA = Math.cos(refAngle);
+  const sinA = Math.sin(refAngle);
 
-  let snapAngle = 0;
-  if (rawDist > 1) {
-    snapAngle = Math.atan2(rawDy, rawDx);
-  } else if (ctDist > 1) {
-    snapAngle = Math.atan2(ctDy, ctDx);
-  } else if (Number.isFinite(casterRotationDeg) && Math.abs(casterRotationDeg) > 0.1) {
-    snapAngle = (casterRotationDeg * Math.PI) / 180;
-  }
+  const endHalfW = Math.max(10, Number(endSize?.w || 100)) / 2;
+  const endHalfH = Math.max(10, Number(endSize?.h || 100)) / 2;
+  const endLocalX =
+    (cfg.endSnapX === "right" ? endHalfW : cfg.endSnapX === "left" ? -endHalfW : 0) +
+    (Number(cfg.endOffsetX) || 0) * offsetScaleFactor;
+  const endLocalY =
+    (cfg.endSnapY === "bottom" ? endHalfH : cfg.endSnapY === "top" ? -endHalfH : 0) +
+    (Number(cfg.endOffsetY) || 0) * offsetScaleFactor;
 
-  const cosS = Math.cos(snapAngle);
-  const sinS = Math.sin(snapAngle);
-
-  const applySnap = (basePt, snapX, snapY, size) => {
-    const halfW = Math.max(10, Number(size?.w || 100)) / 2;
-    const halfH = Math.max(10, Number(size?.h || 100)) / 2;
-    const sx = snapX === "right" ? halfW : snapX === "left" ? -halfW : 0;
-    const sy = snapY === "bottom" ? halfH : snapY === "top" ? -halfH : 0;
-    return {
-      x: basePt.x + (sx * cosS - sy * sinS),
-      y: basePt.y + (sx * sinS + sy * cosS)
-    };
+  const pStart = {
+    x: rawStart.x + (startLocalX * cosA - startLocalY * sinA),
+    y: rawStart.y + (startLocalX * sinA + startLocalY * cosA)
+  };
+  const pEnd = {
+    x: rawEnd.x + (endLocalX * cosA - endLocalY * sinA),
+    y: rawEnd.y + (endLocalX * sinA + endLocalY * cosA)
   };
 
-  // Stage 1: Resolve Start & End token snap points first
-  const snapStart = applySnap(rawStart, cfg.startSnapX, cfg.startSnapY, startSize);
-  const snapEnd = applySnap(rawEnd, cfg.endSnapX, cfg.endSnapY, endSize);
-
-  const hasExplicitEndDelta =
-    cfg.endSnapX !== "center" ||
-    cfg.endSnapY !== "center" ||
-    Math.abs(Number(cfg.endOffsetX || 0)) > 0.5 ||
-    Math.abs(Number(cfg.endOffsetY || 0)) > 0.5;
-  const isStationary = cfg.startAnchor === cfg.endAnchor && !hasExplicitEndDelta;
-
-  // Stage 2: Offset vector is strictly `(snapEnd - snapStart)` when non-stationary (falling back to `snapAngle` when stationary or coincident)
-  const snapDx = snapEnd.x - snapStart.x;
-  const snapDy = snapEnd.y - snapStart.y;
-  const snapDist = Math.hypot(snapDx, snapDy);
-  const offsetAngle = !isStationary && snapDist > 1 ? Math.atan2(snapDy, snapDx) : snapAngle;
-  const cosO = Math.cos(offsetAngle);
-  const sinO = Math.sin(offsetAngle);
-
-  const applyOffset = (pt, offX, offY) => {
-    const ox = (Number(offX) || 0) * offsetScaleFactor;
-    const oy = (Number(offY) || 0) * offsetScaleFactor;
-    return {
-      x: pt.x + (ox * cosO - oy * sinO),
-      y: pt.y + (ox * sinO + oy * cosO)
-    };
-  };
-
-  const pStart = applyOffset(snapStart, cfg.startOffsetX, cfg.startOffsetY);
-  const pEnd = applyOffset(snapEnd, cfg.endOffsetX, cfg.endOffsetY);
-  const gdx = isStationary ? 0 : pEnd.x - pStart.x;
-  const gdy = isStationary ? 0 : pEnd.y - pStart.y;
+  const gdx = pEnd.x - pStart.x;
+  const gdy = pEnd.y - pStart.y;
   const gdist = Math.hypot(gdx, gdy);
-  const baseAngle = !isStationary && gdist > 1 ? Math.atan2(gdy, gdx) : 0;
-  const isTranslate = !isStationary && cfg.anchorMode === "translate";
-  const isStretch = !isStationary && cfg.anchorMode !== "translate";
+  const baseAngle = gdist > 1 ? Math.atan2(gdy, gdx) : refAngle;
+  const isTranslate = cfg.anchorMode === "translate";
+  const isStretch = !isTranslate;
 
   return {
-    snapStart,
-    snapEnd,
     pStart,
     pEnd,
-    snapAngle,
-    offsetAngle,
-    refAngle: offsetAngle,
-    isStationary,
+    refAngle,
+    isStationary: false,
     isStretch,
     isTranslate,
     dx: gdx,
@@ -771,6 +1030,10 @@ export class CoriaWorkshopVfx {
     };
 
     const holder = new PIXI.Container();
+    const gradingFilter = createVfxGradingFilter(config, scaleGridFactor);
+    if (gradingFilter) {
+      holder.filters = [gradingFilter];
+    }
     const mountedParent = this._mountVfxHolder(holder, { belowTokens, anchorToken: initialCasterToken });
     if (!mountedParent) return null;
 
@@ -1113,7 +1376,7 @@ export class CoriaWorkshopVfx {
         sprite = PIXI.Sprite.from(mediaUrl);
       }
       sprite.anchor.set(isStretch ? 0 : 0.5, 0.5);
-      if (config.tint) sprite.tint = hexToPixiInt(config.tint, 0xffffff);
+      if (!gradingFilter && config.tint) sprite.tint = hexToPixiInt(config.tint, 0xffffff);
       holder.addChild(sprite);
     } else {
       graphics = new PIXI.Graphics();
@@ -1139,15 +1402,17 @@ export class CoriaWorkshopVfx {
         videoTex = null;
         videoBaseTex = null;
       }
+      holder.filters = null;
       this._belowVfxHolders.delete(holder);
       if (holder.parent) holder.parent.removeChild(holder);
       holder.destroy({ children: true });
     };
 
-    const customTint = config.tint ? hexToPixiInt(config.tint, 0xffffff) : null;
-    const colorInt = config.tint
-      ? hexToPixiInt(config.tint, getDefaultStyleColor(style))
-      : getDefaultStyleColor(style);
+    const customTint = !gradingFilter && config.tint ? hexToPixiInt(config.tint, 0xffffff) : null;
+    const colorInt =
+      !gradingFilter && config.tint
+        ? hexToPixiInt(config.tint, getDefaultStyleColor(style))
+        : getDefaultStyleColor(style);
     const coreColor = brightenHexInt(colorInt, 0.72);
     const darkColor = darkenHexInt(colorInt, 0.45);
 
