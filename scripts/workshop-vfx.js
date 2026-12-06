@@ -93,6 +93,208 @@ function getDefaultStyleColor(style) {
   }
 }
 
+const VALID_SNAP_X = new Set(["center", "left", "right"]);
+const VALID_SNAP_Y = new Set(["center", "top", "bottom"]);
+
+function variantHasConfiguredVfx(v) {
+  if (!v || typeof v !== "object") return false;
+  if (v.aura?.enabled || v.token?.enabled) return true;
+  if (v.trail?.animationId || v.area?.animationId) return true;
+  if (Array.isArray(v.animations) && v.animations.some(c => Boolean(c?.animationId))) return true;
+  if (
+    Array.isArray(v.randomPool) &&
+    v.randomPool.some(entry => Array.isArray(entry?.animations) && entry.animations.some(c => Boolean(c?.animationId)))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeLegacyTrailAreaToClips(v) {
+  if (!v || typeof v !== "object") return [];
+  const clips = [];
+  const trail = v.trail?.animationId ? v.trail : null;
+  const area = v.area?.animationId ? v.area : null;
+  const trailDelay = Math.max(0, Math.round(Number(trail?.delay ?? 0) || 0));
+  if (trail) {
+    clips.push({
+      ...trail,
+      startAnchor: trail.startAnchor === "caster" || trail.startAnchor === "target" ? trail.startAnchor : "caster",
+      endAnchor: trail.endAnchor === "caster" || trail.endAnchor === "target" ? trail.endAnchor : "target",
+      delay: trailDelay
+    });
+  }
+  if (area) {
+    const hasExplicitAreaDelay = area.delay !== undefined && area.delay !== null;
+    let relDelay = 0;
+    if (trail) {
+      const areaAbsDelay = hasExplicitAreaDelay
+        ? Math.max(0, Math.round(Number(area.delay) || 0))
+        : !trail.loop
+          ? trailDelay + Math.round(300 / Math.max(0.4, Number(trail.speed || 1)))
+          : 0;
+      relDelay = Math.max(0, areaAbsDelay - trailDelay);
+    } else {
+      relDelay = Math.max(0, Math.round(Number(area.delay ?? 0) || 0));
+    }
+    clips.push({
+      ...area,
+      startAnchor: area.startAnchor === "caster" || area.startAnchor === "target" ? area.startAnchor : "target",
+      endAnchor: area.endAnchor === "caster" || area.endAnchor === "target" ? area.endAnchor : "target",
+      delay: relDelay
+    });
+  }
+  return clips;
+}
+
+function pickPlayableClipsForVariant(v) {
+  if (!v || typeof v !== "object") return [];
+  if (v.randomEnabled && Array.isArray(v.randomPool)) {
+    const nonEmpty = v.randomPool.filter(
+      entry => Array.isArray(entry?.animations) && entry.animations.some(c => Boolean(c?.animationId))
+    );
+    if (nonEmpty.length > 0) {
+      const chosen = nonEmpty[Math.floor(Math.random() * nonEmpty.length)];
+      return chosen.animations.filter(c => Boolean(c?.animationId));
+    }
+    return [];
+  }
+  if (Array.isArray(v.animations)) {
+    return v.animations.filter(c => Boolean(c?.animationId));
+  }
+  return normalizeLegacyTrailAreaToClips(v);
+}
+
+function resolveClipPositioningConfig(config, channel = "area") {
+  const defaultStart = channel === "trail" ? "caster" : "target";
+  const hasStartOffX = config?.startOffsetX !== undefined && config?.startOffsetX !== null;
+  const hasStartOffY = config?.startOffsetY !== undefined && config?.startOffsetY !== null;
+  return {
+    startAnchor:
+      config?.startAnchor === "caster" || config?.startAnchor === "target" ? config.startAnchor : defaultStart,
+    startPosModeX: config?.startPosModeX === "snap" ? "snap" : "offset",
+    startOffsetX: Number(hasStartOffX ? config.startOffsetX : (config?.offsetX ?? 0)) || 0,
+    startSnapX: VALID_SNAP_X.has(config?.startSnapX) ? config.startSnapX : "center",
+    startPosModeY: config?.startPosModeY === "snap" ? "snap" : "offset",
+    startOffsetY: Number(hasStartOffY ? config.startOffsetY : (config?.offsetY ?? 0)) || 0,
+    startSnapY: VALID_SNAP_Y.has(config?.startSnapY) ? config.startSnapY : "center",
+    endAnchor: config?.endAnchor === "caster" || config?.endAnchor === "target" ? config.endAnchor : "target",
+    endPosModeX: config?.endPosModeX === "snap" ? "snap" : "offset",
+    endOffsetX: Number(config?.endOffsetX ?? 0) || 0,
+    endSnapX: VALID_SNAP_X.has(config?.endSnapX) ? config.endSnapX : "center",
+    endPosModeY: config?.endPosModeY === "snap" ? "snap" : "offset",
+    endOffsetY: Number(config?.endOffsetY ?? 0) || 0,
+    endSnapY: VALID_SNAP_Y.has(config?.endSnapY) ? config.endSnapY : "center",
+    anchorMode:
+      config?.anchorMode === "translate" || config?.anchorMode === "stretch" ? config.anchorMode : "stretch"
+  };
+}
+
+function computeDualAnchorGeometry({
+  cfg,
+  casterPt,
+  targetPt,
+  casterSize = { w: 100, h: 100 },
+  targetSize = { w: 100, h: 100 },
+  casterRotationDeg = 0,
+  offsetScaleFactor = 1
+}) {
+  const rawStart = cfg.startAnchor === "caster" ? casterPt : targetPt;
+  const rawEnd = cfg.endAnchor === "caster" ? casterPt : targetPt;
+  const startSize = cfg.startAnchor === "caster" ? casterSize : targetSize;
+  const endSize = cfg.endAnchor === "caster" ? casterSize : targetSize;
+
+  const rawDx = rawEnd.x - rawStart.x;
+  const rawDy = rawEnd.y - rawStart.y;
+  const rawDist = Math.hypot(rawDx, rawDy);
+  const ctDx = targetPt.x - casterPt.x;
+  const ctDy = targetPt.y - casterPt.y;
+  const ctDist = Math.hypot(ctDx, ctDy);
+
+  let refAngle = 0;
+  if (rawDist > 1) {
+    refAngle = Math.atan2(rawDy, rawDx);
+  } else if (ctDist > 1) {
+    refAngle = Math.atan2(ctDy, ctDx);
+  } else if (Number.isFinite(casterRotationDeg) && Math.abs(casterRotationDeg) > 0.1) {
+    refAngle = (casterRotationDeg * Math.PI) / 180;
+  }
+
+  const cosA = Math.cos(refAngle);
+  const sinA = Math.sin(refAngle);
+
+  const resolveLocal = (modeX, offX, snapX, modeY, offY, snapY, size) => {
+    const halfW = Math.max(10, Number(size?.w || 100)) / 2;
+    const halfH = Math.max(10, Number(size?.h || 100)) / 2;
+    const lx =
+      modeX === "snap"
+        ? snapX === "right"
+          ? halfW
+          : snapX === "left"
+            ? -halfW
+            : 0
+        : (Number(offX) || 0) * offsetScaleFactor;
+    const ly =
+      modeY === "snap"
+        ? snapY === "bottom"
+          ? halfH
+          : snapY === "top"
+            ? -halfH
+            : 0
+        : (Number(offY) || 0) * offsetScaleFactor;
+    return {
+      wx: lx * cosA - ly * sinA,
+      wy: lx * sinA + ly * cosA
+    };
+  };
+
+  const startDisp = resolveLocal(
+    cfg.startPosModeX,
+    cfg.startOffsetX,
+    cfg.startSnapX,
+    cfg.startPosModeY,
+    cfg.startOffsetY,
+    cfg.startSnapY,
+    startSize
+  );
+  const endDisp = resolveLocal(
+    cfg.endPosModeX,
+    cfg.endOffsetX,
+    cfg.endSnapX,
+    cfg.endPosModeY,
+    cfg.endOffsetY,
+    cfg.endSnapY,
+    endSize
+  );
+
+  const pStart = { x: rawStart.x + startDisp.wx, y: rawStart.y + startDisp.wy };
+  const pEnd = { x: rawEnd.x + endDisp.wx, y: rawEnd.y + endDisp.wy };
+
+  const hasExplicitEndDelta =
+    (cfg.endPosModeX === "snap" ? cfg.endSnapX !== "center" : Math.abs(Number(cfg.endOffsetX || 0)) > 0.5) ||
+    (cfg.endPosModeY === "snap" ? cfg.endSnapY !== "center" : Math.abs(Number(cfg.endOffsetY || 0)) > 0.5);
+  const isStationary = cfg.startAnchor === cfg.endAnchor && !hasExplicitEndDelta;
+  const gdx = isStationary ? 0 : pEnd.x - pStart.x;
+  const gdy = isStationary ? 0 : pEnd.y - pStart.y;
+  const gdist = Math.hypot(gdx, gdy);
+  const baseAngle = !isStationary && gdist > 1 ? Math.atan2(gdy, gdx) : 0;
+  const isTranslate = !isStationary && cfg.anchorMode === "translate";
+  const isStretch = !isStationary && cfg.anchorMode !== "translate";
+
+  return {
+    pStart,
+    pEnd,
+    refAngle,
+    isStationary,
+    isStretch,
+    isTranslate,
+    dx: gdx,
+    dy: gdy,
+    dist: gdist,
+    baseAngle
+  };
+}
+
 export class CoriaWorkshopVfx {
   static _initialized = false;
   static _cache = null; // { worldId, characters: { [charKey]: { [itemKey]: config } } }
@@ -272,18 +474,10 @@ export class CoriaWorkshopVfx {
     let chosenVariant =
       (vHint && itemRecord.variants[vHint]) ||
       itemRecord.variants.default ||
-      Object.values(itemRecord.variants).find(
-        v => v?.trail?.animationId || v?.area?.animationId || v?.aura?.enabled || v?.token?.enabled
-      ) ||
+      Object.values(itemRecord.variants).find(v => variantHasConfiguredVfx(v)) ||
       null;
 
-    if (
-      !chosenVariant ||
-      (!chosenVariant.trail?.animationId &&
-        !chosenVariant.area?.animationId &&
-        !chosenVariant.aura?.enabled &&
-        !chosenVariant.token?.enabled)
-    ) {
+    if (!chosenVariant || !variantHasConfiguredVfx(chosenVariant)) {
       return null;
     }
 
@@ -292,6 +486,11 @@ export class CoriaWorkshopVfx {
       itemKey: itemRecord.itemKey || normName,
       itemName,
       variantKey: chosenVariant.variantKey || vHint || "default",
+      animations: Array.isArray(chosenVariant.animations)
+        ? chosenVariant.animations
+        : normalizeLegacyTrailAreaToClips(chosenVariant),
+      randomEnabled: Boolean(chosenVariant.randomEnabled),
+      randomPool: Array.isArray(chosenVariant.randomPool) ? chosenVariant.randomPool : [],
       trail: chosenVariant.trail || null,
       area: chosenVariant.area || null,
       aura: chosenVariant.aura || null,
@@ -463,49 +662,101 @@ export class CoriaWorkshopVfx {
     return casterCenter ? [casterCenter] : [];
   }
 
+  static _getTokenSizePx(token, fallbackPt = null) {
+    const gridSz = Math.max(20, Number(canvas?.scene?.grid?.size || 100));
+    if (token && !token.destroyed && Number(token.w) > 0 && Number(token.h) > 0) {
+      return { w: Number(token.w), h: Number(token.h) };
+    }
+    if (fallbackPt && Number.isFinite(fallbackPt.x) && Number.isFinite(fallbackPt.y) && canvas?.tokens?.placeables) {
+      const matched = canvas.tokens.placeables.find(
+        t => t && !t.destroyed && t.center && Math.hypot(t.center.x - fallbackPt.x, t.center.y - fallbackPt.y) < gridSz * 0.45
+      );
+      if (matched && Number(matched.w) > 0 && Number(matched.h) > 0) {
+        return { w: Number(matched.w), h: Number(matched.h) };
+      }
+    }
+    return { w: gridSz, h: gridSz };
+  }
+
+  static _getTokenRotationDeg(token) {
+    return Number(token?.document?.rotation ?? 0) || 0;
+  }
+
   /**
-   * Render a single VFX channel locally on Foundry's PixiJS canvas (1:1 parity with Workshop `vfx-engine.js`).
+   * Render a single VFX clip locally on Foundry's PixiJS canvas (1:1 parity with Workshop `vfx-engine.js`).
    */
-  static renderLocalChannel({ channel, config, from, to, loopGroupKey = null, actorId = "" }) {
+  static renderLocalChannel({
+    channel = "area",
+    config,
+    from,
+    to,
+    fromSize = null,
+    toSize = null,
+    fromRotationDeg = 0,
+    loopGroupKey = null,
+    actorId = ""
+  }) {
     if (!this.isVfxEnabled() || !canvas?.ready || !config) return null;
     const ticker = canvas.app?.ticker;
     if (!ticker) return null;
 
-    const scaleGridFactor = (Number(canvas.scene?.grid?.size || 100) / 70);
+    const gridSz = Math.max(20, Number(canvas.scene?.grid?.size || 100));
+    const scaleGridFactor = gridSz / 70;
     const userScale = Number(config.scale ?? 1) || 1;
     const effScale = userScale * scaleGridFactor;
     const effSpeed = Math.min(3, Math.max(0.2, Number(config.speed ?? 1) || 1));
     const effOpacity = Math.min(1, Math.max(0.05, Number(config.opacity ?? 0.92)));
     const effRot = Number(config.rotation ?? 0) || 0;
-    const effOffX = (Number(config.offsetX ?? 0) || 0) * scaleGridFactor;
-    const effOffY = (Number(config.offsetY ?? 0) || 0) * scaleGridFactor;
     const isLoop = Boolean(config.loop);
     const belowTokens = Boolean(config.belowTokens);
     const style = config.proceduralStyle || (channel === "trail" ? "bolt" : "nova");
     const mode = String(config.animationMode || "").trim();
     const mediaUrl = this.resolveMediaUrl(config.mediaUrl, config.foundryFallbackUrl);
 
-    const defaultStart = channel === "trail" ? "caster" : "target";
-    const startAnchor = config.startAnchor === "caster" || config.startAnchor === "target" ? config.startAnchor : defaultStart;
-    const endAnchor = config.endAnchor === "caster" || config.endAnchor === "target" ? config.endAnchor : "target";
-    const anchorMode = config.anchorMode === "translate" || config.anchorMode === "stretch" ? config.anchorMode : "stretch";
+    const posCfg = resolveClipPositioningConfig(config, channel);
     const casterPt = { x: Number(from?.x ?? 0), y: Number(from?.y ?? 0) };
     const targetPt = { x: Number(to?.x ?? 0), y: Number(to?.y ?? 0) };
-    const isStationary = startAnchor === endAnchor;
-    const isTranslate = !isStationary && anchorMode === "translate";
-    const isStretch = !isStationary && anchorMode !== "translate";
-    const followCasterLive = Boolean(isLoop && isStationary && startAnchor === "caster" && actorId);
+    const casterSz = {
+      w: Math.max(10, Number(fromSize?.w || gridSz)),
+      h: Math.max(10, Number(fromSize?.h || gridSz))
+    };
+    const targetSz = {
+      w: Math.max(10, Number(toSize?.w || gridSz)),
+      h: Math.max(10, Number(toSize?.h || gridSz))
+    };
+    let liveRotDeg = Number(fromRotationDeg || 0) || 0;
+
+    const initialGeom = computeDualAnchorGeometry({
+      cfg: posCfg,
+      casterPt,
+      targetPt,
+      casterSize: casterSz,
+      targetSize: targetSz,
+      casterRotationDeg: liveRotDeg,
+      offsetScaleFactor: scaleGridFactor
+    });
+
+    const isStationary = initialGeom.isStationary;
+    const isTranslate = initialGeom.isTranslate;
+    const isStretch = initialGeom.isStretch;
+    const dx = initialGeom.dx;
+    const dy = initialGeom.dy;
+    const dist = initialGeom.dist;
+    const baseAngle = initialGeom.baseAngle;
+    const followCasterLive = Boolean(isLoop && isStationary && posCfg.startAnchor === "caster" && actorId);
 
     const initialCasterToken = actorId ? this._findLiveTokenForActorId(actorId) : null;
     let trackedElevation = Number(initialCasterToken?.document?.elevation ?? 0) || 0;
 
-    const getStartEnd = () => {
+    const getGeom = () => {
       if (followCasterLive) {
         const liveTok = this._findLiveTokenForActorId(actorId);
         if (liveTok && !liveTok.destroyed) {
-          const gridSz = Number(canvas.scene?.grid?.size || 100);
           casterPt.x = Number(liveTok.x || 0) + Number(liveTok.w || gridSz) / 2;
           casterPt.y = Number(liveTok.y || 0) + Number(liveTok.h || gridSz) / 2;
+          casterSz.w = Math.max(10, Number(liveTok.w || gridSz));
+          casterSz.h = Math.max(10, Number(liveTok.h || gridSz));
+          liveRotDeg = this._getTokenRotationDeg(liveTok);
           holder.visible = !liveTok.document?.hidden && Boolean(liveTok.visible);
           if (belowTokens && holder.parent === canvas.primary) {
             const nextElev = Number(liveTok.document?.elevation ?? 0) || 0;
@@ -516,32 +767,32 @@ export class CoriaWorkshopVfx {
             }
           }
         }
+        return computeDualAnchorGeometry({
+          cfg: posCfg,
+          casterPt,
+          targetPt,
+          casterSize: casterSz,
+          targetSize: targetSz,
+          casterRotationDeg: liveRotDeg,
+          offsetScaleFactor: scaleGridFactor
+        });
       }
-      const pStart = startAnchor === "caster" ? casterPt : targetPt;
-      const pEnd = endAnchor === "caster" ? casterPt : targetPt;
-      return { pStart, pEnd };
+      return initialGeom;
     };
-
-    const initStart = startAnchor === "caster" ? casterPt : targetPt;
-    const initEnd = endAnchor === "caster" ? casterPt : targetPt;
-    const dx = initEnd.x - initStart.x;
-    const dy = initEnd.y - initStart.y;
-    const dist = Math.hypot(dx, dy);
-    const baseAngle = !isStationary && dist > 1 ? Math.atan2(dy, dx) : 0;
 
     const holder = new PIXI.Container();
     const mountedParent = this._mountVfxHolder(holder, { belowTokens, anchorToken: initialCasterToken });
     if (!mountedParent) return null;
 
     const applyHolderPos = (moveT = 0) => {
-      const { pStart } = getStartEnd();
+      const geom = getGeom();
       if (isTranslate) {
         const ct = Math.min(1, Math.max(0, moveT));
-        holder.x = pStart.x + dx * ct + effOffX;
-        holder.y = pStart.y + dy * ct + effOffY;
+        holder.x = geom.pStart.x + dx * ct;
+        holder.y = geom.pStart.y + dy * ct;
       } else {
-        holder.x = pStart.x + effOffX;
-        holder.y = pStart.y + effOffY;
+        holder.x = geom.pStart.x;
+        holder.y = geom.pStart.y;
       }
       holder.rotation = baseAngle + (effRot * Math.PI) / 180;
       holder.alpha = effOpacity;
@@ -1875,9 +2126,17 @@ export class CoriaWorkshopVfx {
     if (payload.sceneId && canvas.scene?.id && payload.sceneId !== canvas.scene.id) return;
 
     const loopKey = payload.loopGroupKey || null;
-    if (loopKey && (payload.trail?.loop || payload.area?.loop)) {
+    const hasClipsArr = Array.isArray(payload.clips);
+    const anyLoop = hasClipsArr
+      ? payload.clips.some(c => Boolean(c?.loop))
+      : Boolean(payload.trail?.loop || payload.area?.loop);
+    if (loopKey && anyLoop) {
       this.stopLoopsByKey(loopKey);
     }
+
+    const fromSize = payload.fromSize || this._getTokenSizePx(null, payload.from);
+    const toSize = payload.toSize || this._getTokenSizePx(null, payload.to);
+    const fromRotationDeg = Number(payload.fromRotationDeg || 0) || 0;
 
     const scheduleChannel = (channel, cfg, delayMs) => {
       const cleanDelay = Math.max(0, Math.round(Number(delayMs || 0)));
@@ -1889,6 +2148,9 @@ export class CoriaWorkshopVfx {
           config: cfg,
           from: payload.from,
           to: payload.to,
+          fromSize,
+          toSize,
+          fromRotationDeg,
           loopGroupKey: cfg.loop ? loopKey : null,
           actorId: payload.actorId || ""
         });
@@ -1904,18 +2166,28 @@ export class CoriaWorkshopVfx {
       }
     };
 
-    const trailDelayMs = Math.max(0, Math.round(Number(payload.trail?.delay ?? 0) || 0));
-    if (payload.trail?.animationId) {
-      scheduleChannel("trail", payload.trail, trailDelayMs);
-    }
-    if (payload.area?.animationId) {
-      const hasExplicitAreaDelay = payload.area.delay !== undefined && payload.area.delay !== null;
-      const areaDelayMs = hasExplicitAreaDelay
-        ? Math.max(0, Math.round(Number(payload.area.delay) || 0))
-        : payload.trail?.animationId && !payload.trail.loop
-          ? trailDelayMs + Math.round(300 / Math.max(0.4, Number(payload.trail.speed || 1)))
-          : 0;
-      scheduleChannel("area", payload.area, areaDelayMs);
+    if (hasClipsArr) {
+      let cumulativeDelayMs = 0;
+      for (const clip of payload.clips) {
+        if (!clip?.animationId) continue;
+        cumulativeDelayMs += Math.max(0, Math.round(Number(clip.delay ?? 0) || 0));
+        const hint = clip.startAnchor === "caster" && clip.endAnchor === "target" ? "trail" : "area";
+        scheduleChannel(hint, clip, cumulativeDelayMs);
+      }
+    } else {
+      const trailDelayMs = Math.max(0, Math.round(Number(payload.trail?.delay ?? 0) || 0));
+      if (payload.trail?.animationId) {
+        scheduleChannel("trail", payload.trail, trailDelayMs);
+      }
+      if (payload.area?.animationId) {
+        const hasExplicitAreaDelay = payload.area.delay !== undefined && payload.area.delay !== null;
+        const areaDelayMs = hasExplicitAreaDelay
+          ? Math.max(0, Math.round(Number(payload.area.delay) || 0))
+          : payload.trail?.animationId && !payload.trail.loop
+            ? trailDelayMs + Math.round(300 / Math.max(0.4, Number(payload.trail.speed || 1)))
+            : 0;
+        scheduleChannel("area", payload.area, areaDelayMs);
+      }
     }
 
     // If this cast carries a custom Workshop Aura (for spells without a dedicated ActiveEffect aura),
@@ -2111,9 +2383,8 @@ export class CoriaWorkshopVfx {
     const itemRef = item || { name: resolvedName, id: slug };
     const resolved = this.resolveItemVfxConfig(casterActor, itemRef, "default");
     const fallback = (dark ? this.getDefaultDarkBladeConfigs() : this.getDefaultArcaneBladeConfigs()).default;
-    // If the user explicitly saved a Workshop config for the blade, honor null channels (e.g. Trail intentionally cleared!)
-    const trail = resolved ? resolved.trail : fallback.trail;
-    const area = resolved ? resolved.area : fallback.area;
+    // Honor explicitly saved Workshop animations (including random pool or intentionally empty clip lists!)
+    const clips = resolved ? pickPlayableClipsForVariant(resolved) : pickPlayableClipsForVariant(fallback);
 
     const dedupeKey = `${casterActor.id}:${slug}:default`;
     const now = Date.now();
@@ -2127,17 +2398,25 @@ export class CoriaWorkshopVfx {
     if (!destinations.length) return;
 
     const fromPt = casterCenter || destinations[0];
+    const fromSize = this._getTokenSizePx(casterCenter?.token, fromPt);
+    const fromRotationDeg = this._getTokenRotationDeg(casterCenter?.token);
+
     for (const dest of destinations) {
+      const toSize = this._getTokenSizePx(dest?.token, dest);
       const payload = {
         sceneId: canvas.scene?.id || "",
         loopGroupKey: `${casterActor.id}:${slug}`,
         actorId: casterActor.id,
         itemName: resolvedName,
         variantKey: "default",
-        trail,
-        area,
+        clips,
+        trail: null,
+        area: null,
         from: { x: fromPt.x, y: fromPt.y },
-        to: { x: dest.x, y: dest.y }
+        to: { x: dest.x, y: dest.y },
+        fromSize,
+        toSize,
+        fromRotationDeg
       };
       this.playPayloadLocally(payload);
       if (game.socket) {
@@ -2159,7 +2438,9 @@ export class CoriaWorkshopVfx {
     const itemRef = { name: resolvedName, id: slug };
     const resolved = casterActor ? this.resolveItemVfxConfig(casterActor, itemRef, "movement") : null;
     const fallback = (dark ? this.getDefaultDarkBladeConfigs() : this.getDefaultArcaneBladeConfigs()).movement;
-    const area = (resolved?.variantKey === "movement" && resolved?.area) ? resolved.area : fallback.area;
+    const resolvedClips = resolved?.variantKey === "movement" ? pickPlayableClipsForVariant(resolved) : [];
+    const clips = resolvedClips.length > 0 ? resolvedClips : pickPlayableClipsForVariant(fallback);
+    const destSize = this._getTokenSizePx(destCenter?.token, destCenter);
 
     const payload = {
       sceneId: canvas.scene?.id || "",
@@ -2167,10 +2448,14 @@ export class CoriaWorkshopVfx {
       actorId: casterActor?.id || "",
       itemName: resolvedName,
       variantKey: "movement",
+      clips,
       trail: null,
-      area,
+      area: null,
       from: { x: destCenter.x, y: destCenter.y },
-      to: { x: destCenter.x, y: destCenter.y }
+      to: { x: destCenter.x, y: destCenter.y },
+      fromSize: destSize,
+      toSize: destSize,
+      fromRotationDeg: 0
     };
     this.playPayloadLocally(payload);
     if (game.socket) {
@@ -2183,30 +2468,42 @@ export class CoriaWorkshopVfx {
     const resolved = this.resolveItemVfxConfig(actor, item, variantHint);
     if (!resolved) return;
 
+    const clips = pickPlayableClipsForVariant(resolved);
+    if (clips.length === 0 && !resolved.aura?.enabled) return;
+
     // Short debounce so Attack + PostUse hooks on the same activation never double-fire
     const dedupeKey = `${actor.id}:${item.id || item.name}:${resolved.variantKey}`;
     const now = Date.now();
     if (now - (this._recentTriggers.get(dedupeKey) || 0) < 900) return;
     this._recentTriggers.set(dedupeKey, now);
 
-    const casterCenter = fromPoint || this._getActorTokenCenter(actor);
+    const actorCenter = this._getActorTokenCenter(actor);
+    const casterCenter = fromPoint || actorCenter;
     if (!casterCenter) return;
     const destinations = Array.isArray(targetPoints) && targetPoints.length > 0
       ? targetPoints
       : this._resolveTargetCenters(casterCenter);
 
+    const fromSize = this._getTokenSizePx(casterCenter?.token || actorCenter?.token, casterCenter);
+    const fromRotationDeg = this._getTokenRotationDeg(casterCenter?.token || actorCenter?.token);
+
     for (const dest of destinations) {
+      const toSize = this._getTokenSizePx(dest?.token, dest);
       const payload = {
         sceneId: canvas.scene?.id || "",
         loopGroupKey: `${actor.id}:${normalizeKey(item.name)}`,
         actorId: actor.id,
         itemName: item.name,
         variantKey: resolved.variantKey,
-        trail: resolved.trail,
-        area: resolved.area,
+        clips,
+        trail: null,
+        area: null,
         aura: resolved.aura || null,
         from: { x: casterCenter.x, y: casterCenter.y },
-        to: { x: dest.x, y: dest.y }
+        to: { x: dest.x, y: dest.y },
+        fromSize,
+        toSize,
+        fromRotationDeg
       };
 
       this.playPayloadLocally(payload);
@@ -3093,7 +3390,8 @@ export class CoriaWorkshopVfx {
     }
 
     const syncDelay = Math.max(0, Math.round(Number(params.tokenConfig?.attackSyncDelayMs ?? 320) || 0));
-    if (params.trail?.animationId || params.area?.animationId) {
+    const hasClips = Array.isArray(params.clips) && params.clips.some(c => Boolean(c?.animationId));
+    if (hasClips || params.trail?.animationId || params.area?.animationId) {
       const fireFollowup = () => {
         this.playPayloadLocally({
           sceneId: params.sceneId,
@@ -3101,10 +3399,14 @@ export class CoriaWorkshopVfx {
           actorId: params.actorId || "",
           itemName: params.itemName || "",
           variantKey: "default",
-          trail: params.trail || null,
-          area: params.area || null,
+          clips: hasClips ? params.clips : undefined,
+          trail: hasClips ? null : (params.trail || null),
+          area: hasClips ? null : (params.area || null),
           from: fromPt,
-          to: toPt
+          to: toPt,
+          fromSize: params.fromSize || this._getTokenSizePx(rig?.token, fromPt),
+          toSize: params.toSize || this._getTokenSizePx(null, toPt),
+          fromRotationDeg: Number(params.fromRotationDeg || 0) || 0
         });
       };
       if (syncDelay <= 0) {
@@ -3133,10 +3435,16 @@ export class CoriaWorkshopVfx {
     const defaults = this.getDefaultSummonConfigs(summonType);
     const tokenConfig = this.resolveSummonTokenConfig(caster, summonType);
 
-    // Honor saved Workshop Trail & Area (including intentionally cleared channels); fall back to HD defaults only if never configured!
-    const hasCustomChannels = Boolean(resolved && (resolved.trail || resolved.area));
-    const trail = hasCustomChannels ? resolved.trail : defaults.trail;
-    const area = hasCustomChannels ? resolved.area : defaults.area;
+    const resolvedClips = resolved ? pickPlayableClipsForVariant(resolved) : [];
+    const hasCustomClips = Boolean(
+      resolved &&
+        (resolvedClips.length > 0 ||
+          resolved.randomEnabled ||
+          (Array.isArray(resolved.animations) && resolved.animations.length > 0) ||
+          resolved.trail ||
+          resolved.area)
+    );
+    const clips = hasCustomClips ? resolvedClips : pickPlayableClipsForVariant(defaults);
 
     const fromPt = summonToken.center
       ? { x: summonToken.center.x, y: summonToken.center.y }
@@ -3144,6 +3452,9 @@ export class CoriaWorkshopVfx {
     const toPt =
       targetPoint ||
       (targetToken?.center ? { x: targetToken.center.x, y: targetToken.center.y } : { x: fromPt.x + 100, y: fromPt.y });
+    const fromSize = this._getTokenSizePx(summonToken, fromPt);
+    const toSize = this._getTokenSizePx(targetToken, toPt);
+    const fromRotationDeg = this._getTokenRotationDeg(summonToken);
 
     const params = {
       sceneId: canvas.scene?.id || "",
@@ -3153,10 +3464,14 @@ export class CoriaWorkshopVfx {
       itemName,
       loopGroupKey: `${caster?.id || "summon"}:${summonType}`,
       tokenConfig,
-      trail,
-      area,
+      clips,
+      trail: null,
+      area: null,
       from: fromPt,
-      to: toPt
+      to: toPt,
+      fromSize,
+      toSize,
+      fromRotationDeg
     };
 
     this.playSummonAttackLocally(params);
