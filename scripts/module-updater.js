@@ -326,12 +326,36 @@ export class CoriaModuleUpdater {
   }
 
   /**
+   * Returns true when Foundry VTT is hosted on the Coria Cloud Server (`coriaworkshop.com/coria-foundry/...`),
+   * where the Orchestrator updates `altarion-aitusa` automatically from GitHub before every session start.
+   */
+  static isCloudManagedServer() {
+    try {
+      const host = String(window.location?.hostname || "").toLowerCase();
+      const path = String(window.location?.pathname || "").toLowerCase();
+      if (host === "coriaworkshop.com" || host === "www.coriaworkshop.com") return true;
+      if (path.startsWith("/coria-foundry")) return true;
+    } catch (_e) {
+      // ignore
+    }
+    return false;
+  }
+
+  /**
    * Triggered automatically after all module syncs finish on startup (GM ONLY).
+   * Automatically skipped on Coria Cloud Server because the VM updates the module before boot.
    */
   static async checkForUpdatesOnStartup() {
     if (!game.user?.isGM) return;
     if (this._startupChecked) return;
     this._startupChecked = true;
+
+    if (this.isCloudManagedServer()) {
+      console.log(
+        "[Altarion & Aitusa] Servidor Coria Cloud detectado — atualizações do módulo são automáticas na nuvem (pop-up manual de início desativado)."
+      );
+      return;
+    }
 
     let enabled = true;
     try {
@@ -343,6 +367,171 @@ export class CoriaModuleUpdater {
 
     await this.waitForAllStartupSyncs();
     await this.checkForUpdates({ manual: false });
+  }
+
+  /**
+   * On-demand Patch Notes viewer accessible to ALL users (GM & Players) via the Foundry Esc menu.
+   * Uses `/api/foundry/patch-notes` when running on Coria Cloud, with automatic GitHub fallback.
+   */
+  static async openPatchNotesDialog() {
+    const local = this.getLocalModuleInfo();
+    const isCloud = this.isCloudManagedServer();
+    const containerId = `coria-patchnotes-body-${foundry.utils.randomID()}`;
+
+    const dlg = createV2Dialog(
+      {
+        title: "Patch Notes — Altarion & Aitusa",
+        content: `
+          <div id="${containerId}" style="padding:6px 2px; color:#f8fafc; font-size:0.86rem;">
+            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:24px 12px; text-align:center;">
+              <i class="fas fa-scroll fa-pulse" style="font-size:1.9rem; color:#f6d58c;"></i>
+              <div style="font-weight:700;">Carregando Patch Notes...</div>
+              <div style="font-size:0.78rem; color:#94a3b8;">
+                Versão instalada: <strong>v${foundry.utils.escapeHTML(local.version)}</strong>${
+                  local.patchId ? ` (${foundry.utils.escapeHTML(local.patchId)})` : ""
+                }
+              </div>
+            </div>
+          </div>
+        `,
+        buttons: {
+          close: {
+            icon: '<i class="fas fa-times"></i>',
+            label: "Fechar",
+            default: true
+          }
+        },
+        default: "close"
+      },
+      { width: 600 }
+    );
+    await dlg.render(true);
+
+    setTimeout(async () => {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+
+      try {
+        let entries = [];
+        let versionLabel = local.version;
+        let patchLabel = local.patchId;
+
+        if (isCloud) {
+          try {
+            const res = await fetch("/api/foundry/patch-notes", {
+              method: "GET",
+              credentials: "include",
+              cache: "no-store",
+              headers: { Accept: "application/json" }
+            });
+            if (res.ok) {
+              const data = await res.json().catch(() => null);
+              if (data && Array.isArray(data.patchNotes) && data.patchNotes.length > 0) {
+                if (data.version) versionLabel = String(data.version);
+                if (data.patchId) patchLabel = String(data.patchId);
+                entries = data.patchNotes.map(n => {
+                  const bodyLines = String(n.body || "")
+                    .replace(/\r\n/g, "\n")
+                    .split("\n")
+                    .map(l => l.trim())
+                    .filter((l, idx, arr) => l.length > 0 || (idx > 0 && idx < arr.length - 1));
+                  return {
+                    shortSha: String(n.sha || "").slice(0, 7),
+                    dateDisplay: this.formatCommitDatePtBr(n.date || ""),
+                    title: String(n.title || "Atualização do Módulo"),
+                    bodyLines,
+                    htmlUrl: n.sha
+                      ? `https://github.com/${local.repoOwner}/${local.repoName}/commit/${n.sha}`
+                      : ""
+                  };
+                });
+              }
+            }
+          } catch (_e) {
+            // fallback to GitHub below
+          }
+        }
+
+        if (entries.length === 0) {
+          const commitsUrl = `https://api.github.com/repos/${local.repoOwner}/${local.repoName}/commits?sha=${encodeURIComponent(
+            local.branch
+          )}&per_page=12`;
+          const commitsData = await this.fetchJsonNoCache(commitsUrl, 10000);
+          const list = Array.isArray(commitsData) ? commitsData : [];
+          entries = list.map(c => {
+            const sha = String(c?.sha || "");
+            const { title, bodyLines } = this.parseCommitMessage(c?.commit?.message || "");
+            return {
+              shortSha: sha.slice(0, 7),
+              dateDisplay: this.formatCommitDatePtBr(c?.commit?.committer?.date || c?.commit?.author?.date || ""),
+              title,
+              bodyLines,
+              htmlUrl: c?.html_url || `https://github.com/${local.repoOwner}/${local.repoName}/commit/${sha}`
+            };
+          });
+        }
+
+        const cardsHtml = entries
+          .map(
+            (c, idx) => `
+              <div style="margin-bottom:10px; padding:10px 12px; border-radius:8px; background:rgba(15, 23, 42, 0.85); border:1px solid ${
+                idx === 0 ? "rgba(234, 179, 8, 0.55)" : "rgba(148, 163, 184, 0.25)"
+              }; border-left:4px solid ${idx === 0 ? "#eab308" : "#60a5fa"};">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; padding-bottom:5px; border-bottom:1px solid rgba(148, 163, 184, 0.2);">
+                  <strong style="color:${idx === 0 ? "#fde68a" : "#bae6fd"}; font-size:0.88rem;">
+                    <i class="fas fa-code-branch"></i> ${foundry.utils.escapeHTML(c.title)}
+                  </strong>
+                  <span style="font-size:0.74rem; color:#94a3b8;">
+                    ${
+                      c.htmlUrl
+                        ? `<a href="${foundry.utils.escapeHTML(c.htmlUrl)}" target="_blank" rel="noopener" style="color:#7dd3fc; text-decoration:none;">#${foundry.utils.escapeHTML(c.shortSha)}</a>`
+                        : c.shortSha
+                          ? `#${foundry.utils.escapeHTML(c.shortSha)}`
+                          : ""
+                    }
+                    ${c.dateDisplay ? ` &bull; ${foundry.utils.escapeHTML(c.dateDisplay)}` : ""}
+                  </span>
+                </div>
+                <div style="font-size:0.82rem;">
+                  ${this.renderCommitBodyHtml(c.bodyLines)}
+                </div>
+              </div>
+            `
+          )
+          .join("");
+
+        const cloudPill = isCloud
+          ? `<span style="display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px; background:rgba(20, 83, 45, 0.5); border:1px solid rgba(74, 222, 128, 0.45); color:#86efac; font-size:0.72rem; font-weight:700;">
+               <i class="fas fa-cloud"></i> Atualização Automática na Nuvem
+             </span>`
+          : "";
+
+        container.innerHTML = `
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:8px; background:linear-gradient(135deg, rgba(30, 27, 46, 0.92), rgba(15, 23, 42, 0.92)); border:1px solid rgba(234, 179, 8, 0.4);">
+              <div>
+                <div style="font-weight:700; color:#fef08a; font-size:0.95rem;">
+                  Altarion &amp; Aitusa &mdash; v${foundry.utils.escapeHTML(versionLabel)}
+                </div>
+                <div style="font-size:0.77rem; color:#cbd5e1; margin-top:2px;">
+                  Patch instalado: <strong>${foundry.utils.escapeHTML(patchLabel || `v${versionLabel}`)}</strong>
+                </div>
+              </div>
+              ${cloudPill}
+            </div>
+            <div style="max-height:380px; overflow-y:auto; padding-right:4px;">
+              ${cardsHtml || `<p style="color:#94a3b8; text-align:center; padding:16px 0;">Nenhuma nota de atualização encontrada.</p>`}
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        container.innerHTML = `
+          <div style="padding:12px; border-radius:8px; background:rgba(127, 29, 29, 0.35); border:1px solid rgba(248, 113, 113, 0.5); color:#fecaca;">
+            <strong>Não foi possível carregar as Patch Notes:</strong> ${foundry.utils.escapeHTML(err?.message || "Erro de rede")}
+          </div>
+        `;
+      }
+    }, 50);
   }
 
   /**

@@ -6,6 +6,13 @@
     "CompanionBadge": "Dragon Companion: Aitusa (Size: {size}, Level {level})",
     "SyncButton": "Sync Features",
     "SyncSuccess": "Successfully synchronized Altarion & Aitusa character sheets!",
+    "CloudMenu": {
+      "SwitchToOfficial": "Fechar Clone e Abrir Mesa Oficial",
+      "SwitchToClone": "Fechar Mesa Oficial e Abrir Clone",
+      "SyncClone": "Sincronizar Clone com Mesa Oficial",
+      "PatchNotes": "Patch Notes — Altarion & Aitusa",
+      "BackToWorkshop": "Abrir Coria Workshop (Nova Aba)"
+    },
     "Settings": {
       "AltarionName": "Altarion Actor Name",
       "AltarionNameHint": "Exact name of the Dragon Rider character sheet in FoundryVTT.",

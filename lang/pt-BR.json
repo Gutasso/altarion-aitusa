@@ -6,6 +6,13 @@
     "CompanionBadge": "Companheiro Dragão: Aitusa (Tamanho: {size}, Nível {level})",
     "SyncButton": "Sincronizar Recursos de Classe",
     "SyncSuccess": "Recursos das fichas de Altarion e Aitusa sincronizados com sucesso!",
+    "CloudMenu": {
+      "SwitchToOfficial": "Fechar Clone e Abrir Mesa Oficial",
+      "SwitchToClone": "Fechar Mesa Oficial e Abrir Clone",
+      "SyncClone": "Sincronizar Clone com Mesa Oficial",
+      "PatchNotes": "Patch Notes — Altarion & Aitusa",
+      "BackToWorkshop": "Abrir Coria Workshop (Nova Aba)"
+    },
     "Settings": {
       "AltarionName": "Nome do Ator (Cavaleiro)",
       "AltarionNameHint": "Nome exato da ficha do Cavaleiro de Dragão Altarion no FoundryVTT.",

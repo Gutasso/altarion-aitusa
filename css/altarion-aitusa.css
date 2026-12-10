@@ -4151,7 +4151,8 @@
 body.coria-hub-menu-open #coria-echoes-floating-btn,
 body.coria-hub-menu-open #coria-plague-floating-btn,
 body.coria-hub-menu-open #flinn-portent-floating-btn,
-body.coria-hub-menu-open #coria-workshop-floating-btn {
+body.coria-hub-menu-open #coria-workshop-floating-btn,
+body.coria-hub-menu-open #coria-cloud-sync-floating-btn {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -4160,7 +4161,8 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
 #coria-echoes-floating-btn,
 #coria-plague-floating-btn,
 #flinn-portent-floating-btn,
-#coria-workshop-floating-btn {
+#coria-workshop-floating-btn,
+#coria-cloud-sync-floating-btn {
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
@@ -4169,7 +4171,8 @@ body.coria-hub-menu-open #coria-workshop-floating-btn {
 #coria-echoes-floating-btn.coria-floating-dragging,
 #coria-plague-floating-btn.coria-floating-dragging,
 #flinn-portent-floating-btn.coria-floating-dragging,
-#coria-workshop-floating-btn.coria-floating-dragging {
+#coria-workshop-floating-btn.coria-floating-dragging,
+#coria-cloud-sync-floating-btn.coria-floating-dragging {
   cursor: grabbing !important;
   transition: none !important;
   transform: scale(1.06) !important;
@@ -4213,6 +4216,7 @@ body.coria-workshop-fullscreen-open #coria-echoes-floating-btn,
 body.coria-workshop-fullscreen-open #coria-plague-floating-btn,
 body.coria-workshop-fullscreen-open #flinn-portent-floating-btn,
 body.coria-workshop-fullscreen-open #coria-workshop-floating-btn,
+body.coria-workshop-fullscreen-open #coria-cloud-sync-floating-btn,
 body.coria-workshop-fullscreen-open #coria-hub-floating-btn {
   display: none !important;
   visibility: hidden !important;
@@ -4973,6 +4977,157 @@ body.coria-workshop-fullscreen-open #coria-hub-floating-btn {
   flex-shrink: 0;
   text-align: right;
   font-weight: 700;
+}
+
+/* ============================================================================
+ * Coria Foundry Cloud — Clone Sync Floating Button, Esc Menu & Transition Screen
+ * ============================================================================ */
+
+#coria-cloud-sync-floating-btn {
+  position: fixed;
+  bottom: 218px;
+  left: 15px;
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, rgba(16, 42, 67, 0.96), rgba(15, 23, 42, 0.98));
+  border: 2px solid #38bdf8;
+  border-radius: 50%;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 12px rgba(56, 189, 248, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2147483640;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+#coria-cloud-sync-floating-btn i {
+  color: #bae6fd;
+  font-size: 20px;
+  transition: transform 0.35s ease;
+}
+
+#coria-cloud-sync-floating-btn:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.92);
+}
+
+#coria-cloud-sync-floating-btn:hover i {
+  transform: rotate(120deg);
+}
+
+#coria-cloud-sync-floating-btn .coria-cloud-sync-badge {
+  display: none;
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.95);
+}
+
+#coria-cloud-sync-floating-btn.is-out-of-sync {
+  border-color: #fbbf24;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 16px rgba(251, 191, 36, 0.65);
+}
+
+#coria-cloud-sync-floating-btn.is-out-of-sync .coria-cloud-sync-badge {
+  display: block;
+  animation: coriaCloudPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes coriaCloudPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.22); opacity: 0.78; }
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-official {
+  border-color: rgba(234, 179, 8, 0.55) !important;
+  color: #fef08a !important;
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-clone {
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  color: #bae6fd !important;
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-sync {
+  border-color: rgba(74, 222, 128, 0.45) !important;
+  color: #bbf7d0 !important;
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-notes {
+  border-color: rgba(229, 184, 105, 0.45) !important;
+  color: #fde68a !important;
+}
+
+#coria-cloud-transition-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at top, rgba(31, 25, 45, 0.96) 0%, rgba(10, 8, 16, 0.98) 70%);
+  backdrop-filter: blur(8px);
+}
+
+.coria-cloud-transition-card {
+  width: 100%;
+  max-width: 520px;
+  padding: 28px;
+  border-radius: 14px;
+  text-align: center;
+  background: rgba(23, 19, 32, 0.96);
+  border: 1px solid rgba(200, 164, 100, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+  color: #f3ece0;
+}
+
+.coria-cloud-transition-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 14px;
+  background: rgba(200, 164, 100, 0.16);
+  color: #f6d58c;
+  border: 1px solid rgba(200, 164, 100, 0.42);
+}
+
+.coria-cloud-transition-spinner {
+  width: 42px;
+  height: 42px;
+  margin: 4px auto 16px;
+  border-radius: 50%;
+  border: 3px solid rgba(200, 164, 100, 0.22);
+  border-top-color: #f59e0b;
+  animation: coriaCloudSpin 0.9s linear infinite;
+}
+
+@keyframes coriaCloudSpin {
+  to { transform: rotate(360deg); }
+}
+
+.coria-cloud-transition-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.32rem;
+  color: #fef3c7;
+  border: none;
+}
+
+.coria-cloud-transition-card p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #c4b5a0;
+  line-height: 1.5;
 }
 
 

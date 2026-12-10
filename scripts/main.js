@@ -15,6 +15,7 @@ import { CoriaAttunementSlots } from "./attunement-slots.js";
 import { CoriaChatTabs } from "./chat-tabs.js";
 import { CoriaResonantArcana } from "./resonant-arcana.js";
 import { CoriaModuleUpdater } from "./module-updater.js";
+import { CoriaCloudSyncManager } from "./cloud-sync-manager.js";
 import { CoriaWorkshopBridge } from "./workshop-bridge.js";
 import { CoriaWorkshopVfx } from "./workshop-vfx.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
@@ -340,6 +341,7 @@ Hooks.once("init", () => {
   CoriaChatTabs.init();
   CoriaResonantArcana.init();
   CoriaModuleUpdater.init();
+  CoriaCloudSyncManager.init();
   CoriaWorkshopBridge.init();
   CoriaWorkshopVfx.init();
   setupCoriaHubFloatingButtonGuard();
@@ -396,6 +398,10 @@ Hooks.once("ready", async () => {
       openAttunementSlots: (actor) => CoriaAttunementSlots.openAttunementSlotsDialog(actor),
       reconcilePartyUserAssignments: (opts = { silent: false }) => reconcilePartyUserAssignments(opts),
       checkForUpdates: () => CoriaModuleUpdater.checkForUpdates({ manual: true }),
+      openPatchNotes: () => CoriaModuleUpdater.openPatchNotesDialog(),
+      openCloneSyncDialog: () => CoriaCloudSyncManager.openCloneSyncDialog(),
+      openSwitchWorldDialog: (mode) => CoriaCloudSyncManager.openSwitchWorldDialog(mode),
+      getCloudStatus: () => CoriaCloudSyncManager.refreshCloudStatus({ silent: true }),
       openWorkshop: () => CoriaWorkshopBridge.openWorkshop(),
       syncWorkshopWorld: (opts = { silent: false }) => CoriaWorkshopBridge.syncCurrentWorldToWorkshop(opts),
       refreshWorkshopVfxCache: (opts = { notify: true }) => CoriaWorkshopVfx.refreshCache(opts)
