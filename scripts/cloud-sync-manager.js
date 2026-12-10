@@ -77,7 +77,7 @@ export class CoriaCloudSyncManager {
     try {
       const host = String(window.location?.hostname || "").toLowerCase();
       const path = String(window.location?.pathname || "").toLowerCase();
-      if (host === "coriaworkshop.com" || host === "www.coriaworkshop.com") return true;
+      if (host === "coriaworkshop.com" || host === "www.coriaworkshop.com" || host === "mesa.coriaworkshop.com") return true;
       if (path.startsWith("/coria-foundry")) return true;
     } catch (_e) {
       // ignore
@@ -214,7 +214,7 @@ export class CoriaCloudSyncManager {
       enabled: () => CoriaCloudSyncManager.isCloudHosted(),
       onClick: function () {
         this.close();
-        window.open("/", "_blank", "noopener");
+        window.open("https://coriaworkshop.com/", "_blank", "noopener");
       }
     };
   }

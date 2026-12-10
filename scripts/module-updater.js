@@ -333,7 +333,7 @@ export class CoriaModuleUpdater {
     try {
       const host = String(window.location?.hostname || "").toLowerCase();
       const path = String(window.location?.pathname || "").toLowerCase();
-      if (host === "coriaworkshop.com" || host === "www.coriaworkshop.com") return true;
+      if (host === "coriaworkshop.com" || host === "www.coriaworkshop.com" || host === "mesa.coriaworkshop.com") return true;
       if (path.startsWith("/coria-foundry")) return true;
     } catch (_e) {
       // ignore

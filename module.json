@@ -4,7 +4,7 @@
   "name": "altarion-aitusa",
   "title": "Altarion & Aitusa - Dragon Rider",
   "description": "Character sheet implementation for Altarion (Dragon Rider Lvl 4 / Wizard Lvl 1) and Aitusa (Dragon Companion Lvl 4) in FoundryVTT.",
-  "version": "1.2.261210",
+  "version": "1.2.261210.2",
   "url": "https://github.com/Gutasso/altarion-aitusa",
   "manifest": "https://raw.githubusercontent.com/Gutasso/altarion-aitusa/main/module.json",
   "download": "https://github.com/Gutasso/altarion-aitusa/archive/refs/heads/main.zip",
@@ -78,7 +78,7 @@
   ],
   "flags": {
     "altarion-aitusa": {
-      "patchId": "Altarion-aitusa_Patch_261210",
+      "patchId": "Altarion-aitusa_Patch_261210_2",
       "repoOwner": "Gutasso",
       "repoName": "altarion-aitusa",
       "branch": "main"
