@@ -18,6 +18,8 @@ import { CoriaModuleUpdater } from "./module-updater.js";
 import { CoriaCloudSyncManager } from "./cloud-sync-manager.js";
 import { CoriaWorkshopBridge } from "./workshop-bridge.js";
 import { CoriaWorkshopVfx } from "./workshop-vfx.js";
+import { CoriaSmartDamageDialog } from "./smart-damage-dialog.js";
+import { CoriaGmButtonDock } from "./gm-button-dock.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
 
 function setupCoriaHubFloatingButtonGuard() {
@@ -352,6 +354,8 @@ Hooks.once("init", () => {
   CoriaCloudSyncManager.init();
   CoriaWorkshopBridge.init();
   CoriaWorkshopVfx.init();
+  CoriaSmartDamageDialog.init();
+  CoriaGmButtonDock.init();
   setupCoriaHubFloatingButtonGuard();
 });
 

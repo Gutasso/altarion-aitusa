@@ -227,7 +227,11 @@ export class CoriaWorkshopBridge {
       return;
     }
 
-    const worldId = game.world?.id || "curated-default";
+    const rawWorldId = String(game.world?.id || "").trim().toLowerCase();
+    const worldId =
+      !rawWorldId || rawWorldId === "gutaum-hub" || rawWorldId === "campanha-sla-um-nome-ai"
+        ? "campanha-sla-um-nome-ai"
+        : game.world.id;
     const isGm = Boolean(game.user?.isGM);
     const configuredUrl = getConfiguredWorkshopUrl();
 
@@ -442,8 +446,15 @@ export class CoriaWorkshopBridge {
     const probe = await this.resolveReachableBaseUrl({ force: false });
     const baseUrl = probe.ok ? probe.url : getConfiguredWorkshopUrl();
     const syncToken = getWorkshopSyncToken();
-    const worldId = game.world?.id || "foundry-world";
-    const worldTitle = game.world?.title || worldId;
+    const rawSyncWorldId = String(game.world?.id || "").trim().toLowerCase();
+    const worldId =
+      !rawSyncWorldId || rawSyncWorldId === "gutaum-hub" || rawSyncWorldId === "campanha-sla-um-nome-ai"
+        ? "campanha-sla-um-nome-ai"
+        : game.world.id;
+    const worldTitle =
+      worldId === "campanha-sla-um-nome-ai"
+        ? "Legend of Coria: Rise of the Arcane Echoes"
+        : game.world?.title || worldId;
 
     const exportedActors = [];
     const seenCharKeys = new Set();

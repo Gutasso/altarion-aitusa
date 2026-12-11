@@ -1763,6 +1763,9 @@ export class CoriaFloatingDragManager {
             this._registry.delete(key);
             continue;
           }
+          if (el.classList.contains("coria-gm-docked-btn") || el.closest("#coria-gm-dock-tray")) {
+            continue;
+          }
           const saved = all[key];
           if (saved && Number.isFinite(Number(saved.left)) && Number.isFinite(Number(saved.top))) {
             this._applyPosition(el, Number(saved.left), Number(saved.top));
@@ -1782,7 +1785,7 @@ export class CoriaFloatingDragManager {
     if (saved && Number.isFinite(Number(saved.left)) && Number.isFinite(Number(saved.top))) {
       // Defer 1 frame after insertion so offsetWidth/offsetHeight are accurate if just appended
       requestAnimationFrame(() => {
-        if (el.isConnected) {
+        if (el.isConnected && !el.classList.contains("coria-gm-docked-btn") && !el.closest("#coria-gm-dock-tray")) {
           this._applyPosition(el, Number(saved.left), Number(saved.top));
         }
       });
@@ -1819,6 +1822,9 @@ export class CoriaFloatingDragManager {
 
     el.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0) return;
+      if (el.classList.contains("coria-gm-docked-btn") || el.closest("#coria-gm-dock-tray")) return;
+      // For the GM dock wrapper itself, only allow dragging when grabbing the main pouch toggle button
+      if (el.id === "coria-gm-dock-wrapper" && ev.target?.closest?.("#coria-gm-dock-tray")) return;
       pointerId = ev.pointerId;
       startX = ev.clientX;
       startY = ev.clientY;

@@ -756,6 +756,11 @@ export class AltarionAutomationManager {
         img: "icons/magic/unholy/strike-body-life-soul-purple.webp"
       },
       {
+        id: "hex",
+        name: "Hex (+1d6 Necrotic)",
+        img: "icons/magic/control/voodoo-doll-pain-damage-red.webp"
+      },
+      {
         id: "longstrider",
         name: "Longstrider (+10 ft Speed)",
         img: "icons/equipment/feet/boots-leather-laced-brown.webp"
@@ -877,6 +882,13 @@ export class AltarionAutomationManager {
           effNameLower === "hexblade's curse" ||
           effNameLower === "hexblades curse" ||
           effNameLower.startsWith("hexblade's curse (")
+        );
+      case "hex":
+        return (
+          Boolean(flags.isHexEffect) ||
+          effNameLower === "hex" ||
+          effNameLower === "bruxaria" ||
+          effNameLower.startsWith("hex (")
         );
       case "longstrider":
         return (
@@ -1540,6 +1552,7 @@ export class AltarionAutomationManager {
             itemNameLower === "heroism" ||
             itemNameLower === "bless" ||
             itemNameLower === "longstrider" ||
+            this.isHexSpell(item) ||
             itemNameLower === "arcane armor" ||
             itemNameLower === "shadow armor" ||
             itemNameLower === "armor of agathys" ||
@@ -2350,6 +2363,12 @@ export class AltarionAutomationManager {
         await this.handleHexbladesCurseActivation(actor, item);
       }
 
+      // 0q2. Hex (Warlock — works on ALL existing & newly imported Hex spell instances):
+      //      Suppresses damage dialog on cast, applies Hex status effect to target, and adds +1d6 Necrotic on caster damage!
+      if (this.isHexSpell(item)) {
+        await this.handleHexSpellCast(actor, item, usageConfig, results, activity);
+      }
+
       // 0r. Ancestral Ward (Altarion): Auto-roll & apply Temp HP WITHOUT roll dialog + strictly deduplicated status effect!
       if (this.isAltarion(actor) && itemNameLower === "ancestral ward") {
         await this.handleAncestralWardActivation(actor, item);
@@ -2769,6 +2788,7 @@ export class AltarionAutomationManager {
           spellNameLower === "spirit guardians" ||
           spellNameLower === "altarion's echoing ward" ||
           spellNameLower === "shadow rebuke" ||
+          this.isHexSpell(item) ||
           Boolean(item.flags?.["altarion-aitusa"]?.isArcaneArmorSpell) ||
           Boolean(item.flags?.["altarion-aitusa"]?.isShadowArmorSpell) ||
           Boolean(item.flags?.["altarion-aitusa"]?.isArmorOfAgathysSpell) ||
@@ -2912,6 +2932,33 @@ export class AltarionAutomationManager {
           primaryRoll.data.kyrionHexCurse = prof;
           primaryRoll.options = primaryRoll.options || {};
           primaryRoll.options.kyrionHexbladesCurse = true;
+        }
+      }
+
+      // E3. Warlock Spell Hex: Automatically append +1d6 Necrotic whenever caster deals damage to a target with their Hex status
+      if (Array.isArray(config.rolls) && config.rolls.length > 0 && !this.isHexSpell(item)) {
+        const healingTypes = new Set(Object.keys(CONFIG.DND5E?.healingTypes || { healing: true, temphp: true }));
+        const isPureHealing = config.rolls.every(r => {
+          const t = r?.options?.type || r?.options?.types?.[0];
+          return t && healingTypes.has(t);
+        });
+        if (!isPureHealing && !config._coriaHexManuallyUnchecked) {
+          const hexTargets = this.getTargetedHexActorsForCaster(actor);
+          const alreadyHasHex = config.rolls.some(r => r?.options?.coriaHexDamage);
+          if (hexTargets.length > 0 && !alreadyHasHex) {
+            config.rolls.push({
+              parts: ["1d6"],
+              data: {},
+              situational: false,
+              options: {
+                type: "necrotic",
+                types: ["necrotic"],
+                coriaHexDamage: true,
+                coriaHexCasterId: actor.id,
+                coriaHexTargetNames: hexTargets.map(t => t.name).join(", ")
+              }
+            });
+          }
         }
       }
 
@@ -3691,6 +3738,12 @@ export class AltarionAutomationManager {
         const isConcBless = delNameLower.startsWith("concentrating") && /\bbless\b/.test(delNameLower);
         if (isConcBless) {
           await this.cleanupSpellStatusByCaster("bless", parentActor.id);
+        }
+
+        // 4e. Concentration on Hex removed: Clean up Hex status effects cast by this caster
+        const isConcHex = delNameLower.startsWith("concentrating") && /\b(?:hex|bruxaria)\b/.test(delNameLower);
+        if (isConcHex) {
+          await this.cleanupSpellStatusByCaster("hex", parentActor.id);
         }
 
         // 5. Absorb Elements removed: Guarantee temporary elemental resistance is completely removed
@@ -9217,6 +9270,12 @@ export class AltarionAutomationManager {
             if (targetActor) {
               await this._applyHexbladesCurseToTargetActor(targetActor, p);
             }
+          } else if (payload?.type === "coriaApplyHexStatus") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
+            if (targetActor) {
+              await this._applyHexToTargetActor(targetActor, p);
+            }
           } else if (payload?.type === "coriaApplyArcaneBladeStatus") {
             const p = payload.params || {};
             const targetActor = await this.resolveActorFromUuidOrId?.(p.targetUuid, p.targetActorId);
@@ -12552,6 +12611,272 @@ export class AltarionAutomationManager {
         casterActorId,
         casterActorName,
         profBonus
+      }
+    });
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  HEX (Warlock Spell — No Cast Damage Dialog, Target Status, +1d6 Necrotic) */
+  /* -------------------------------------------------------------------------- */
+
+  static isHexSpell(item) {
+    if (!item || item.type !== "spell") return false;
+    if (item.flags?.["altarion-aitusa"]?.isHexSpell) return true;
+    const n = String(item.name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/’/g, "'");
+    return n === "hex" || n === "bruxaria";
+  }
+
+  static hasHexOnTarget(targetActor, casterActor = null) {
+    if (!targetActor) return false;
+    return Boolean(
+      targetActor.effects?.some(e => {
+        if (e.disabled) return false;
+        const fl = e.flags?.["altarion-aitusa"] || {};
+        const effName = String(e.name || "").trim().toLowerCase();
+        const isHexEff =
+          Boolean(fl.isHexEffect) ||
+          Boolean(e.statuses?.has?.("hex")) ||
+          fl.statusId === "hex" ||
+          effName === "hex" ||
+          effName === "bruxaria" ||
+          effName.startsWith("hex (");
+        if (!isHexEff) return false;
+        if (casterActor && fl.casterActorId) {
+          return fl.casterActorId === casterActor.id;
+        }
+        return true;
+      })
+    );
+  }
+
+  static getTargetedHexActorsForCaster(casterActor) {
+    if (!casterActor) return [];
+    const matched = [];
+    const seen = new Set();
+
+    for (const tok of Array.from(game.user?.targets || [])) {
+      const a = tok?.actor;
+      if (!a || a.id === casterActor.id || seen.has(a.uuid || a.id)) continue;
+      if (this.hasHexOnTarget(a, casterActor)) {
+        seen.add(a.uuid || a.id);
+        matched.push(a);
+      }
+    }
+
+    // Fallback: if user didn't keep target selected, check targets captured in their recent attack roll
+    if (matched.length === 0) {
+      const lastAtk = globalThis.CoriaSmartDamageDialog?.getRecentAttackForActor?.(casterActor.id);
+      if (lastAtk && Array.isArray(lastAtk.targetUuids)) {
+        for (const uuid of lastAtk.targetUuids) {
+          const doc = typeof fromUuidSync === "function" ? fromUuidSync(uuid) : null;
+          const a = doc?.actor || (doc?.documentName === "Actor" ? doc : null);
+          if (!a || a.id === casterActor.id || seen.has(a.uuid || a.id)) continue;
+          if (this.hasHexOnTarget(a, casterActor)) {
+            seen.add(a.uuid || a.id);
+            matched.push(a);
+          }
+        }
+      }
+    }
+    return matched;
+  }
+
+  static _lastHexCastTs = new Map();
+
+  static async handleHexSpellCast(actor, item, usageConfig = null, results = null, activity = null) {
+    if (!actor || !item) return;
+
+    const now = Date.now();
+    const prevTs = this._lastHexCastTs.get(actor.id) || 0;
+    if (now - prevTs < 650) return;
+    this._lastHexCastTs.set(actor.id, now);
+
+    const slotLevel = Math.max(
+      1,
+      Number(this.getEffectiveSpellSlotLevel?.(actor, item, usageConfig, results, activity) || item.system?.level || 1)
+    );
+    const durationSeconds = slotLevel >= 5 ? 86400 : slotLevel >= 3 ? 28800 : 3600;
+    const durationLabel = slotLevel >= 5 ? "24 horas" : slotLevel >= 3 ? "8 horas" : "1 hora";
+    const casterTok = this.getActorCanvasToken(actor);
+
+    // 1. Check currently targeted non-self token first (instant apply!)
+    const preTargets = Array.from(game.user?.targets || []).filter(t => t?.actor && t.actor.id !== actor.id);
+    let targetActor = preTargets[0]?.actor || null;
+
+    // 2. If no target was selected beforehand, open a compact 90 ft Target Picker dialog
+    if (!targetActor && canvas?.ready && canvas?.tokens?.placeables?.length) {
+      const candidates = [];
+      for (const tok of canvas.tokens.placeables) {
+        if (!tok?.actor || tok.document?.hidden || tok.actor.id === actor.id) continue;
+        const dist = casterTok ? this.getTokenDistanceFt(casterTok, tok) : 0;
+        if (dist !== null && dist <= 90) {
+          candidates.push({
+            tokenId: tok.id,
+            actor: tok.actor,
+            name: tok.name || tok.actor.name,
+            img: tok.document?.texture?.src || tok.actor.img || "icons/svg/mystery-man.svg",
+            dist: dist ?? 0,
+            isHostile: Number(tok.document?.disposition ?? 0) === -1 || !tok.actor.hasPlayerOwner
+          });
+        }
+      }
+
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => {
+          if (a.isHostile !== b.isHostile) return a.isHostile ? -1 : 1;
+          return a.dist - b.dist;
+        });
+
+        const defaultId = candidates[0].tokenId;
+        const rowsHtml = candidates
+          .map(c => {
+            const checked = c.tokenId === defaultId ? "checked" : "";
+            const badge = c.isHostile
+              ? `<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(239,68,68,0.22);color:#fca5a5;">Alvo</span>`
+              : `<span style="font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(148,163,184,0.22);color:#cbd5e1;">Aliado</span>`;
+            return `
+              <label class="coria-creature-pick-row" data-token-id="${c.tokenId}" style="display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;border:1px solid rgba(192,132,252,0.4);background:rgba(15,23,42,0.82);cursor:pointer;margin-bottom:5px;">
+                <input type="radio" name="coriaHexTargetToken" value="${c.tokenId}" ${checked} />
+                <img src="${c.img}" style="width:28px;height:28px;border-radius:4px;object-fit:cover;border:1px solid rgba(192,132,252,0.45);" />
+                <span style="flex:1;font-weight:700;color:#f8fafc;">${foundry.utils.escapeHTML(c.name)}</span>
+                ${badge}
+                <span style="font-size:11px;color:#cbd5e1;">${c.dist} ft</span>
+              </label>
+            `;
+          })
+          .join("");
+
+        const chosenTokenId = await new Promise(resolve => {
+          let settled = false;
+          const finish = id => {
+            if (settled) return;
+            settled = true;
+            this.clearAllTokenHoverRings();
+            resolve(id);
+          };
+          createV2Dialog(
+            {
+              title: `Hex — Escolha o Alvo (até 90 ft)`,
+              content: `
+                <div style="padding: 6px 2px;">
+                  <p style="margin: 0 0 8px; font-size: 12px;">
+                    Escolha <strong>1 criatura em até 90 pés</strong> para amaldiçoar com <strong>Hex</strong> (${durationLabel}, Concentração):<br>
+                    &bull; Todo dano causado por <strong>${foundry.utils.escapeHTML(actor.name)}</strong> contra este alvo adiciona automaticamente <strong>+1d6 Necrótico</strong> (dobrado em críticos).
+                  </p>
+                  <div style="max-height: 280px; overflow-y: auto; padding-right: 4px;">
+                    ${rowsHtml}
+                  </div>
+                </div>
+              `,
+              render: html => {
+                const root = html instanceof HTMLElement ? html : html?.[0];
+                if (!root) return;
+                this.bindTokenHoverHighlightListeners(root, ".coria-creature-pick-row");
+              },
+              buttons: {
+                confirm: {
+                  icon: '<i class="fas fa-skull"></i>',
+                  label: "Aplicar Hex",
+                  callback: html => {
+                    const root = html instanceof HTMLElement ? html : html?.[0];
+                    const chosen = root?.querySelector('input[name="coriaHexTargetToken"]:checked')?.value || "";
+                    finish(chosen);
+                  }
+                },
+                cancel: {
+                  icon: '<i class="fas fa-times"></i>',
+                  label: "Cancelar",
+                  callback: () => finish("")
+                }
+              },
+              default: "confirm",
+              close: () => finish("")
+            },
+            { width: 440 }
+          ).render(true);
+        });
+
+        const pickedCand = candidates.find(c => c.tokenId === chosenTokenId);
+        targetActor = pickedCand?.actor || null;
+      }
+    }
+
+    if (!targetActor) {
+      ui.notifications?.warn?.("[Hex] Nenhum alvo selecionado em até 90 pés.");
+      return;
+    }
+
+    // Clear any previous Hex from this caster on other actors
+    await this.cleanupSpellStatusByCaster("hex", actor.id, [targetActor.id]);
+
+    const hexPayload = {
+      targetActorId: targetActor.id,
+      targetUuid: targetActor.uuid,
+      casterActorId: actor.id,
+      casterActorName: actor.name,
+      durationSeconds,
+      durationLabel,
+      slotLevel,
+      img: item.img || "icons/magic/control/voodoo-doll-pain-damage-red.webp"
+    };
+
+    if (targetActor.isOwner) {
+      await this._applyHexToTargetActor(targetActor, hexPayload);
+    } else if (game.socket && game.users?.activeGM) {
+      game.socket.emit("module.altarion-aitusa", {
+        type: "coriaApplyHexStatus",
+        params: hexPayload
+      });
+    } else {
+      ui.notifications?.warn?.(
+        `[Hex] Nenhum GM ativo conectado para aplicar o status em ${targetActor.name}.`
+      );
+    }
+
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `
+        <div class="coria-min-card is-purple">
+          <div class="coria-min-card-title">
+            <i class="fas fa-skull"></i>
+            <span>Hex — ${foundry.utils.escapeHTML(targetActor.name)}</span>
+          </div>
+          <div class="coria-min-card-body">
+            <strong>${foundry.utils.escapeHTML(actor.name)}</strong> amaldiçoou <strong>${foundry.utils.escapeHTML(targetActor.name)}</strong> (${durationLabel}, Concentração).<br>
+            Todo dano causado por ${foundry.utils.escapeHTML(actor.name)} contra este alvo recebe automaticamente <strong>+1d6 Necrótico</strong>.
+          </div>
+        </div>
+      `
+    });
+  }
+
+  static async _applyHexToTargetActor(
+    targetActor,
+    {
+      casterActorId = "",
+      casterActorName = "Warlock",
+      durationSeconds = 3600,
+      durationLabel = "1 hora",
+      slotLevel = 1,
+      img = "icons/magic/control/voodoo-doll-pain-damage-red.webp"
+    } = {}
+  ) {
+    if (!targetActor || !targetActor.isOwner) return;
+    await this.applyOrUpdateStatusEffect(targetActor, {
+      statusId: "hex",
+      name: `Hex (${casterActorName})`,
+      img: img || "icons/magic/control/voodoo-doll-pain-damage-red.webp",
+      description: `<p><strong>Hex (${durationLabel}, Círculo ${slotLevel}):</strong> Amaldiçoado por <strong>${foundry.utils.escapeHTML(casterActorName)}</strong>. Sempre que ${foundry.utils.escapeHTML(casterActorName)} causar dano a esta criatura, <strong>+1d6 de dano Necrótico</strong> é adicionado automaticamente à fórmula de dano.</p>`,
+      changes: [],
+      durationSeconds,
+      extraFlags: {
+        isHexEffect: true,
+        casterActorId,
+        casterActorName,
+        slotLevel
       }
     });
   }

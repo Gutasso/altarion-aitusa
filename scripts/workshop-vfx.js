@@ -620,13 +620,21 @@ export class CoriaWorkshopVfx {
     return this._stampLocalAssetUrl(s);
   }
 
+  static _getEffectiveWorkshopWorldId() {
+    const rawId = String(game.world?.id || "").trim().toLowerCase();
+    if (!rawId || rawId === "gutaum-hub" || rawId === "campanha-sla-um-nome-ai") {
+      return "campanha-sla-um-nome-ai";
+    }
+    return game.world.id;
+  }
+
   static _getVfxStorageKey(worldId) {
-    return `coria-workshop-vfx-cache-v1:${worldId || "curated-default"}`;
+    return `coria-workshop-vfx-cache-v1:${worldId || "campanha-sla-um-nome-ai"}`;
   }
 
   static _hydrateCacheFromLocalStorage() {
     try {
-      const worldId = game.world?.id || "curated-default";
+      const worldId = this._getEffectiveWorkshopWorldId();
       const raw = localStorage.getItem(this._getVfxStorageKey(worldId));
       if (!raw) return false;
       const parsed = JSON.parse(raw);
@@ -639,7 +647,7 @@ export class CoriaWorkshopVfx {
   }
 
   static async refreshCache({ notify = false } = {}) {
-    const worldId = game.world?.id || "curated-default";
+    const worldId = this._getEffectiveWorkshopWorldId();
     if (typeof globalThis.CoriaWorkshopBridge?.resolveReachableBaseUrl === "function") {
       await globalThis.CoriaWorkshopBridge.resolveReachableBaseUrl({ force: false }).catch(() => {});
     }
@@ -936,20 +944,39 @@ export class CoriaWorkshopVfx {
     return casterCenter ? [casterCenter] : [];
   }
 
+  static _computeTokenScaleFactor(token, wPx = 0, hPx = 0) {
+    const gridSz = Math.max(20, Number(canvas?.scene?.grid?.size || 100));
+    const actorSizeKey = String(token?.actor?.system?.traits?.size || "").toLowerCase();
+    const docW = Number(token?.document?.width || 0);
+    const docH = Number(token?.document?.height || 0);
+    const gridCells = Math.max(docW, docH, wPx > 0 ? wPx / gridSz : 0, hPx > 0 ? hPx / gridSz : 0);
+    if (gridCells > 1.05) return gridCells; // Large=2, Huge=3, Gargantuan=4 (or custom footprint)
+    if (actorSizeKey === "tiny" || (gridCells > 0 && gridCells <= 0.6)) return 0.5;
+    if (actorSizeKey === "sm") return 0.71;
+    if (actorSizeKey === "lg") return 2.0;
+    if (actorSizeKey === "huge") return 3.0;
+    if (actorSizeKey === "grg") return 4.0;
+    return Math.max(0.25, gridCells || 1);
+  }
+
   static _getTokenSizePx(token, fallbackPt = null) {
     const gridSz = Math.max(20, Number(canvas?.scene?.grid?.size || 100));
     if (token && !token.destroyed && Number(token.w) > 0 && Number(token.h) > 0) {
-      return { w: Number(token.w), h: Number(token.h) };
+      const w = Number(token.w);
+      const h = Number(token.h);
+      return { w, h, scaleFactor: this._computeTokenScaleFactor(token, w, h) };
     }
     if (fallbackPt && Number.isFinite(fallbackPt.x) && Number.isFinite(fallbackPt.y) && canvas?.tokens?.placeables) {
       const matched = canvas.tokens.placeables.find(
         t => t && !t.destroyed && t.center && Math.hypot(t.center.x - fallbackPt.x, t.center.y - fallbackPt.y) < gridSz * 0.45
       );
       if (matched && Number(matched.w) > 0 && Number(matched.h) > 0) {
-        return { w: Number(matched.w), h: Number(matched.h) };
+        const w = Number(matched.w);
+        const h = Number(matched.h);
+        return { w, h, scaleFactor: this._computeTokenScaleFactor(matched, w, h) };
       }
     }
-    return { w: gridSz, h: gridSz };
+    return { w: gridSz, h: gridSz, scaleFactor: 1 };
   }
 
   static _getTokenRotationDeg(token) {
@@ -976,7 +1003,26 @@ export class CoriaWorkshopVfx {
 
     const gridSz = Math.max(20, Number(canvas.scene?.grid?.size || 100));
     const scaleGridFactor = gridSz / 70;
-    const userScale = Number(config.scale ?? 1) || 1;
+    const posCfg = resolveClipPositioningConfig(config, channel);
+    const casterSz = {
+      w: Math.max(10, Number(fromSize?.w || gridSz)),
+      h: Math.max(10, Number(fromSize?.h || gridSz))
+    };
+    const targetSz = {
+      w: Math.max(10, Number(toSize?.w || gridSz)),
+      h: Math.max(10, Number(toSize?.h || gridSz))
+    };
+    const dynamicTokenScale = config.scaleByTokenSize
+      ? Math.max(
+          0.25,
+          Number(
+            posCfg.startAnchor === "caster"
+              ? fromSize?.scaleFactor ?? Math.max(casterSz.w, casterSz.h) / gridSz
+              : toSize?.scaleFactor ?? Math.max(targetSz.w, targetSz.h) / gridSz
+          ) || 1
+        )
+      : 1;
+    const userScale = (Number(config.scale ?? 1) || 1) * dynamicTokenScale;
     const effScale = userScale * scaleGridFactor;
     const effSpeed = Math.min(3, Math.max(0.2, Number(config.speed ?? 1) || 1));
     const effOpacity = Math.min(1, Math.max(0.05, Number(config.opacity ?? 0.92)));
@@ -987,17 +1033,8 @@ export class CoriaWorkshopVfx {
     const mode = String(config.animationMode || "").trim();
     const mediaUrl = this.resolveMediaUrl(config.mediaUrl, config.foundryFallbackUrl);
 
-    const posCfg = resolveClipPositioningConfig(config, channel);
     const casterPt = { x: Number(from?.x ?? 0), y: Number(from?.y ?? 0) };
     const targetPt = { x: Number(to?.x ?? 0), y: Number(to?.y ?? 0) };
-    const casterSz = {
-      w: Math.max(10, Number(fromSize?.w || gridSz)),
-      h: Math.max(10, Number(fromSize?.h || gridSz))
-    };
-    const targetSz = {
-      w: Math.max(10, Number(toSize?.w || gridSz)),
-      h: Math.max(10, Number(toSize?.h || gridSz))
-    };
     let liveRotDeg = Number(fromRotationDeg || 0) || 0;
 
     const initialGeom = computeDualAnchorGeometry({
