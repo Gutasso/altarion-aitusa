@@ -7,19 +7,35 @@
  * icons (eliminating Chrome third-party cookie warnings) and converts legacy `feat` Resonant Arcana cards to `equipment`.
  */
 
-import {
-  PARTY_JSON_DATA,
-  PARTY_JSON_SYNC_VERSION,
-  EXTERNAL_IMG_MIGRATION_MAP
-} from "./party-json-data.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync } from "./sync-guard.js";
 
 const MODULE_ID = "altarion-aitusa";
+const PARTY_JSON_SYNC_VERSION = 3;
 const FALLBACK_CARD_IMG = "icons/sundries/gaming/rune-card.webp";
 const FLINN_GRIMOIRE_TOPHAT_IMG = "modules/altarion-aitusa/flinn_icons/arcane-grimoire-tophat.jpg";
 
+// Lightweight inline map so item migration never needs to download the 746 KB `party-json-data.js`
+// unless an actor genuinely needs a full/incremental JSON sync or legacy card conversion!
+const INLINE_EXTERNAL_IMG_MAP = {
+  "https://cdn.5e.tools/2024/img/items/DMG/Bag%20of%20Holding.webp": "icons/containers/bags/coinpouch-cloth-purple.webp",
+  "https://cdn.5e.tools/2024/img/items/DMG/Cloak%20of%20Protection.webp": "icons/equipment/back/cloak-collared-blue-gold.webp",
+  "https://raw.githubusercontent.com/5etools-mirror-2/5etools-img/main/items/DMG/Sending%20Stones.webp": "icons/commodities/gems/gem-faceted-oval-blue.webp",
+  "https://raw.githubusercontent.com/5etools-mirror-2/5etools-img/main/backgrounds/BMT/Rewarded.webp": "icons/sundries/flags/banner-blue.webp",
+  "https://raw.githubusercontent.com/5etools-mirror-2/5etools-img/main/backgrounds/BMT/Ruined.webp": "icons/environment/settlement/graveyard-tombstone-night.webp",
+  "https://raw.githubusercontent.com/5etools-mirror-2/5etools-img/main/items/PHB/Trinket%20(PHB).webp": "icons/commodities/treasure/brooch-crown-gold.webp",
+  "360_F_539323090_rgemn9ld3PWY4BTQ7X2Gz9gxHIblEjld.jpg": "icons/sundries/gaming/rune-card.webp"
+};
+
 export class PartyJsonSyncManager {
   static _syncInFlight = new Set();
+  static _dataModPromise = null;
+
+  static async _loadPartyJsonData() {
+    if (!this._dataModPromise) {
+      this._dataModPromise = import("./party-json-data.js");
+    }
+    return await this._dataModPromise;
+  }
 
   static init() {
     globalThis.PartyJsonSyncManager = this;
@@ -39,8 +55,8 @@ export class PartyJsonSyncManager {
 
   static _sanitizeItemImg(img, itemName = "") {
     const s = String(img || "").trim();
-    if (s && EXTERNAL_IMG_MIGRATION_MAP[s]) {
-      return EXTERNAL_IMG_MIGRATION_MAP[s];
+    if (s && INLINE_EXTERNAL_IMG_MAP[s]) {
+      return INLINE_EXTERNAL_IMG_MAP[s];
     }
     const nameLow = String(itemName || "").toLowerCase();
     if (!s || s === "360_F_539323090_rgemn9ld3PWY4BTQ7X2Gz9gxHIblEjld.jpg") {
@@ -58,7 +74,7 @@ export class PartyJsonSyncManager {
     return s;
   }
 
-  static _getResonantCardTemplate(itemName = "") {
+  static async _getResonantCardTemplate(itemName = "") {
     const low = String(itemName || "").trim().toLowerCase();
     if (!low.startsWith("card of the resonant arcana")) return null;
     let charKey = null;
@@ -68,6 +84,7 @@ export class PartyJsonSyncManager {
     else if (low.includes("strength")) charKey = "kyrion";
     else if (low.includes("the moon") || low.includes("(moon)")) charKey = "parva";
     if (!charKey) return null;
+    const { PARTY_JSON_DATA } = await this._loadPartyJsonData();
     const entry = (PARTY_JSON_DATA[charKey]?.items || []).find(x =>
       String(x.doc?.name || "").trim().toLowerCase().startsWith("card of the resonant arcana")
     );
@@ -113,11 +130,24 @@ export class PartyJsonSyncManager {
         if (item.system?.attunement !== "required") patch["system.attunement"] = "required";
         if (item.system?.type?.value !== "trinket") patch["system.type.value"] = "trinket";
 
-        const tpl = this._getResonantCardTemplate(item.name);
+        // Only load the 746 KB template dataset if this card actually lacks required properties/activities/flags
+        const curMax = String(item.system?.uses?.max || "");
+        const curRec = Array.isArray(item.system?.uses?.recovery) ? item.system.uses.recovery : [];
+        const existingActs = item.toObject().system?.activities || {};
+        const curDesc = String(item.system?.description?.value || "");
+        const needsCardTemplate =
+          curMax !== "1" ||
+          curRec.length === 0 ||
+          curRec[0]?.period !== "lr" ||
+          Object.keys(existingActs).length === 0 ||
+          /If the target success against the save/i.test(curDesc) ||
+          /\bIlusion\b/.test(curDesc) ||
+          !item.flags?.[MODULE_ID]?.isResonantArcanaCard ||
+          !item.flags?.[MODULE_ID]?.resonantArcanaKey;
+
+        const tpl = needsCardTemplate ? await this._getResonantCardTemplate(item.name) : null;
         if (tpl) {
           // Ensure 1/LR uses (preserving spent!)
-          const curMax = String(item.system?.uses?.max || "");
-          const curRec = Array.isArray(item.system?.uses?.recovery) ? item.system.uses.recovery : [];
           if (curMax !== "1" || curRec.length === 0 || curRec[0]?.period !== "lr") {
             patch["system.uses"] = {
               spent: Math.min(1, Math.max(0, Number(item.system?.uses?.spent || 0))),
@@ -129,7 +159,6 @@ export class PartyJsonSyncManager {
           // Ensure utility activity exists
           const tplActs = tpl.system?.activities || {};
           const tplActId = Object.keys(tplActs)[0];
-          const existingActs = item.toObject().system?.activities || {};
           if (tplActId && !existingActs[tplActId]) {
             const nextActs = foundry.utils.deepClone(tplActs);
             for (const oldKey of Object.keys(existingActs)) {
@@ -139,7 +168,6 @@ export class PartyJsonSyncManager {
           }
 
           // Fix typo in The Hierophant description ("If the target success against the save" -> "succeeds", "Ilusion" -> "Illusion")
-          const curDesc = String(item.system?.description?.value || "");
           if (/If the target success against the save/i.test(curDesc) || /\bIlusion\b/.test(curDesc)) {
             patch["system.description.value"] = curDesc
               .replace(/If the target success against the save/gi, "If the target succeeds against the save")
@@ -198,7 +226,7 @@ export class PartyJsonSyncManager {
           i => i.type === "equipment" && String(i.name || "").trim().toLowerCase() === nameLow
         );
         if (!alreadyEquip) {
-          const tpl = this._getResonantCardTemplate(oldFeat.name);
+          const tpl = await this._getResonantCardTemplate(oldFeat.name);
           if (tpl) {
             const clone = foundry.utils.deepClone(tpl);
             clone.system.uses.spent = Math.min(1, Math.max(0, Number(oldFeat.system?.uses?.spent || 0)));
@@ -382,13 +410,15 @@ export class PartyJsonSyncManager {
     if (!actor || !actor.isOwner || isIgnoredBackupActor(actor)) return null;
     const charKey = this.getCharKeyForActor(actor);
     if (!charKey) return null;
-    const data = PARTY_JSON_DATA[charKey];
-    if (!data) return null;
 
     const syncedVer = Number(actor.getFlag(MODULE_ID, "partyJsonSyncVersion") || 0);
     if (!force && syncedVer >= PARTY_JSON_SYNC_VERSION) {
       return { actorName: actor.name, charKey, skipped: true };
     }
+
+    const { PARTY_JSON_DATA } = await this._loadPartyJsonData();
+    const data = PARTY_JSON_DATA[charKey];
+    if (!data) return null;
 
     // If upgrading from v1 -> v2 (actor already synced once), run item migration + ensure Resonant Arcana card
     // exists in Inventory WITHOUT overwriting currency or professions progress!

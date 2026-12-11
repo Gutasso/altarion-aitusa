@@ -39,6 +39,107 @@ export class FeatureSyncManager {
     return this._syncing.has(actorId);
   }
 
+  static getModuleVersion() {
+    return String(game.modules?.get("altarion-aitusa")?.version || "dev");
+  }
+
+  static _getWorldSyncState() {
+    try {
+      if (game?.settings?.settings?.has("altarion-aitusa.worldSyncState")) {
+        return foundry.utils.deepClone(game.settings.get("altarion-aitusa", "worldSyncState") || {});
+      }
+    } catch (_e) {}
+    return {};
+  }
+
+  static async _setWorldSyncStatePatch(patch) {
+    if (!game?.user?.isGM) return;
+    try {
+      if (!game?.settings?.settings?.has("altarion-aitusa.worldSyncState")) return;
+      const cur = this._getWorldSyncState();
+      const next = { ...cur, ...patch };
+      await game.settings.set("altarion-aitusa", "worldSyncState", next);
+    } catch (_e) {}
+  }
+
+  /**
+   * Deterministic state signature for Altarion so login skips heavy Plutonium conversions & DB writes
+   * whenever Altarion was already synced for this module version & current class/companion/echo state.
+   */
+  static getAltarionSyncSignature(actor, aitusaActor = null) {
+    if (!actor) return "";
+    const modVer = this.getModuleVersion();
+    const drClass = actor.items.find(
+      i => i.type === "class" && (i.system?.identifier === "dragon-rider" || i.name?.trim().toLowerCase() === "dragon rider")
+    );
+    const wizClass = actor.items.find(
+      i =>
+        i.type === "class" &&
+        (i.flags?.["altarion-aitusa"]?.isSecondaryClass ||
+          i.system?.identifier === "wizard" ||
+          i.name?.trim().toLowerCase() === "wizard")
+    );
+    const drLvl = Number(drClass?.system?.levels || 0);
+    const wizLvl = Number(wizClass?.system?.levels || 0);
+    const aitLvl = Number(aitusaActor?.items?.find(i => i.type === "class")?.system?.levels || 4);
+    const drSub = Boolean(
+      actor.items.some(
+        i => i.type === "subclass" && (i.system?.classIdentifier === "dragon-rider" || i.name?.trim().toLowerCase() === "ancestral magic")
+      )
+    );
+    const wizSub = Boolean(
+      actor.items.some(
+        i =>
+          i.type === "subclass" &&
+          (i.system?.classIdentifier === "wizard" ||
+            i.system?.identifier === "abjuration" ||
+            i.name?.trim().toLowerCase() === "school of abjuration")
+      )
+    );
+    const unlocked = Array.isArray(actor.getFlag("altarion-aitusa", "unlockedArcaneEchoes"))
+      ? [...actor.getFlag("altarion-aitusa", "unlockedArcaneEchoes")].map(s => String(s).toLowerCase()).sort().join(",")
+      : "abjurer";
+    const hasWpn = drLvl < 3 || actor.items.some(i => i.type === "weapon" && (i.flags?.["altarion-aitusa"]?.isAncestralWeapon || i.name?.trim().toLowerCase() === "ancestral weapon"));
+    const hasRace = actor.items.some(i => i.type === "race");
+    const hasEchoWard = actor.items.some(i => i.type === "spell" && i.name?.trim().toLowerCase().replace(/’/g, "'") === "altarion's echoing ward");
+    const hasArcArmor = actor.items.some(i => i.type === "spell" && i.name?.trim().toLowerCase() === "arcane armor");
+    const hasBulwark = actor.items.some(i => i.type === "spell" && i.name?.trim().toLowerCase() === "abjuration bulwark");
+    const hasArcBlade = actor.items.some(i => i.type === "spell" && i.name?.trim().toLowerCase() === "arcane blade");
+    return `v:${modVer}|dr:${drLvl}|wiz:${wizLvl}|ait:${aitLvl}|ds:${drSub ? 1 : 0}|ws:${wizSub ? 1 : 0}|ec:${unlocked}|c:${hasWpn ? 1 : 0}${hasRace ? 1 : 0}${hasEchoWard ? 1 : 0}${hasArcArmor ? 1 : 0}${hasBulwark ? 1 : 0}${hasArcBlade ? 1 : 0}`;
+  }
+
+  /**
+   * Deterministic state signature for Aitusa so login skips heavy Plutonium conversions & DB writes
+   * whenever Aitusa was already synced for this module version, Dragon level & Altarion's eligible spells.
+   */
+  static getAitusaSyncSignature(actor, altarionActor = null) {
+    if (!actor) return "";
+    const modVer = this.getModuleVersion();
+    const dgClass = actor.items.find(
+      i => i.type === "class" && (i.system?.identifier === "dragon" || i.name?.trim().toLowerCase() === "dragon")
+    );
+    const dgLvl = Number(dgClass?.system?.levels || actor.system?.details?.level || 0);
+    const dgSub = Boolean(
+      actor.items.some(
+        i => i.type === "subclass" && (i.system?.classIdentifier === "dragon" || i.name?.trim().toLowerCase() === "ancestral magic")
+      )
+    );
+    const hasRace = actor.items.some(i => i.type === "race");
+    let altSpellSig = "none";
+    if (altarionActor) {
+      const names = [];
+      for (const sp of altarionActor.items || []) {
+        if (sp.type === "spell" && this.isSpellEligibleForDraconicFocus(sp)) {
+          names.push(String(sp.name || "").trim().toLowerCase());
+        }
+      }
+      names.sort();
+      altSpellSig = `${names.length}:${names.join(",")}`;
+    }
+    const aitSpellCount = (actor.items || []).filter(i => i.type === "spell").length;
+    return `v:${modVer}|dg:${dgLvl}|ds:${dgSub ? 1 : 0}|rc:${hasRace ? 1 : 0}|asc:${aitSpellCount}|alt:${altSpellSig}`;
+  }
+
   /**
    * Extract an array of plain advancement objects from an item's advancement field
    * (compatible with both dnd5e 5.x Object/TypedObjectField and dnd5e 3.x/4.x ArrayField).
@@ -443,32 +544,64 @@ export class FeatureSyncManager {
    * class features (converted via Plutonium) into the `altarion-aitusa.subclasses` Compendium pack.
    * For non-GM users, populates the cached Compendium UUID maps directly from the pack in read-only mode.
    */
-  static async ensureCompendiumContent() {
+  static async ensureCompendiumContent({ force = false } = {}) {
     try {
       const modulePack = game.packs.get("altarion-aitusa.subclasses");
       if (!modulePack) return;
 
-      // Non-GM users cannot mutate Compendium packs, so read existing seeded UUIDs in read-only mode
-      if (!game.user?.isGM) {
-        const roDocs = await modulePack.getDocuments();
+      // Fast read-only index hydration (~2ms, ZERO Plutonium calls, ZERO pack unlock/lock DB writes!)
+      const populateFromIndex = async () => {
+        const idx = await modulePack.getIndex({
+          fields: ["flags.altarion-aitusa", "type", "name", "system.identifier"]
+        });
         this._wizardFeatureUuidsByLevel = { 1: [], 3: [], 18: [], 20: [] };
         this._abjurationFeatureUuidsByLevel = { 2: [], 6: [], 10: [], 14: [] };
-        for (const d of roDocs) {
-          if (d.flags?.["altarion-aitusa"]?.otherPlayersCompendiumFeat) continue;
-          const fKey = String(d.flags?.["altarion-aitusa"]?.featureKey || "");
-          const lvl = Number(d.flags?.["altarion-aitusa"]?.levelRequired || 0);
+        this._abjurationSubclassUuid = null;
+        let wizCount = 0;
+        let abjCount = 0;
+        for (const entry of idx) {
+          const fl = entry.flags?.["altarion-aitusa"] || {};
+          if (fl.otherPlayersCompendiumFeat) continue;
+          const uuid = modulePack.getUuid ? modulePack.getUuid(entry._id) : `Compendium.${modulePack.collection}.Item.${entry._id}`;
+          const fKey = String(fl.featureKey || "");
+          const lvl = Number(fl.levelRequired || 0);
           if (fKey.startsWith("wizard:class:") && this._wizardFeatureUuidsByLevel[lvl]) {
-            if (!this._wizardFeatureUuidsByLevel[lvl].includes(d.uuid)) {
-              this._wizardFeatureUuidsByLevel[lvl].push(d.uuid);
+            if (!this._wizardFeatureUuidsByLevel[lvl].includes(uuid)) {
+              this._wizardFeatureUuidsByLevel[lvl].push(uuid);
+              wizCount++;
             }
           } else if (fKey.startsWith("wizard:abjuration:") && this._abjurationFeatureUuidsByLevel[lvl]) {
-            if (!this._abjurationFeatureUuidsByLevel[lvl].includes(d.uuid)) {
-              this._abjurationFeatureUuidsByLevel[lvl].push(d.uuid);
+            if (!this._abjurationFeatureUuidsByLevel[lvl].includes(uuid)) {
+              this._abjurationFeatureUuidsByLevel[lvl].push(uuid);
+              abjCount++;
             }
-          } else if (d.type === "subclass" && (d.name === "School of Abjuration" || d.system?.identifier === "abjuration")) {
-            this._abjurationSubclassUuid = d.uuid;
+          } else if (
+            entry.type === "subclass" &&
+            (entry.name === "School of Abjuration" || entry.system?.identifier === "abjuration")
+          ) {
+            this._abjurationSubclassUuid = uuid;
           }
         }
+        return { size: idx.size, wizCount, abjCount, hasSubclass: Boolean(this._abjurationSubclassUuid) };
+      };
+
+      const indexSummary = await populateFromIndex();
+
+      // Non-GM users cannot mutate Compendium packs -> already hydrated in ~2ms via read-only index!
+      if (!game.user?.isGM) {
+        return;
+      }
+
+      // Fast-path skip for GMs when compendium was already seeded for this module version & pack contents are intact!
+      const expectedCompSig = `v:${this.getModuleVersion()}|n:${indexSummary.size}|w:${indexSummary.wizCount}|a:${indexSummary.abjCount}|s:${indexSummary.hasSubclass ? 1 : 0}`;
+      const worldSyncState = this._getWorldSyncState();
+      if (
+        !force &&
+        worldSyncState.compendiumSig === expectedCompSig &&
+        indexSummary.hasSubclass &&
+        indexSummary.wizCount >= 3 &&
+        indexSummary.abjCount >= 4
+      ) {
         return;
       }
 
@@ -616,12 +749,16 @@ export class FeatureSyncManager {
           }
 
           await modulePack.getIndex({
-            fields: ["system.identifier", "system.classIdentifier", "system.source"]
+            fields: ["system.identifier", "system.classIdentifier", "system.source", "flags.altarion-aitusa", "type", "name"]
           });
         } finally {
           if (wasLocked) await modulePack.configure({ locked: true });
         }
       });
+
+      const finalSummary = await populateFromIndex();
+      const finalCompSig = `v:${this.getModuleVersion()}|n:${finalSummary.size}|w:${finalSummary.wizCount}|a:${finalSummary.abjCount}|s:${finalSummary.hasSubclass ? 1 : 0}`;
+      await this._setWorldSyncStatePatch({ compendiumSig: finalCompSig });
     } catch (err) {
       console.warn("[Altarion & Aitusa] Could not seed 2014 Wizard / Abjuration content into compendium:", err);
     }
@@ -1852,6 +1989,17 @@ export class FeatureSyncManager {
   static async syncAltarion(actor, { force = false } = {}) {
     if (!actor || isIgnoredBackupActor(actor) || this._syncing.has(actor.id)) return;
     if (!force && (this._syncCooldownUntil.get(actor.id) || 0) > Date.now()) return;
+
+    const aitusaNamePre = game.settings.get("altarion-aitusa", "aitusaName") || "Aitusa";
+    const aitusaPre = game.actors.find(
+      a => !isIgnoredBackupActor(a) && a.name?.trim().toLowerCase() === aitusaNamePre.trim().toLowerCase()
+    );
+    const expectedSig = this.getAltarionSyncSignature(actor, aitusaPre);
+    if (!force && expectedSig && actor.getFlag("altarion-aitusa", "lastFullSyncSig") === expectedSig) {
+      SecondaryClassManager.refreshActor(actor);
+      return;
+    }
+
     this._syncing.add(actor.id);
 
     try {
@@ -2394,6 +2542,12 @@ export class FeatureSyncManager {
 
       // 5. Refresh actor derived data so Primary Level & Proficiency Bonus are exact
       SecondaryClassManager.refreshActor(actor);
+      const finalSyncSig = this.getAltarionSyncSignature(actor, aitusaActor);
+      if (actor.isOwner && finalSyncSig && actor.getFlag("altarion-aitusa", "lastFullSyncSig") !== finalSyncSig) {
+        try {
+          await actor.setFlag("altarion-aitusa", "lastFullSyncSig", finalSyncSig);
+        } catch (_e) {}
+      }
       if (actor.sheet?.rendered) actor.sheet.render(false);
 
       ui.notifications.info(
@@ -2413,6 +2567,14 @@ export class FeatureSyncManager {
   static async syncAitusa(actor, { force = false } = {}) {
     if (!actor || isIgnoredBackupActor(actor) || this._syncing.has(actor.id)) return;
     if (!force && (this._syncCooldownUntil.get(actor.id) || 0) > Date.now()) return;
+
+    const altarionPre = game.actors.find(a => SecondaryClassManager.isAltarion(a));
+    const expectedSig = this.getAitusaSyncSignature(actor, altarionPre);
+    if (!force && expectedSig && actor.getFlag("altarion-aitusa", "lastFullSyncSig") === expectedSig) {
+      SecondaryClassManager.refreshActor(actor);
+      return;
+    }
+
     this._syncing.add(actor.id);
 
     try {
@@ -2589,6 +2751,12 @@ export class FeatureSyncManager {
         slotUpdates["flags.altarion-aitusa.syncedSpellMax"] = newMaxByLvl;
         await actor.update(slotUpdates);
         SecondaryClassManager.refreshActor(actor);
+      }
+      const finalAitusaSig = this.getAitusaSyncSignature(actor, altarionActor);
+      if (actor.isOwner && finalAitusaSig && actor.getFlag("altarion-aitusa", "lastFullSyncSig") !== finalAitusaSig) {
+        try {
+          await actor.setFlag("altarion-aitusa", "lastFullSyncSig", finalAitusaSig);
+        } catch (_e) {}
       }
       if (actor.sheet?.rendered) actor.sheet.render(false);
 

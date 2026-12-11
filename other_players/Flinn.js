@@ -291,6 +291,8 @@ export class FlinnManager {
         if (!shouldThisClientRunAutoSync(null)) return;
         const flinn = this.getFlinnActor();
         if (flinn && shouldThisClientRunAutoSync(flinn)) {
+          const expectedSig = OtherPlayersBase.getPersistentSyncSignature(flinn, this);
+          if (expectedSig && flinn.getFlag(MODULE_ID, "lastFullSyncSig") === expectedSig) return;
           await this.ensureSpiritualWeaponConfigured(flinn);
           await this.ensureHarnessDivinePowerConfigured(flinn);
           await this.ensureAidSpellConfigured(flinn);

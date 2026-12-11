@@ -329,6 +329,14 @@ Hooks.once("init", () => {
     default: {}
   });
 
+  game.settings.register("altarion-aitusa", "worldSyncState", {
+    name: "World Sync Fingerprint State",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: {}
+  });
+
   // Initialize Secondary Class mechanics, Aura Engine, Roll Ledger, Advanced Automations, Arcane Plague,
   // Party JSON Sync, Attunement Slots, Dual Chat Tabs & Resonant Arcana Cards
   SecondaryClassManager.init();
@@ -404,7 +412,19 @@ Hooks.once("ready", async () => {
       getCloudStatus: () => CoriaCloudSyncManager.refreshCloudStatus({ silent: true }),
       openWorkshop: () => CoriaWorkshopBridge.openWorkshop(),
       syncWorkshopWorld: (opts = { silent: false }) => CoriaWorkshopBridge.syncCurrentWorldToWorkshop(opts),
-      refreshWorkshopVfxCache: (opts = { notify: true }) => CoriaWorkshopVfx.refreshCache(opts)
+      refreshWorkshopVfxCache: (opts = { notify: true }) => CoriaWorkshopVfx.refreshCache(opts),
+      forceFullSync: async () => {
+        await FeatureSyncManager.ensureCompendiumContent({ force: true });
+        const alt = game.actors.find(a => matchesAltarionName(a.name));
+        const ait = game.actors.find(a => matchesAitusaName(a.name));
+        if (alt?.isOwner) await FeatureSyncManager.syncAltarion(alt, { force: true });
+        if (ait?.isOwner) await FeatureSyncManager.syncAitusa(ait, { force: true });
+        if (globalThis.OtherPlayersBase?.syncAllOtherPlayers) {
+          await globalThis.OtherPlayersBase.syncAllOtherPlayers({ force: true });
+        }
+        await PartyJsonSyncManager.syncAllPartyActors({ force: true, silent: false });
+        ui.notifications?.info?.("[Altarion & Aitusa] Sincronização completa forçada concluída!");
+      }
     };
   }
 

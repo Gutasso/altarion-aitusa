@@ -74,18 +74,43 @@ export class OtherPlayersBase {
     return `${primIdent}:${primLvl}|${secIdent}:${secLvl}|sc:${subCount}|rc:${raceCount}`;
   }
 
+  static getModuleVersion() {
+    return String(game.modules?.get(MODULE_ID)?.version || "dev");
+  }
+
+  static getPersistentSyncSignature(actor, handler = null) {
+    const lvlSig = this.getActorLevelSignature(actor, handler);
+    if (!lvlSig) return "";
+    return `v:${this.getModuleVersion()}|${lvlSig}`;
+  }
+
   /**
-   * Run a character synchronization exclusively per actor with post-sync cooldown & signature tracking,
-   * guaranteeing zero re-entrant or infinite sync loops.
+   * Run a character synchronization exclusively per actor with persistent actor-flag & cooldown tracking,
+   * guaranteeing zero redundant Plutonium conversions on login and zero re-entrant/infinite sync loops.
    */
   static async runExclusiveSync(actor, handler, syncFn, { force = false } = {}) {
     if (!actor || !handler || typeof syncFn !== "function") return;
     if (this._syncingActors.has(actor.id)) return;
 
     const currentSig = this.getActorLevelSignature(actor, handler);
+    const persistentSig = this.getPersistentSyncSignature(actor, handler);
     const lastSig = this._lastSyncedLevelSig.get(actor.id);
     const inCooldown = (this._syncCooldownUntil.get(actor.id) || 0) > Date.now();
     if (!force && inCooldown && lastSig && currentSig === lastSig) {
+      return;
+    }
+
+    // Fast-path skip: if this actor was ALREADY synced for the current module version & class/race levels,
+    // skip 100% of Plutonium loading, compendium caching, and DB writes (~0ms on login)!
+    if (
+      !force &&
+      persistentSig &&
+      actor.getFlag(MODULE_ID, "lastFullSyncSig") === persistentSig &&
+      !(actor.items?.invalidDocumentIds?.size > 0)
+    ) {
+      this._lastSyncedLevelSig.set(actor.id, currentSig);
+      this._autoSyncedOnSheetOpen.add(actor.id);
+      this.refreshActor(actor);
       return;
     }
 
@@ -110,6 +135,12 @@ export class OtherPlayersBase {
       await syncFn();
 
       this._lastSyncedLevelSig.set(actor.id, this.getActorLevelSignature(actor, handler));
+      const finalPersistentSig = this.getPersistentSyncSignature(actor, handler);
+      if (actor.isOwner && finalPersistentSig && actor.getFlag(MODULE_ID, "lastFullSyncSig") !== finalPersistentSig) {
+        try {
+          await actor.setFlag(MODULE_ID, "lastFullSyncSig", finalPersistentSig);
+        } catch (_e) {}
+      }
     } catch (err) {
       console.error(`[Other Players] Error synchronizing ${actor.name}:`, err);
     } finally {
@@ -445,9 +476,9 @@ export class OtherPlayersBase {
     console.log("[Other Players] Initialized Secondary Class, Dual-Race & Plutonium Sync for Parva, Kyrion, and Flinn.");
   }
 
-  static async syncAllOtherPlayers() {
+  static async syncAllOtherPlayers({ force = false } = {}) {
     if (!game?.actors) return;
-    if (!shouldThisClientRunAutoSync(null)) return;
+    if (!force && !shouldThisClientRunAutoSync(null)) return;
     for (const actor of game.actors) {
       if (isIgnoredBackupActor(actor)) continue;
       if (actor.isOwner && actor.items?.invalidDocumentIds?.size > 0) {
@@ -467,7 +498,7 @@ export class OtherPlayersBase {
           a.isOwner
       );
       for (const actor of matchingActors) {
-        await handler.sync(actor);
+        await handler.sync(actor, { force });
       }
     }
   }

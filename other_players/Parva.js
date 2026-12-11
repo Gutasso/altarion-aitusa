@@ -104,6 +104,8 @@ export class ParvaManager {
               String(a.name || "").trim().toLowerCase().startsWith(`${this.CHARACTER_NAME.toLowerCase()} `))
         );
         if (parva && shouldThisClientRunAutoSync(parva)) {
+          const expectedSig = OtherPlayersBase.getPersistentSyncSignature(parva, this);
+          if (expectedSig && parva.getFlag("altarion-aitusa", "lastFullSyncSig") === expectedSig) return;
           await this.ensureTentacleOfTheDeepsConfigured(parva);
         }
       } catch (_e) {

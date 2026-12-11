@@ -620,6 +620,24 @@ export class CoriaWorkshopVfx {
     return this._stampLocalAssetUrl(s);
   }
 
+  static _getVfxStorageKey(worldId) {
+    return `coria-workshop-vfx-cache-v1:${worldId || "curated-default"}`;
+  }
+
+  static _hydrateCacheFromLocalStorage() {
+    try {
+      const worldId = game.world?.id || "curated-default";
+      const raw = localStorage.getItem(this._getVfxStorageKey(worldId));
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (parsed?.characters && !this._cache) {
+        this._cache = parsed;
+        return true;
+      }
+    } catch (_e) {}
+    return false;
+  }
+
   static async refreshCache({ notify = false } = {}) {
     const worldId = game.world?.id || "curated-default";
     if (typeof globalThis.CoriaWorkshopBridge?.resolveReachableBaseUrl === "function") {
@@ -652,11 +670,18 @@ export class CoriaWorkshopVfx {
         if (res.ok) {
           const data = await res.json();
           if (data?.characters) {
+            const prevJson = this._cache ? JSON.stringify(this._cache) : "";
+            const nextJson = JSON.stringify(data);
             this._cache = data;
             try {
-              globalThis.CoriaAuraEngine?.syncAllSceneAuras?.();
-              this.syncAllSummonTokens();
-            } catch (_e) {}
+              localStorage.setItem(this._getVfxStorageKey(worldId), nextJson);
+            } catch (_lsErr) {}
+            if (prevJson !== nextJson) {
+              try {
+                globalThis.CoriaAuraEngine?.syncAllSceneAuras?.();
+                this.syncAllSummonTokens();
+              } catch (_e) {}
+            }
             if (notify) {
               ui.notifications?.info?.(
                 `[Coria Workshop VFX] Animações, Auras e Tokens atualizados para o world "${worldId}"!`
@@ -3740,8 +3765,9 @@ export class CoriaWorkshopVfx {
 
   static _registerHooks() {
     Hooks.once("ready", () => {
-      // Non-blocking background fetch of Workshop VFX configurations
-      setTimeout(() => this.refreshCache({ notify: false }), 2200);
+      // Hydrate last known VFX instantly from localStorage (0ms!), then refresh silently in background
+      this._hydrateCacheFromLocalStorage();
+      setTimeout(() => this.refreshCache({ notify: false }), 3500);
       setTimeout(() => this.syncAllSummonTokens(), 600);
 
       // Listen for multi-client VFX broadcast on existing module socket

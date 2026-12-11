@@ -126,6 +126,8 @@ export class KyrionManager {
           return n === "kyrion" || n.startsWith("kyrion ");
         });
         if (kyrion && shouldThisClientRunAutoSync(kyrion)) {
+          const expectedSig = OtherPlayersBase.getPersistentSyncSignature(kyrion, this);
+          if (expectedSig && kyrion.getFlag("altarion-aitusa", "lastFullSyncSig") === expectedSig) return;
           await this.syncCustomSpells(kyrion);
           await this.syncSpecialShadowFeatures(kyrion);
           await globalThis.AltarionAutomationManager?.ensureKyrionDarkVitalityEffect?.(kyrion);

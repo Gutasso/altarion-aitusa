@@ -12962,7 +12962,6 @@ export class AltarionAutomationManager {
    */
   static async handleArcaneBladeTokenMove(tokenDoc, { prevX = null, prevY = null, destX = null, destY = null, options = null } = {}) {
     if (!tokenDoc?.actor || !canvas?.ready || !canvas?.scene) return;
-    if (options?.teleport === true) return;
 
     const targetActor = tokenDoc.actor;
     const matchingEffects = (targetActor.effects || []).filter(
@@ -12973,6 +12972,15 @@ export class AltarionAutomationManager {
           e.flags?.["altarion-aitusa"]?.statusId === "dark-blade-sheathed")
     );
     if (!matchingEffects.length) return;
+
+    // Foundry v13-safe teleport detection without accessing deprecated `DatabaseUpdateOperation#teleport` getter!
+    const isTeleport = Boolean(
+      options?.action === "teleport" ||
+        options?.isTeleport === true ||
+        (options?.movement && Object.values(options.movement).some(m => m?.action === "teleport")) ||
+        options?.passed?.waypoints?.some?.(w => w?.action === "teleport")
+    );
+    if (isTeleport) return;
 
     const gridSize = Number(canvas.scene?.grid?.size || 100);
     const rx = Number.isFinite(destX) ? destX : Number(tokenDoc._source?.x ?? tokenDoc.x ?? 0);
