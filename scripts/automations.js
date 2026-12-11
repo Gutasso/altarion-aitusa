@@ -1564,6 +1564,7 @@ export class AltarionAutomationManager {
             Boolean(item.flags?.["altarion-aitusa"]?.isSpiritualWeaponSpell))) ||
         (item.type === "feat" &&
           (itemNameLower === "tentacle of the deeps" ||
+            itemNameLower === "shadow summoning" ||
             itemNameLower === "ancestral ward" ||
             itemNameLower === "hexblade's curse" ||
             itemNameLower === "hexblades curse" ||
@@ -2330,6 +2331,19 @@ export class AltarionAutomationManager {
         await this.handleSummonTokenPlacement(actor, item, {
           summonType: "tentacle-of-the-deeps",
           slotLevel: 1
+        });
+      }
+
+      // 0k-2. Shadow Summoning (Kyrion): Open Shadow Horde in Summon Selection mode -> interactive grid placement!
+      if (
+        item.type === "feat" &&
+        (itemNameLower === "shadow summoning" ||
+          Boolean(item.flags?.["altarion-aitusa"]?.isShadowSummoningFeat))
+      ) {
+        globalThis.CoriaShadowHorde?.openHordeDialog?.({
+          mode: "summon",
+          caster: actor,
+          item
         });
       }
 
@@ -8737,8 +8751,16 @@ export class AltarionAutomationManager {
             <button type="button" class="coria-min-card-btn-secondary kyrion-storage-chat-btn" data-actor-id="${kyrion?.id || ""}" data-delta="-1">
               <i class="fas fa-trash-alt"></i> Release (-1)
             </button>
+            <button type="button" class="coria-min-card-btn-secondary kyrion-open-horde-chat-btn">
+              <i class="fas fa-ghost"></i> Shadow Horde
+            </button>
           </div>
         `;
+        div.querySelector(".kyrion-open-horde-chat-btn")?.addEventListener("click", ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          globalThis.CoriaShadowHorde?.openHordeDialog?.({ mode: "browse", caster: kyrion });
+        });
         for (const btn of div.querySelectorAll(".kyrion-storage-chat-btn")) {
           btn.addEventListener("click", async (ev) => {
             ev.preventDefault();
@@ -9171,6 +9193,16 @@ export class AltarionAutomationManager {
 
       const origOnClickLeft2 = tokenClass.prototype._onClickLeft2;
       tokenClass.prototype._onClickLeft2 = function (event) {
+        const shadowTokenData = this.document?.flags?.["altarion-aitusa"]?.shadowHordeToken;
+        if (
+          shadowTokenData?.isShadowHordeToken &&
+          (game.user?.isGM || this.actor?.isOwner || globalThis.CoriaShadowHorde?.isKyrionController?.())
+        ) {
+          event?.preventDefault?.();
+          event?.stopPropagation?.();
+          globalThis.CoriaShadowHorde?.openShadowTokenActionDialog?.(this);
+          return;
+        }
         const summonData =
           this.document?.flags?.["altarion-aitusa"]?.summonData ||
           this.actor?.flags?.["altarion-aitusa"]?.summonData;
@@ -10299,8 +10331,22 @@ export class AltarionAutomationManager {
    */
   static buildSummonOutcomeCardHtml(ctx, { attackMsgId = "", cardMsgId = "", isHit = false, isCrit = false, total = 10, nat = 10, effAc = 10, sourceLabel = "" } = {}) {
     const isTentacle = ctx.summonType === "tentacle-of-the-deeps";
+    const isShadow = ctx.summonType === "shadow-horde" || ctx.theme === "shadow";
     const damageRolled = Boolean(ctx.damageRolled && Number(ctx.appliedDamage || 0) > 0);
     const damageTotal = Number(ctx.appliedDamage || 0);
+    const doubleDice = f => String(f || "1d8").replace(/(\d+)d(\d+)/gi, (_m, c, faces) => `${Number(c) * 2}d${faces}`);
+
+    const partsList =
+      Array.isArray(ctx.damageParts) && ctx.damageParts.length > 0
+        ? ctx.damageParts
+        : [{ formula: ctx.damageFormula || "1d8", type: ctx.damageType || "force", typeLabel: ctx.damageTypeLabel || "Force" }];
+    const displayDamageButtonLabel = partsList
+      .map(p => `${isCrit ? doubleDice(p.formula) : p.formula} ${p.typeLabel || ""}`.trim())
+      .join(" + ");
+    const combinedTypeLabel =
+      partsList.length > 1
+        ? partsList.map(p => p.typeLabel).filter(Boolean).join(" / ")
+        : ctx.damageTypeLabel || partsList[0]?.typeLabel || "Force";
 
     const modBanner = sourceLabel
       ? `<div style="margin-bottom: 4px; color: #7dd3fc; font-weight: 700;"><i class="fas fa-bolt"></i> Modified by <strong>${foundry.utils.escapeHTML(
@@ -10321,9 +10367,6 @@ export class AltarionAutomationManager {
         )}</strong> (<strong class="coria-hl-failure">Attack ${total}</strong>).
       `;
     } else if (!damageRolled) {
-      const displayFormula = isCrit
-        ? String(ctx.damageFormula || "1d8").replace(/^(\d+)d(\d+)/i, (_m, c, f) => `${Number(c) * 2}d${f}`)
-        : String(ctx.damageFormula || "1d8");
       title = `${ctx.tokenName} — ${isCrit ? "Critical Hit!" : "Attack Hit!"}`;
       bodyHtml = `
         ${modBanner}
@@ -10341,23 +10384,26 @@ export class AltarionAutomationManager {
               )}</strong>'s next turn!`
             : ""
         }
+        ${
+          ctx.secondarySaveNote
+            ? `<br>&bull; <strong style="color:#d8b4fe;">${foundry.utils.escapeHTML(ctx.secondarySaveNote)}</strong>`
+            : ""
+        }
       `;
       buttonsHtml = `
         <button type="button" class="coria-min-card-btn-primary coria-summon-roll-dmg-btn"
                 data-attack-msg-id="${attackMsgId}"
                 data-card-msg-id="${cardMsgId}">
-          <i class="fas fa-dice-d20"></i> Roll Damage (${foundry.utils.escapeHTML(displayFormula)} ${foundry.utils.escapeHTML(
-            ctx.damageTypeLabel
-          )})
+          <i class="fas fa-dice-d20"></i> Roll Damage (${foundry.utils.escapeHTML(displayDamageButtonLabel)})
         </button>
       `;
     } else {
-      title = `${ctx.tokenName} — ${isCrit ? "Critical Hit!" : "Attack Hit!"} (${damageTotal} ${ctx.damageTypeLabel})`;
+      title = `${ctx.tokenName} — ${isCrit ? "Critical Hit!" : "Attack Hit!"} (${damageTotal} ${combinedTypeLabel})`;
       const breakdownLine = ctx.rolledFormulaText
         ? `<div class="coria-summon-roll-breakdown"><i class="fas fa-dice"></i> Roll: <code>${foundry.utils.escapeHTML(
             ctx.rolledFormulaText
           )}</code> &rarr; <strong class="coria-summon-dmg-val"><span class="coria-custom-dmg-num">${damageTotal}</span> ${foundry.utils.escapeHTML(
-            ctx.damageTypeLabel
+            combinedTypeLabel
           )}</strong></div>`
         : "";
       bodyHtml = `
@@ -10365,7 +10411,7 @@ export class AltarionAutomationManager {
         <strong>${foundry.utils.escapeHTML(ctx.tokenName)}</strong> hit <strong>${foundry.utils.escapeHTML(
           ctx.targetName
         )}</strong> (<strong class="coria-hl-success">Attack ${total}</strong>) and automatically applied <strong><span class="coria-custom-dmg-num">${damageTotal}</span> ${foundry.utils.escapeHTML(
-          ctx.damageTypeLabel
+          combinedTypeLabel
         )} damage</strong>!
         ${breakdownLine}
         ${
@@ -10375,6 +10421,11 @@ export class AltarionAutomationManager {
               )}</strong>'s movement speed is reduced by <strong>10 feet</strong> until the start of <strong>${foundry.utils.escapeHTML(
                 ctx.casterName
               )}</strong>'s next turn!`
+            : ""
+        }
+        ${
+          ctx.secondarySaveNote
+            ? `<br>&bull; <strong style="color:#d8b4fe;">${foundry.utils.escapeHTML(ctx.secondarySaveNote)}</strong>`
             : ""
         }
       `;
@@ -10396,18 +10447,23 @@ export class AltarionAutomationManager {
                 data-apply-slow="${isTentacle ? "true" : "false"}"
                 data-caster-actor-id="${ctx.casterActorId}"
                 disabled>
-          <i class="fas fa-bolt"></i> Re-apply (${damageTotal} ${ctx.damageTypeLabel})
+          <i class="fas fa-bolt"></i> Re-apply (${damageTotal} ${foundry.utils.escapeHTML(combinedTypeLabel)})
         </button>
       `;
     }
 
+    const headerIcon = isShadow ? "fa-ghost" : isTentacle ? "fa-water" : "fa-hat-wizard";
+    const cardExtraCls = isShadow ? " coria-shadow-chat-card" : "";
+    const hdrExtraCls = isShadow ? " coria-shadow-chat-header" : "";
+    const bodyExtraCls = isShadow ? " coria-shadow-chat-body" : "";
+
     return `
-      <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
-        <div class="altarion-ward-header">
-          <i class="fas ${isTentacle ? "fa-water" : "fa-hat-wizard"}"></i>
+      <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card${cardExtraCls}">
+        <div class="altarion-ward-header${hdrExtraCls}">
+          <i class="fas ${headerIcon}"></i>
           <span>${foundry.utils.escapeHTML(title)}</span>
         </div>
-        <div class="altarion-ward-body">
+        <div class="altarion-ward-body${bodyExtraCls}">
           ${bodyHtml}
         </div>
         ${buttonsHtml ? `<div class="altarion-arcane-armor-btn-row" style="flex-wrap:wrap;">${buttonsHtml}</div>` : ""}
@@ -10437,7 +10493,8 @@ export class AltarionAutomationManager {
     ctx.lastNat = Number(nat);
     ctx.lastSourceLabel = sourceLabel || "";
 
-    const isCrit = Number(nat) === 20;
+    const critThreshold = Math.clamp(Number(ctx.critThreshold || 20), 2, 20);
+    const isCrit = Number(nat) >= critThreshold;
     const isFumble = Number(nat) === 1;
     const isHit = isCrit || (!isFumble && Number(total) >= effAc);
     const isTentacle = ctx.summonType === "tentacle-of-the-deeps";
@@ -10553,7 +10610,9 @@ export class AltarionAutomationManager {
     if (!ctx) return;
 
     const caster = game.actors?.get(ctx.casterActorId) || null;
-    if (!game.user?.isGM && (!caster || !caster.isOwner)) {
+    const shadowActor = ctx.shadowActorId ? game.actors?.get(ctx.shadowActorId) : null;
+    const canRoll = Boolean(game.user?.isGM || caster?.isOwner || shadowActor?.isOwner);
+    if (!canRoll) {
       ui.notifications?.warn?.(
         `Apenas ${ctx.casterName || "o conjurador"} ou o Mestre pode rolar o dano de ${ctx.tokenName}!`
       );
@@ -10565,63 +10624,99 @@ export class AltarionAutomationManager {
     const nat = Number(ctx.lastNat ?? 10);
     const total = Number(ctx.lastTotal ?? 10);
     const effAc = Number(ctx.targetAc ?? 10);
-    const isCrit = nat === 20;
+    const critThreshold = Math.clamp(Number(ctx.critThreshold || 20), 2, 20);
+    const isCrit = nat >= critThreshold;
     const isTentacle = ctx.summonType === "tentacle-of-the-deeps";
+    const isShadow = ctx.summonType === "shadow-horde" || ctx.theme === "shadow";
+    const rollSubject = isShadow ? shadowActor || caster : caster;
 
-    let dmgRoll = null;
+    const partsToRoll =
+      Array.isArray(ctx.damageParts) && ctx.damageParts.length > 0
+        ? ctx.damageParts
+        : [
+            {
+              formula: ctx.damageFormula || "1d8",
+              type: ctx.damageType || "force",
+              typeLabel: ctx.damageTypeLabel || "Force"
+            }
+          ];
+
+    let evaluatedRolls = [];
     try {
       const DamageRollCls = CONFIG.Dice?.DamageRoll;
       if (DamageRollCls && typeof DamageRollCls.build === "function") {
         const rolls = await DamageRollCls.build(
           {
-            rolls: [
-              {
-                parts: [ctx.damageFormula || "1d8"],
-                data: caster?.getRollData?.() || {},
-                options: {
-                  type: ctx.damageType || "force",
-                  properties: ["mgc"],
-                  isCritical: isCrit
-                }
+            rolls: partsToRoll.map(p => ({
+              parts: [p.formula || "1d8"],
+              data: rollSubject?.getRollData?.() || {},
+              options: {
+                type: p.type || ctx.damageType || "force",
+                properties: isShadow ? [] : ["mgc"],
+                isCritical: isCrit
               }
-            ],
+            })),
             isCritical: isCrit,
-            subject: caster
+            subject: rollSubject
           },
           {
             configure: true,
             options: {
-              title: `${ctx.tokenName} — Damage Roll (${ctx.damageTypeLabel})`
+              title: `${ctx.tokenName} — Damage Roll (${partsToRoll.map(p => p.typeLabel).join(" / ")})`
             }
           },
           {
             create: false
           }
         );
-        dmgRoll = Array.isArray(rolls) ? rolls[0] : rolls;
+        evaluatedRolls = Array.isArray(rolls) ? rolls.filter(Boolean) : rolls ? [rolls] : [];
       } else {
-        let rollFormula = ctx.damageFormula || "1d8";
-        if (isCrit) {
-          rollFormula = rollFormula.replace(/^(\d+)d(\d+)/i, (_m, c, f) => `${Number(c) * 2}d${f}`);
+        for (const p of partsToRoll) {
+          let rollFormula = p.formula || "1d8";
+          if (isCrit) {
+            rollFormula = rollFormula.replace(/(\d+)d(\d+)/gi, (_m, c, f) => `${Number(c) * 2}d${f}`);
+          }
+          const r = await new Roll(rollFormula, rollSubject?.getRollData?.() || {}).evaluate();
+          r.options = { ...(r.options || {}), type: p.type || ctx.damageType || "force" };
+          evaluatedRolls.push(r);
         }
-        dmgRoll = await new Roll(rollFormula, caster?.getRollData?.() || {}).evaluate();
       }
     } catch (_e) {
       // User closed/cancelled the standard Damage Roll Dialog
       return;
     }
 
-    if (!dmgRoll || typeof dmgRoll.total !== "number") return;
+    if (!evaluatedRolls.length || typeof evaluatedRolls[0]?.total !== "number") return;
 
     // Show Dice So Nice 3D roll animation without posting a separate default chat message
     try {
-      if (game.dice3d) await game.dice3d.showForRoll(dmgRoll, game.user, true);
+      if (game.dice3d) {
+        for (const r of evaluatedRolls) {
+          await game.dice3d.showForRoll(r, game.user, true);
+        }
+      }
     } catch (_e) {
       // ignore
     }
 
-    const damageTotal = Math.max(1, Number(dmgRoll.total || 1));
-    const rolledFormulaText = `${dmgRoll.formula || ctx.damageFormula} = ${dmgRoll.result || damageTotal}`;
+    const perPartResults = evaluatedRolls.map((r, idx) => {
+      const partMeta = partsToRoll[idx] || partsToRoll[0] || {};
+      const val = Math.max(0, Number(r.total || 0));
+      const dType = r.options?.type || partMeta.type || ctx.damageType || "force";
+      const dLabel = partMeta.typeLabel || ctx.damageTypeLabel || dType;
+      return {
+        total: val,
+        type: dType,
+        typeLabel: dLabel,
+        text: `${r.formula || partMeta.formula} = ${r.result || val}${evaluatedRolls.length > 1 ? ` (${dLabel})` : ""}`
+      };
+    });
+
+    const damageTotal = Math.max(
+      1,
+      perPartResults.reduce((s, p) => s + p.total, 0)
+    );
+    const rolledFormulaText = perPartResults.map(p => p.text).join(" + ");
 
     const targetActorPre = await this.resolveActorFromUuidOrId(ctx.targetUuid, ctx.targetActorId);
     const RL = globalThis.CoriaRollLedger;
@@ -10630,15 +10725,19 @@ export class AltarionAutomationManager {
     const preHp = Number(targetActorPre?.system?.attributes?.hp?.value ?? 0);
     const preTemp = Number(targetActorPre?.system?.attributes?.hp?.temp ?? 0);
 
-    await this.applySummonAttackEffect({
-      targetUuid: ctx.targetUuid,
-      targetActorId: ctx.targetActorId,
-      damage: damageTotal,
-      damageType: ctx.damageType,
-      summonLabel: ctx.tokenName,
-      applySlow: isTentacle && !ctx.slowApplied,
-      casterActorId: ctx.casterActorId
-    });
+    for (let i = 0; i < perPartResults.length; i++) {
+      const pr = perPartResults[i];
+      if (pr.total <= 0 && !(isTentacle && i === 0)) continue;
+      await this.applySummonAttackEffect({
+        targetUuid: ctx.targetUuid,
+        targetActorId: ctx.targetActorId,
+        damage: pr.total,
+        damageType: pr.type,
+        summonLabel: ctx.tokenName,
+        applySlow: i === 0 && isTentacle && !ctx.slowApplied,
+        casterActorId: ctx.casterActorId
+      });
+    }
 
     const targetActorPost = await this.resolveActorFromUuidOrId(ctx.targetUuid, ctx.targetActorId);
     const afterLayers =

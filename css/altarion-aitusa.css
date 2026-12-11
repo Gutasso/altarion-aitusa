@@ -4151,6 +4151,7 @@
 body.coria-hub-menu-open #coria-echoes-floating-btn,
 body.coria-hub-menu-open #coria-plague-floating-btn,
 body.coria-hub-menu-open #flinn-portent-floating-btn,
+body.coria-hub-menu-open #kyrion-shadow-horde-floating-btn,
 body.coria-hub-menu-open #coria-workshop-floating-btn,
 body.coria-hub-menu-open #coria-cloud-sync-floating-btn,
 body.coria-hub-menu-open #coria-gm-dock-wrapper {
@@ -4162,6 +4163,7 @@ body.coria-hub-menu-open #coria-gm-dock-wrapper {
 #coria-echoes-floating-btn,
 #coria-plague-floating-btn,
 #flinn-portent-floating-btn,
+#kyrion-shadow-horde-floating-btn,
 #coria-workshop-floating-btn,
 #coria-cloud-sync-floating-btn {
   user-select: none;
@@ -4172,6 +4174,7 @@ body.coria-hub-menu-open #coria-gm-dock-wrapper {
 #coria-echoes-floating-btn.coria-floating-dragging,
 #coria-plague-floating-btn.coria-floating-dragging,
 #flinn-portent-floating-btn.coria-floating-dragging,
+#kyrion-shadow-horde-floating-btn.coria-floating-dragging,
 #coria-workshop-floating-btn.coria-floating-dragging,
 #coria-cloud-sync-floating-btn.coria-floating-dragging {
   cursor: grabbing !important;
@@ -4216,6 +4219,7 @@ body.coria-hub-menu-open #coria-gm-dock-wrapper {
 body.coria-workshop-fullscreen-open #coria-echoes-floating-btn,
 body.coria-workshop-fullscreen-open #coria-plague-floating-btn,
 body.coria-workshop-fullscreen-open #flinn-portent-floating-btn,
+body.coria-workshop-fullscreen-open #kyrion-shadow-horde-floating-btn,
 body.coria-workshop-fullscreen-open #coria-workshop-floating-btn,
 body.coria-workshop-fullscreen-open #coria-cloud-sync-floating-btn,
 body.coria-workshop-fullscreen-open #coria-hub-floating-btn,
@@ -5427,6 +5431,1171 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 #coria-gm-dock-tray > .coria-gm-docked-btn:hover {
   transform: scale(1.1) !important;
 }
+
+/* ============================================================================
+ * CoriaShadowHorde — Tema Sombrio Preto & Roxo do Kyrion
+ * ============================================================================ */
+
+#kyrion-shadow-horde-floating-btn {
+  position: fixed;
+  bottom: 222px;
+  left: 15px;
+  width: 50px;
+  height: 50px;
+  min-width: 50px;
+  min-height: 50px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #a855f7;
+  background: radial-gradient(circle at 30% 25%, #2e1065 0%, #120624 58%, #05020a 100%);
+  color: #e9d5ff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.85), 0 0 16px rgba(168, 85, 247, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 94;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+#kyrion-shadow-horde-floating-btn:hover {
+  transform: scale(1.08);
+  border-color: #d8b4fe;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.9), 0 0 24px rgba(192, 132, 252, 0.9);
+}
+
+#kyrion-shadow-horde-floating-btn .coria-sh-btn-ico {
+  font-size: 21px;
+  color: #e9d5ff;
+  text-shadow: 0 0 10px rgba(192, 132, 252, 0.85);
+}
+
+#kyrion-shadow-horde-floating-btn .coria-sh-btn-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #9333ea, #6b21a8);
+  color: #faf5ff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  border: 1.5px solid #090312;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+
+#kyrion-shadow-horde-floating-btn .coria-sh-btn-badge.is-zero {
+  background: #1f1630;
+  color: #a78bfa;
+}
+
+#coria-gm-dock-wrapper.is-open #coria-gm-dock-tray {
+  max-width: 600px;
+}
+
+/* Shadow Horde Dialog Frame (Obsidian + Violet Glow) */
+.coria-dialog.coria-shadow-horde-dialog {
+  background: linear-gradient(165deg, #0b0514 0%, #06030b 55%, #110620 100%) !important;
+  border: 1.5px solid rgba(168, 85, 247, 0.65) !important;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.92), 0 0 28px rgba(147, 51, 234, 0.35) !important;
+  color: #f3e8ff !important;
+}
+
+.coria-dialog.coria-shadow-horde-dialog .window-header {
+  background: linear-gradient(90deg, #080310 0%, #240a42 50%, #080310 100%) !important;
+  border-bottom: 1px solid rgba(168, 85, 247, 0.5) !important;
+  color: #f3e8ff !important;
+}
+
+.coria-dialog.coria-shadow-horde-dialog .window-header .window-title {
+  color: #e9d5ff !important;
+  font-weight: 800;
+  text-shadow: 0 0 10px rgba(168, 85, 247, 0.65);
+}
+
+.coria-dialog.coria-shadow-horde-dialog .window-content {
+  background: transparent !important;
+  color: #f3e8ff !important;
+  padding: 12px 14px !important;
+}
+
+.coria-dialog.coria-shadow-horde-dialog footer.form-footer,
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons {
+  border-top: 1px solid rgba(168, 85, 247, 0.28);
+  padding-top: 10px;
+  margin-top: 10px;
+  gap: 8px;
+}
+
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons button {
+  background: rgba(24, 12, 42, 0.92) !important;
+  border: 1px solid rgba(168, 85, 247, 0.5) !important;
+  color: #e9d5ff !important;
+  font-weight: 700 !important;
+  border-radius: 7px !important;
+  transition: all 0.16s ease !important;
+}
+
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons button:hover {
+  background: rgba(59, 17, 107, 0.95) !important;
+  border-color: #d8b4fe !important;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.5) !important;
+}
+
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons button.coria-sh-exec-btn,
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons button[data-action="add"],
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons button[data-button="add"] {
+  background: linear-gradient(135deg, #7e22ce 0%, #581c87 100%) !important;
+  border-color: #c084fc !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 16px rgba(147, 51, 234, 0.5) !important;
+}
+
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons button.coria-sh-exec-btn:hover,
+.coria-dialog.coria-shadow-horde-dialog .dialog-buttons button[data-action="add"]:hover {
+  filter: brightness(1.14);
+  box-shadow: 0 0 22px rgba(192, 132, 252, 0.78) !important;
+}
+
+/* Main Shadow Horde Window Interior */
+.coria-sh-root {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  text-align: left;
+}
+
+.coria-sh-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(35, 11, 66, 0.85) 0%, rgba(12, 5, 24, 0.92) 100%);
+  border: 1px solid rgba(168, 85, 247, 0.48);
+  box-shadow: inset 0 0 24px rgba(147, 51, 234, 0.16);
+}
+
+.coria-sh-emblem img {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 2px solid #a855f7;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.55);
+  display: block;
+}
+
+.coria-sh-header-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.coria-sh-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.coria-sh-title-line h3 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 900;
+  color: #faf5ff;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 12px rgba(168, 85, 247, 0.6);
+}
+
+.coria-sh-owner-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(147, 51, 234, 0.32);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  color: #e9d5ff;
+}
+
+.coria-sh-counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.coria-sh-counter {
+  font-size: 0.78rem;
+  color: #d8b4fe;
+  background: rgba(9, 4, 18, 0.78);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+.coria-sh-counter strong {
+  color: #ffffff;
+}
+
+.coria-sh-counter.is-over {
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.coria-sh-counter.is-full {
+  border-color: #fbbf24;
+  color: #fde68a;
+}
+
+.coria-sh-summon-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(107, 33, 168, 0.42), rgba(24, 9, 44, 0.92));
+  border: 1.5px solid #c084fc;
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.28);
+}
+
+.coria-sh-summon-banner-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(147, 51, 234, 0.45);
+  border: 1px solid #d8b4fe;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f3e8ff;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.coria-sh-summon-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coria-sh-summon-banner-text strong {
+  color: #f5d0fe;
+  font-size: 0.88rem;
+}
+
+.coria-sh-summon-banner-text span {
+  color: #e9d5ff;
+  font-size: 0.78rem;
+}
+
+.coria-sh-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.coria-sh-list::-webkit-scrollbar,
+.coria-sh-picker-list::-webkit-scrollbar,
+.coria-sh-target-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.coria-sh-list::-webkit-scrollbar-thumb,
+.coria-sh-picker-list::-webkit-scrollbar-thumb,
+.coria-sh-target-list::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.55);
+  border-radius: 999px;
+}
+
+.coria-sh-empty {
+  text-align: center;
+  padding: 28px 18px;
+  border-radius: 10px;
+  background: rgba(14, 7, 26, 0.72);
+  border: 1px dashed rgba(168, 85, 247, 0.42);
+  color: #c4b5fd;
+}
+
+.coria-sh-empty i {
+  font-size: 32px;
+  color: #9333ea;
+  margin-bottom: 8px;
+  opacity: 0.85;
+}
+
+.coria-sh-empty h4 {
+  margin: 0 0 6px;
+  color: #f3e8ff;
+  font-size: 0.98rem;
+}
+
+.coria-sh-empty p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #a78bfa;
+  line-height: 1.45;
+}
+
+.coria-sh-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(19, 9, 34, 0.92) 0%, rgba(10, 5, 19, 0.96) 100%);
+  border: 1px solid rgba(147, 51, 234, 0.42);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.coria-sh-card:hover {
+  transform: translateY(-1px);
+  border-color: #c084fc;
+  background: linear-gradient(135deg, rgba(42, 15, 76, 0.92) 0%, rgba(16, 7, 30, 0.96) 100%);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65), 0 0 14px rgba(168, 85, 247, 0.36);
+}
+
+.coria-sh-card.is-summon-pick {
+  border-color: rgba(192, 132, 252, 0.68);
+}
+
+.coria-sh-card.is-lieutenant {
+  border-color: rgba(217, 70, 239, 0.72);
+  box-shadow: inset 0 0 16px rgba(192, 38, 211, 0.14);
+}
+
+.coria-sh-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.coria-sh-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 2px solid rgba(168, 85, 247, 0.7);
+  background: #07030d;
+  display: block;
+}
+
+.coria-sh-lt-crown {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #eab308, #a16207);
+  color: #090312;
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #090312;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.65);
+}
+
+.coria-sh-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.coria-sh-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.coria-sh-name {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #faf5ff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coria-sh-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.coria-sh-pill.is-active {
+  background: rgba(147, 51, 234, 0.35);
+  border: 1px solid #c084fc;
+  color: #f3e8ff;
+}
+
+.coria-sh-pill.is-already {
+  background: rgba(88, 28, 135, 0.5);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  color: #e9d5ff;
+}
+
+.coria-sh-stats-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: #c4b5fd;
+}
+
+.coria-sh-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coria-sh-stat.is-hint {
+  color: #a855f7;
+  font-weight: 700;
+  margin-left: auto;
+}
+
+.coria-sh-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.coria-sh-icon-btn {
+  width: 31px !important;
+  height: 31px !important;
+  min-width: 31px !important;
+  min-height: 31px !important;
+  padding: 0 !important;
+  border-radius: 7px !important;
+  border: 1px solid rgba(168, 85, 247, 0.42) !important;
+  background: rgba(15, 7, 29, 0.9) !important;
+  color: #d8b4fe !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.coria-sh-icon-btn:hover {
+  background: rgba(107, 33, 168, 0.85) !important;
+  border-color: #e9d5ff !important;
+  color: #ffffff !important;
+}
+
+.coria-sh-icon-btn.is-summon {
+  border-color: rgba(192, 132, 252, 0.65) !important;
+  color: #f0abfc !important;
+}
+
+.coria-sh-icon-btn.is-lieutenant-on {
+  border-color: #eab308 !important;
+  background: rgba(113, 63, 18, 0.55) !important;
+  color: #fde047 !important;
+}
+
+.coria-sh-icon-btn.is-danger:hover {
+  background: rgba(153, 27, 27, 0.88) !important;
+  border-color: #f87171 !important;
+  color: #fee2e2 !important;
+}
+
+.coria-sh-gm-bar {
+  display: flex;
+  justify-content: stretch;
+  padding-top: 2px;
+}
+
+.coria-sh-primary-btn {
+  width: 100%;
+  padding: 9px 14px !important;
+  border-radius: 8px !important;
+  border: 1.5px solid #c084fc !important;
+  background: linear-gradient(135deg, #6b21a8 0%, #3b0764 100%) !important;
+  color: #faf5ff !important;
+  font-size: 0.88rem !important;
+  font-weight: 800 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(88, 28, 135, 0.55);
+  transition: all 0.16s ease;
+}
+
+.coria-sh-primary-btn:hover {
+  filter: brightness(1.16);
+  box-shadow: 0 4px 22px rgba(168, 85, 247, 0.72);
+}
+
+/* GM Sub-dialogs (Create vs Existing / Creature Picker) */
+.coria-sh-subdialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.coria-sh-sublead {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #e9d5ff;
+}
+
+.coria-sh-subnote {
+  margin: 0;
+  font-size: 0.79rem;
+  color: #a78bfa;
+  line-height: 1.4;
+}
+
+.coria-sh-choice-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.coria-sh-choice-card {
+  width: 100%;
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px;
+  padding: 12px 14px !important;
+  border-radius: 9px !important;
+  border: 1.5px solid rgba(168, 85, 247, 0.5) !important;
+  background: linear-gradient(135deg, rgba(28, 11, 52, 0.92), rgba(10, 5, 20, 0.96)) !important;
+  color: #f3e8ff !important;
+  text-align: left !important;
+  cursor: pointer;
+  height: auto !important;
+  transition: all 0.16s ease;
+}
+
+.coria-sh-choice-card:hover {
+  border-color: #d8b4fe !important;
+  background: linear-gradient(135deg, rgba(64, 21, 114, 0.94), rgba(20, 8, 38, 0.98)) !important;
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
+  transform: translateY(-1px);
+}
+
+.coria-sh-choice-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(147, 51, 234, 0.35);
+  border: 1px solid #c084fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  color: #f5d0fe;
+  flex-shrink: 0;
+}
+
+.coria-sh-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.coria-sh-choice-body strong {
+  font-size: 0.94rem;
+  color: #ffffff;
+}
+
+.coria-sh-choice-body span {
+  font-size: 0.78rem;
+  color: #c4b5fd;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
+.coria-sh-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.coria-sh-search-wrap i {
+  position: absolute;
+  left: 11px;
+  color: #a855f7;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.coria-sh-search-wrap input {
+  width: 100%;
+  padding: 7px 10px 7px 32px !important;
+  border-radius: 7px !important;
+  background: #080410 !important;
+  border: 1px solid rgba(168, 85, 247, 0.55) !important;
+  color: #faf5ff !important;
+  font-size: 0.85rem !important;
+}
+
+.coria-sh-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+.coria-sh-picker-empty {
+  text-align: center;
+  padding: 20px;
+  color: #a78bfa;
+  font-size: 0.84rem;
+}
+
+.coria-sh-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(16, 8, 30, 0.86);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.coria-sh-picker-row:hover {
+  border-color: #c084fc;
+  background: rgba(45, 16, 82, 0.82);
+}
+
+.coria-sh-picker-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(192, 132, 252, 0.5);
+  flex-shrink: 0;
+}
+
+.coria-sh-picker-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.coria-sh-picker-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.coria-sh-picker-name-row strong {
+  color: #faf5ff;
+  font-size: 0.87rem;
+}
+
+.coria-sh-picker-meta {
+  font-size: 0.74rem;
+  color: #c4b5fd;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.coria-sh-folder-pill {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(107, 33, 168, 0.35);
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  color: #e9d5ff;
+}
+
+.coria-sh-clone-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(24, 10, 44, 0.78);
+  border: 1px solid rgba(168, 85, 247, 0.38);
+  cursor: pointer;
+}
+
+.coria-sh-clone-opt input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.coria-sh-clone-opt strong {
+  display: block;
+  font-size: 0.82rem;
+  color: #f3e8ff;
+}
+
+.coria-sh-clone-opt small {
+  display: block;
+  font-size: 0.73rem;
+  color: #a78bfa;
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+/* Interactive Grid Placement Top Banner */
+.coria-sh-placement-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483645;
+  background: linear-gradient(135deg, rgba(9, 4, 18, 0.97) 0%, rgba(34, 10, 62, 0.97) 100%);
+  border: 2px solid #a855f7;
+  border-radius: 11px;
+  padding: 10px 16px;
+  color: #faf5ff;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.88), 0 0 22px rgba(168, 85, 247, 0.55);
+  pointer-events: auto;
+}
+
+.coria-sh-placement-img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2px solid #c084fc;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.coria-sh-placement-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #e9d5ff;
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.coria-sh-placement-dist {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(147, 51, 234, 0.45);
+  border: 1px solid #d8b4fe;
+  color: #faf5ff;
+}
+
+.coria-sh-placement-dist:empty {
+  display: none;
+}
+
+.coria-sh-placement-dist.is-out-of-range {
+  background: rgba(180, 83, 9, 0.5);
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.coria-sh-placement-hint {
+  font-size: 12px;
+  color: #c4b5fd;
+  margin-top: 2px;
+}
+
+.coria-sh-placement-cancel-btn {
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: rgba(127, 29, 29, 0.85);
+  border: 1px solid #f87171;
+  color: #fecaca;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.coria-sh-placement-cancel-btn:hover {
+  background: rgba(185, 28, 28, 0.95);
+}
+
+/* Summoned Shadow Token Double-Click Action & Attack Dialog */
+.coria-sh-action-root {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  text-align: left;
+}
+
+.coria-sh-action-header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(35, 11, 66, 0.86), rgba(11, 5, 22, 0.95));
+  border: 1px solid rgba(168, 85, 247, 0.5);
+}
+
+.coria-sh-action-portrait {
+  width: 46px;
+  height: 46px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 2px solid #a855f7;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.45);
+  flex-shrink: 0;
+}
+
+.coria-sh-action-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.coria-sh-action-title-wrap h3 {
+  margin: 0 0 4px;
+  font-size: 1.04rem;
+  font-weight: 900;
+  color: #faf5ff;
+}
+
+.coria-sh-action-vitals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  font-size: 0.78rem;
+  color: #d8b4fe;
+}
+
+.coria-sh-action-vitals strong {
+  color: #ffffff;
+}
+
+.coria-sh-action-quick-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.coria-sh-mini-btn {
+  padding: 4px 8px !important;
+  min-height: 24px !important;
+  height: auto !important;
+  border-radius: 6px !important;
+  border: 1px solid rgba(168, 85, 247, 0.5) !important;
+  background: rgba(17, 8, 32, 0.92) !important;
+  color: #e9d5ff !important;
+  font-size: 0.72rem !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.coria-sh-mini-btn:hover {
+  background: rgba(107, 33, 168, 0.85) !important;
+  border-color: #e9d5ff !important;
+  color: #ffffff !important;
+}
+
+.coria-sh-mini-btn.is-danger:hover {
+  background: rgba(153, 27, 27, 0.88) !important;
+  border-color: #f87171 !important;
+  color: #fee2e2 !important;
+}
+
+.coria-sh-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.coria-sh-field-label {
+  font-size: 0.79rem;
+  font-weight: 800;
+  color: #d8b4fe;
+}
+
+.coria-sh-select,
+.coria-sh-input {
+  width: 100% !important;
+  padding: 6px 10px !important;
+  border-radius: 7px !important;
+  background: #080410 !important;
+  border: 1px solid rgba(168, 85, 247, 0.58) !important;
+  color: #faf5ff !important;
+  font-weight: 700 !important;
+  font-size: 0.84rem !important;
+}
+
+.coria-sh-select option,
+.coria-sh-select optgroup {
+  background: #0d0618;
+  color: #f3e8ff;
+}
+
+.coria-sh-opt-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(18, 8, 34, 0.86);
+  border: 1px solid rgba(168, 85, 247, 0.34);
+  margin-top: 3px;
+}
+
+.coria-sh-opt-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid rgba(192, 132, 252, 0.6);
+  flex-shrink: 0;
+}
+
+.coria-sh-opt-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.coria-sh-opt-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.coria-sh-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(30, 14, 56, 0.9);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  color: #e9d5ff;
+}
+
+.coria-sh-badge.is-atk {
+  border-color: #c084fc;
+  color: #f5d0fe;
+}
+
+.coria-sh-badge.is-dmg {
+  border-color: #fbbf24;
+  color: #fef08a;
+}
+
+.coria-sh-badge.is-act {
+  border-color: #a855f7;
+  background: rgba(107, 33, 168, 0.48);
+  color: #ffffff;
+}
+
+.coria-sh-badge.is-uses {
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.coria-sh-opt-sub {
+  font-size: 0.74rem;
+  color: #c4b5fd;
+  margin-bottom: 2px;
+}
+
+.coria-sh-opt-desc {
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  line-height: 1.38;
+}
+
+.coria-sh-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 185px;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+.coria-sh-no-targets {
+  text-align: center;
+  padding: 12px;
+  font-size: 0.8rem;
+  color: #a78bfa;
+  border-radius: 7px;
+  background: rgba(15, 7, 29, 0.72);
+  border: 1px dashed rgba(168, 85, 247, 0.35);
+}
+
+.coria-sh-target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(16, 8, 30, 0.85);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.coria-sh-target-row:hover {
+  border-color: #c084fc;
+  background: rgba(45, 16, 82, 0.8);
+}
+
+.coria-sh-target-row.is-targeted {
+  border-color: #d946ef;
+  box-shadow: 0 0 10px rgba(217, 70, 239, 0.28);
+}
+
+.coria-sh-target-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.coria-sh-target-img {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(192, 132, 252, 0.45);
+}
+
+.coria-sh-target-none-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: rgba(30, 14, 56, 0.9);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a78bfa;
+}
+
+.coria-sh-target-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.coria-sh-target-text strong {
+  color: #faf5ff;
+  font-size: 0.86rem;
+}
+
+.coria-sh-target-text span {
+  font-size: 0.72rem;
+  color: #a78bfa;
+}
+
+.coria-sh-targeted-lbl {
+  color: #f0abfc !important;
+  font-weight: 800;
+}
+
+.coria-sh-dist-badge {
+  font-size: 0.73rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(30, 14, 56, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #cbd5e1;
+}
+
+.coria-sh-dist-badge.is-in-reach {
+  background: rgba(88, 28, 135, 0.55);
+  border-color: #c084fc;
+  color: #f5d0fe;
+}
+
+.coria-sh-rollmode-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.coria-sh-rollmode-pill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: rgba(15, 7, 29, 0.9);
+  border: 1px solid rgba(168, 85, 247, 0.38);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f3e8ff;
+}
+
+.coria-sh-rollmode-pill.is-adv {
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+}
+
+.coria-sh-rollmode-pill.is-dis {
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+/* Shadow Horde Chat Cards (Obsidian & Violet) */
+.coria-shadow-chat-card {
+  background: linear-gradient(155deg, rgba(13, 6, 26, 0.97) 0%, rgba(6, 3, 12, 0.98) 100%) !important;
+  border: 1px solid rgba(168, 85, 247, 0.65) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65), inset 0 0 18px rgba(147, 51, 234, 0.14) !important;
+}
+
+.coria-shadow-chat-card .coria-shadow-chat-header {
+  background: linear-gradient(90deg, rgba(59, 7, 100, 0.85) 0%, rgba(19, 7, 36, 0.92) 100%) !important;
+  border-bottom: 1px solid rgba(192, 132, 252, 0.42) !important;
+  color: #f3e8ff !important;
+}
+
+.coria-shadow-chat-card .coria-shadow-chat-header i {
+  color: #d8b4fe !important;
+}
+
+.coria-shadow-chat-card .coria-shadow-chat-body {
+  color: #e9d5ff !important;
+}
+
+.coria-shadow-chat-card .coria-min-card-btn-primary {
+  background: linear-gradient(135deg, #7e22ce 0%, #581c87 100%) !important;
+  border-color: #c084fc !important;
+  color: #ffffff !important;
+}
+
+.coria-shadow-chat-card .coria-min-card-btn-primary:hover {
+  filter: brightness(1.14);
+}
+
 
 
 

@@ -20,6 +20,7 @@ import { CoriaWorkshopBridge } from "./workshop-bridge.js";
 import { CoriaWorkshopVfx } from "./workshop-vfx.js";
 import { CoriaSmartDamageDialog } from "./smart-damage-dialog.js";
 import { CoriaGmButtonDock } from "./gm-button-dock.js";
+import { CoriaShadowHorde } from "./shadow-horde.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
 
 function setupCoriaHubFloatingButtonGuard() {
@@ -355,6 +356,7 @@ Hooks.once("init", () => {
   CoriaWorkshopBridge.init();
   CoriaWorkshopVfx.init();
   CoriaSmartDamageDialog.init();
+  CoriaShadowHorde.init();
   CoriaGmButtonDock.init();
   setupCoriaHubFloatingButtonGuard();
 });

@@ -19,7 +19,8 @@ const DOCKABLE_BUTTON_ORDER = [
   "coria-cloud-sync-floating-btn",
   "coria-plague-floating-btn",
   "coria-echoes-floating-btn",
-  "flinn-portent-floating-btn"
+  "flinn-portent-floating-btn",
+  "kyrion-shadow-horde-floating-btn"
 ];
 
 const DOCKABLE_ID_SET = new Set(DOCKABLE_BUTTON_ORDER);
