@@ -8752,7 +8752,7 @@ export class AltarionAutomationManager {
               <i class="fas fa-trash-alt"></i> Release (-1)
             </button>
             <button type="button" class="coria-min-card-btn-secondary kyrion-open-horde-chat-btn">
-              <i class="fas fa-ghost"></i> Shadow Horde
+              <i class="fas fa-skull"></i> Shadow Horde
             </button>
           </div>
         `;
@@ -10013,8 +10013,8 @@ export class AltarionAutomationManager {
       {
         title: `${tokenName} — Melee Spell Attack (${caster.name})`,
         content: `
-          <div class="coria-arcane-box" style="text-align: left; padding: 12px 14px;">
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.12);">
+          <div class="coria-arcane-box coria-summon-action-box" style="text-align: left; padding: 12px 14px;">
+            <div class="coria-summon-action-head" style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.12); flex-shrink: 0;">
               <img src="${img}" style="width: 44px; height: 44px; border-radius: 8px; border: 2px solid ${
                 isSpiritualWeapon ? "#facc15" : "#38bdf8"
               }; object-fit: cover;" />
@@ -10041,23 +10041,23 @@ export class AltarionAutomationManager {
 
             ${slotSelectHtml}
 
-            <div style="margin-bottom: 10px;">
-              <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #bae6fd; margin-bottom: 5px;">
+            <div class="coria-summon-target-section">
+              <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #bae6fd; margin-bottom: 5px; flex-shrink: 0;">
                 Selecione o Alvo do Ataque (passe o mouse para destacar no mapa):
               </label>
-              <div style="display: flex; flex-direction: column; gap: 5px; max-height: 195px; overflow-y: auto; padding: 4px;">
+              <div class="coria-summon-target-list">
                 ${targetsHtml}
               </div>
             </div>
 
-            <div style="margin-bottom: 10px; text-align: left;">
+            <div style="margin-bottom: 8px; text-align: left; flex-shrink: 0;">
               <label style="display: block; font-size: 0.8rem; font-weight: 700; color: #bae6fd; margin-bottom: 4px;">
                 Bônus Situacional no Ataque (opcional — ex.: +1d4, +1d8, +2):
               </label>
               <input type="text" id="coria-summon-sit-bonus" placeholder="Ex.: +1d4, +1d8, +2, -1d4" style="width: 100%; padding: 5px 9px; border-radius: 5px; background: #090e1a; color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.55); font-weight: 700;" />
             </div>
 
-            <div style="display: flex; gap: 8px; justify-content: center; margin-top: 8px;">
+            <div style="display: flex; gap: 8px; justify-content: center; margin-top: 4px; flex-shrink: 0;">
               <label style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.45); cursor: pointer; font-size: 0.82rem; font-weight: 700; color: #f8fafc;">
                 <input type="radio" name="coriaSummonRollMode" value="normal" checked />
                 <span>Normal</span>
@@ -10150,7 +10150,7 @@ export class AltarionAutomationManager {
           this.clearAllTokenHoverRings();
         }
       },
-      { classes: ["coria-dialog"], width: 470 }
+      { classes: ["coria-dialog", "coria-summon-action-dialog"], width: 480, resizable: true }
     );
     d.render(true);
   }
@@ -10452,7 +10452,7 @@ export class AltarionAutomationManager {
       `;
     }
 
-    const headerIcon = isShadow ? "fa-ghost" : isTentacle ? "fa-water" : "fa-hat-wizard";
+    const headerIcon = isShadow ? "fa-skull" : isTentacle ? "fa-water" : "fa-hat-wizard";
     const cardExtraCls = isShadow ? " coria-shadow-chat-card" : "";
     const hdrExtraCls = isShadow ? " coria-shadow-chat-header" : "";
     const bodyExtraCls = isShadow ? " coria-shadow-chat-body" : "";

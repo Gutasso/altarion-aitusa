@@ -60,7 +60,7 @@ export class CoriaGmButtonDock {
     toggleBtn.id = DOCK_TOGGLE_ID;
     toggleBtn.type = "button";
     toggleBtn.className = "coria-gm-dock-toggle";
-    toggleBtn.title = "Bolsa de Botões do Mestre — Passe o mouse para expandir ou clique para fixar aberta";
+    toggleBtn.title = "Bolsa de Botões do Mestre — Clique para abrir ou fechar";
     toggleBtn.setAttribute("aria-expanded", "false");
     toggleBtn.innerHTML = `
       <i class="fa-solid fa-briefcase coria-dock-main-ico"></i>
@@ -81,47 +81,18 @@ export class CoriaGmButtonDock {
       globalThis.CoriaMakeFloatingButtonDraggable(wrapper, "coria-gm-dock");
     }
 
-    const openTray = () => {
-      if (this._closeTimer) {
-        clearTimeout(this._closeTimer);
-        this._closeTimer = null;
-      }
-      wrapper.classList.add("is-open");
-      toggleBtn.setAttribute("aria-expanded", "true");
-    };
-
-    const scheduleCloseTray = () => {
-      if (this._isPinned) return;
-      if (this._closeTimer) clearTimeout(this._closeTimer);
-      this._closeTimer = setTimeout(() => {
-        this._closeTimer = null;
-        if (!this._isPinned) {
-          wrapper.classList.remove("is-open");
-          toggleBtn.setAttribute("aria-expanded", "false");
-        }
-      }, 220);
-    };
-
-    wrapper.addEventListener("mouseenter", openTray);
-    wrapper.addEventListener("mouseleave", scheduleCloseTray);
-
+    // Strictly click-to-open and click-to-close (no hover auto-close glitch!)
     toggleBtn.addEventListener("click", ev => {
       ev.preventDefault();
       ev.stopPropagation();
       this._isPinned = !this._isPinned;
       wrapper.classList.toggle("is-pinned", this._isPinned);
-      if (this._isPinned) {
-        openTray();
-        toggleBtn.title = "Bolsa de Botões Fixada — Clique novamente para fechar";
-      } else {
-        if (this._closeTimer) {
-          clearTimeout(this._closeTimer);
-          this._closeTimer = null;
-        }
-        wrapper.classList.remove("is-open");
-        toggleBtn.setAttribute("aria-expanded", "false");
-        toggleBtn.title = "Bolsa de Botões do Mestre — Passe o mouse para expandir ou clique para fixar aberta";
-      }
+      wrapper.classList.toggle("is-open", this._isPinned);
+      toggleBtn.setAttribute("aria-expanded", this._isPinned ? "true" : "false");
+      toggleBtn.title = this._isPinned
+        ? "Bolsa de Botões Aberta — Clique novamente para fechar"
+        : "Bolsa de Botões do Mestre — Clique para abrir ou fechar";
+      toggleBtn.blur?.();
     });
 
     // Sweep existing floating buttons immediately and observe future late-mounted buttons

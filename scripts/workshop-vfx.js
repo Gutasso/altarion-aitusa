@@ -33,6 +33,20 @@ function normalizeKey(str) {
 
 function resolveCharacterKey(actor) {
   if (!actor || isIgnoredBackupActor(actor)) return null;
+  // Support Kyrion's Shadow Horde summoned tokens & stored shadow actors (`shadow:<baseActorId>`)
+  const shadowTokFlag = actor.token?.flags?.[MODULE_ID]?.shadowHordeToken;
+  if (shadowTokFlag?.isShadowHordeToken && shadowTokFlag.shadowActorId) {
+    return `shadow:${shadowTokFlag.shadowActorId}`;
+  }
+  const baseActorId = actor.isToken ? actor.token?.actorId || actor.id : actor.id;
+  if (baseActorId) {
+    try {
+      const shEntries = globalThis.CoriaShadowHorde?.getRawEntries?.() || [];
+      if (shEntries.some(e => e.actorId === baseActorId)) {
+        return `shadow:${baseActorId}`;
+      }
+    } catch (_e) {}
+  }
   const norm = String(actor.name || "").trim().toLowerCase();
   if (norm === "altarion" || norm === "altarion talendris" || norm.startsWith("altarion ")) return "altarion";
   if (norm === "aitusa" || norm.startsWith("aitusa ")) return "aitusa";
@@ -1133,6 +1147,7 @@ export class CoriaWorkshopVfx {
           "arcane-explosion",
           "dark-impact",
           "dark-explosion",
+          "shadow-portal",
           "shadow-hands",
           "shadow-claw",
           "spectral-ray",
@@ -1150,7 +1165,9 @@ export class CoriaWorkshopVfx {
               ? 1.15
               : mode === "dark-explosion"
                 ? 1.18
-                : mode === "shadow-hands"
+                : mode === "shadow-portal"
+                  ? 1.35
+                  : mode === "shadow-hands"
                   ? 1.25
                   : mode === "shadow-claw"
                     ? 0.88
@@ -1253,7 +1270,7 @@ export class CoriaWorkshopVfx {
       let spectralHd = null;
       let shadowHandsRig = null;
       const isDarkShadowFlame =
-        mode === "dark-impact" || mode === "dark-explosion" || mode === "shadow-hands" || mode === "shadow-claw";
+        mode === "dark-impact" || mode === "dark-explosion" || mode === "shadow-portal" || mode === "shadow-hands" || mode === "shadow-claw";
       const mainSp = makeLayerSprite(tex, null, !isDarkShadowFlame);
       const echo1 = makeLayerSprite(
         tex,
@@ -1794,6 +1811,57 @@ export class CoriaWorkshopVfx {
               fxG.drawCircle(sx, sy, sr * 0.42);
               fxG.endFill();
             }
+          }
+          return;
+        }
+
+        if (cMode === "shadow-portal") {
+          const targetPx = 178 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+
+          const cDeep = customTint || 0x381f4d;
+          const cMuted = customTint ? brightenHexInt(customTint, 0.28) : 0x7d589b;
+          const cPale = customTint ? brightenHexInt(customTint, 0.58) : 0xd2c1e3;
+
+          const openEase = p < 0.24 ? 1 - Math.pow(1 - p / 0.24, 3) : 1;
+          const closeFade = p < 0.68 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.68) / 0.32), 1.35);
+          const pulse = 1 + 0.045 * Math.sin(p * Math.PI * 5);
+
+          mainSp.scale.set(baseScale * (0.18 + 0.88 * openEase) * pulse);
+          mainSp.rotation = p * 1.15;
+          mainSp.alpha = (p < 0.1 ? p / 0.1 : 1) * closeFade;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.scale.set(baseScale * (0.24 + 0.94 * openEase));
+          echo1.rotation = -p * 0.82 + 0.4;
+          echo1.alpha = closeFade * 0.48;
+          echo1.tint = cMuted;
+
+          if (echo2) {
+            echo2.scale.set(baseScale * (0.14 + 0.68 * openEase));
+            echo2.rotation = p * 1.65;
+            echo2.alpha = closeFade * 0.34;
+            echo2.tint = cDeep;
+          }
+
+          const ringR = 72 * effScale * (0.28 + 0.78 * openEase);
+          fxG.lineStyle(Math.max(1.5, 2.8 * effScale * closeFade), cMuted, closeFade * 0.75);
+          fxG.drawCircle(0, 0, ringR);
+          fxG.lineStyle(Math.max(1.0, 1.8 * effScale * closeFade), cPale, closeFade * 0.48);
+          fxG.drawCircle(0, 0, ringR * 0.74);
+          fxG.lineStyle(0);
+
+          for (const s of sparks) {
+            const ang = s.f1 * Math.PI * 2 + p * (s.isPink ? 1.45 : -1.1);
+            const distR = (14 + (0.25 + 0.75 * openEase) * (36 + s.f2 * 44)) * effScale;
+            const sx = Math.cos(ang) * distR;
+            const sy = Math.sin(ang) * distR;
+            const sr = Math.max(1.2, (1.8 + s.f3 * 2.4) * effScale * closeFade);
+            fxG.beginFill(s.isPink ? cPale : cMuted, closeFade * 0.78);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
           }
           return;
         }
@@ -2778,6 +2846,30 @@ export class CoriaWorkshopVfx {
     if (game.socket) {
       game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: payload });
     }
+  }
+
+  static hasConfiguredAnimationForItem(actor, item, variantHint = "") {
+    const resolved = this.resolveItemVfxConfig(actor, item, variantHint);
+    if (!resolved) return false;
+    const clips = pickPlayableClipsForVariant(resolved);
+    return clips.length > 0 || Boolean(resolved.aura?.enabled);
+  }
+
+  static playForItem({ actor, item, sourceToken = null, targetTokens = null, targetPoint = null, variantHint = "" } = {}) {
+    if (!actor || !item || !canvas?.ready) return false;
+    const fromPoint = sourceToken?.center
+      ? { x: sourceToken.center.x, y: sourceToken.center.y, token: sourceToken }
+      : null;
+    let targetPoints = null;
+    if (Array.isArray(targetTokens) && targetTokens.length > 0) {
+      targetPoints = targetTokens
+        .filter(t => t?.center)
+        .map(t => ({ x: t.center.x, y: t.center.y, token: t }));
+    } else if (targetPoint && Number.isFinite(targetPoint.x) && Number.isFinite(targetPoint.y)) {
+      targetPoints = [{ x: targetPoint.x, y: targetPoint.y }];
+    }
+    this.broadcastAndPlay(actor, item, { fromPoint, targetPoints, variantHint });
+    return this.hasConfiguredAnimationForItem(actor, item, variantHint);
   }
 
   static broadcastAndPlay(actor, item, { fromPoint = null, targetPoints = null, variantHint = "" } = {}) {
@@ -3910,6 +4002,7 @@ export class CoriaWorkshopVfx {
           normItemName === "spiritual-weapon" ||
           normItemName === "spectral-weapon" ||
           normItemName === "tentacle-of-the-deeps" ||
+          normItemName === "shadow-summoning" ||
           normItemName === "mass-healing-word" ||
           normItemName === "palavra-curativa-em-massa"
         ) {

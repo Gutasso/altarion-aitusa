@@ -52,8 +52,20 @@ function getCoriaDialogV2Class() {
             if (act && !btn.hasAttribute("data-button")) {
               btn.setAttribute("data-button", act);
             }
+            if (btn.hasAttribute("autofocus")) {
+              btn.removeAttribute("autofocus");
+            }
           }
         }
+        // Clear Foundry's automatic orange/red focus ring on dialog buttons immediately after mount
+        requestAnimationFrame(() => {
+          try {
+            const active = document.activeElement;
+            if (active && el.contains(active) && active.tagName === "BUTTON") {
+              active.blur();
+            }
+          } catch (_e) {}
+        });
         if (this._coriaRenderCb) {
           try {
             this._coriaRenderCb(el);

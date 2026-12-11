@@ -5428,12 +5428,154 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   border-radius: 999px !important;
 }
 
+/* Prevent Flinn Portent button from expanding horizontally inside the GM dock tray */
+#coria-gm-dock-tray > #flinn-portent-floating-btn.coria-gm-docked-btn:hover {
+  padding: 0 10px !important;
+}
+
+#coria-gm-dock-tray > #flinn-portent-floating-btn.coria-gm-docked-btn .flinn-portent-btn-label,
+#coria-gm-dock-tray > #flinn-portent-floating-btn.coria-gm-docked-btn:hover .flinn-portent-btn-label {
+  max-width: 0 !important;
+  opacity: 0 !important;
+  margin: 0 !important;
+  display: none !important;
+}
+
 #coria-gm-dock-tray > .coria-gm-docked-btn:hover {
   transform: scale(1.1) !important;
 }
 
 /* ============================================================================
- * CoriaShadowHorde — Tema Sombrio Preto & Roxo do Kyrion
+ * Global Focus/Highlight Outline Cleanup across ALL Altarion & Aitusa UIs
+ * Removes Foundry v13's harsh red/orange default focus/highlight ring on buttons
+ * ============================================================================ */
+.coria-dialog,
+.coria-smart-damage-dialog,
+.coria-shadow-horde-dialog,
+.coria-summon-action-dialog,
+.flinn-portent-dialog,
+.flinn-hs-dialog,
+.coria-spell-importer,
+.coria-spell-importer-dialog,
+.coria-at-theme-dialog,
+.coria-attune-dialog,
+#coria-gm-dock-wrapper,
+#coria-workshop-fullscreen-overlay,
+#kyrion-shadow-horde-floating-btn,
+.altarion-aitusa-ward-chat-tag {
+  --color-shadow-primary: transparent;
+  --color-outline-primary: transparent;
+  --button-focus-outline-color: transparent;
+}
+
+.coria-dialog button:focus,
+.coria-dialog button:focus-visible,
+.coria-dialog button.default,
+.coria-dialog button.default:focus,
+.coria-dialog button[autofocus],
+.coria-dialog a:focus,
+.coria-dialog a:focus-visible,
+.coria-smart-damage-dialog button:focus,
+.coria-smart-damage-dialog button:focus-visible,
+.coria-smart-damage-dialog button.default,
+.coria-shadow-horde-dialog button:focus,
+.coria-shadow-horde-dialog button:focus-visible,
+.coria-shadow-horde-dialog button.default,
+.coria-summon-action-dialog button:focus,
+.coria-summon-action-dialog button:focus-visible,
+.coria-summon-action-dialog button.default,
+.flinn-portent-dialog button:focus,
+.flinn-portent-dialog button:focus-visible,
+.flinn-portent-dialog button.default,
+.coria-spell-importer button:focus,
+.coria-spell-importer button:focus-visible,
+#coria-gm-dock-wrapper button:focus,
+#coria-gm-dock-wrapper button:focus-visible,
+#coria-workshop-fullscreen-overlay button:focus,
+#coria-workshop-fullscreen-overlay button:focus-visible,
+#kyrion-shadow-horde-floating-btn:focus,
+#kyrion-shadow-horde-floating-btn:focus-visible,
+.altarion-aitusa-ward-chat-tag button:focus,
+.altarion-aitusa-ward-chat-tag button:focus-visible,
+.coria-dialog .window-header button:focus,
+.coria-dialog .window-header button:focus-visible,
+.coria-dialog .header-control:focus,
+.coria-dialog .header-control:focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+}
+
+.coria-dialog input:focus,
+.coria-dialog select:focus,
+.coria-dialog textarea:focus,
+.coria-smart-damage-dialog input:focus,
+.coria-smart-damage-dialog select:focus {
+  outline: none !important;
+}
+
+/* ============================================================================
+ * Resizable Action Dialogs (Spiritual Weapon, Tentacle of the Deeps & Shadow Horde)
+ * Ensures smooth fluid layout when user drags any window corner to resize
+ * ============================================================================ */
+.coria-dialog.coria-summon-action-dialog .window-content,
+.coria-dialog.coria-shadow-horde-dialog .window-content {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.coria-dialog.coria-summon-action-dialog .dialog-form,
+.coria-dialog.coria-shadow-horde-dialog .dialog-form {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+
+.coria-dialog.coria-summon-action-dialog .dialog-content,
+.coria-dialog.coria-shadow-horde-dialog .dialog-content {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.coria-summon-action-box {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.coria-summon-target-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 95px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.coria-summon-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-height: 75px;
+  max-height: none;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+/* ============================================================================
+ * CoriaShadowHorde — Tema Sombrio Punk (Obsidiana & Roxo Escuro #381F4D)
  * ============================================================================ */
 
 #kyrion-shadow-horde-floating-btn {
@@ -5446,10 +5588,10 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   min-height: 50px;
   padding: 0;
   border-radius: 50%;
-  border: 2px solid #a855f7;
-  background: radial-gradient(circle at 30% 25%, #2e1065 0%, #120624 58%, #05020a 100%);
-  color: #e9d5ff;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.85), 0 0 16px rgba(168, 85, 247, 0.55);
+  border: 2px solid #5B387A;
+  background: radial-gradient(circle at 30% 25%, #381F4D 0%, #170C21 62%, #08040C 100%);
+  color: #DDD0EA;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.88), 0 0 14px rgba(56, 31, 77, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5460,14 +5602,14 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 #kyrion-shadow-horde-floating-btn:hover {
   transform: scale(1.08);
-  border-color: #d8b4fe;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.9), 0 0 24px rgba(192, 132, 252, 0.9);
+  border-color: #8E6AA8;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.92), 0 0 20px rgba(107, 71, 138, 0.85);
 }
 
 #kyrion-shadow-horde-floating-btn .coria-sh-btn-ico {
   font-size: 21px;
-  color: #e9d5ff;
-  text-shadow: 0 0 10px rgba(192, 132, 252, 0.85);
+  color: #E2D6EE;
+  text-shadow: 0 0 8px rgba(56, 31, 77, 0.9);
 }
 
 #kyrion-shadow-horde-floating-btn .coria-sh-btn-badge {
@@ -5478,94 +5620,97 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 19px;
   padding: 0 5px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #9333ea, #6b21a8);
-  color: #faf5ff;
+  background: linear-gradient(135deg, #4E2D6B, #2D1840);
+  color: #F2ECF8;
   font-size: 10px;
   font-weight: 800;
   line-height: 17px;
   text-align: center;
-  border: 1.5px solid #090312;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+  border: 1.5px solid #09050E;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 
 #kyrion-shadow-horde-floating-btn .coria-sh-btn-badge.is-zero {
-  background: #1f1630;
-  color: #a78bfa;
+  background: #1B1224;
+  color: #8C77A3;
 }
 
 #coria-gm-dock-wrapper.is-open #coria-gm-dock-tray {
   max-width: 600px;
 }
 
-/* Shadow Horde Dialog Frame (Obsidian + Violet Glow) */
+/* Shadow Horde Dialog Frame (Deep Obsidian + Muted Dark Purple #381F4D) */
 .coria-dialog.coria-shadow-horde-dialog {
-  background: linear-gradient(165deg, #0b0514 0%, #06030b 55%, #110620 100%) !important;
-  border: 1.5px solid rgba(168, 85, 247, 0.65) !important;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.92), 0 0 28px rgba(147, 51, 234, 0.35) !important;
-  color: #f3e8ff !important;
+  background: linear-gradient(165deg, #0D0812 0%, #07040A 55%, #130B1B 100%) !important;
+  border: 1.5px solid rgba(107, 71, 138, 0.62) !important;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.94), 0 0 24px rgba(56, 31, 77, 0.45) !important;
+  color: #E8DFEF !important;
 }
 
 .coria-dialog.coria-shadow-horde-dialog .window-header {
-  background: linear-gradient(90deg, #080310 0%, #240a42 50%, #080310 100%) !important;
-  border-bottom: 1px solid rgba(168, 85, 247, 0.5) !important;
-  color: #f3e8ff !important;
+  background: linear-gradient(90deg, #09050D 0%, #271536 50%, #09050D 100%) !important;
+  border-bottom: 1px solid rgba(107, 71, 138, 0.48) !important;
+  color: #E8DFEF !important;
 }
 
 .coria-dialog.coria-shadow-horde-dialog .window-header .window-title {
-  color: #e9d5ff !important;
+  color: #E5DAF0 !important;
   font-weight: 800;
-  text-shadow: 0 0 10px rgba(168, 85, 247, 0.65);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
 }
 
 .coria-dialog.coria-shadow-horde-dialog .window-content {
   background: transparent !important;
-  color: #f3e8ff !important;
+  color: #E8DFEF !important;
   padding: 12px 14px !important;
 }
 
 .coria-dialog.coria-shadow-horde-dialog footer.form-footer,
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons {
-  border-top: 1px solid rgba(168, 85, 247, 0.28);
+  border-top: 1px solid rgba(92, 59, 120, 0.32);
   padding-top: 10px;
   margin-top: 10px;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons button {
-  background: rgba(24, 12, 42, 0.92) !important;
-  border: 1px solid rgba(168, 85, 247, 0.5) !important;
-  color: #e9d5ff !important;
+  background: rgba(24, 14, 34, 0.94) !important;
+  border: 1px solid rgba(107, 71, 138, 0.5) !important;
+  color: #DDD0EA !important;
   font-weight: 700 !important;
   border-radius: 7px !important;
-  transition: all 0.16s ease !important;
+  transition: background 0.16s ease, border-color 0.16s ease !important;
 }
 
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons button:hover {
-  background: rgba(59, 17, 107, 0.95) !important;
-  border-color: #d8b4fe !important;
-  box-shadow: 0 0 14px rgba(168, 85, 247, 0.5) !important;
+  background: #381F4D !important;
+  border-color: #8E6AA8 !important;
+  color: #F6F1FB !important;
 }
 
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons button.coria-sh-exec-btn,
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons button[data-action="add"],
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons button[data-button="add"] {
-  background: linear-gradient(135deg, #7e22ce 0%, #581c87 100%) !important;
-  border-color: #c084fc !important;
-  color: #ffffff !important;
-  box-shadow: 0 0 16px rgba(147, 51, 234, 0.5) !important;
+  background: linear-gradient(135deg, #4B2A66 0%, #2D1840 100%) !important;
+  border-color: #7D589B !important;
+  color: #F8F4FC !important;
 }
 
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons button.coria-sh-exec-btn:hover,
 .coria-dialog.coria-shadow-horde-dialog .dialog-buttons button[data-action="add"]:hover {
-  filter: brightness(1.14);
-  box-shadow: 0 0 22px rgba(192, 132, 252, 0.78) !important;
+  background: linear-gradient(135deg, #5C357D 0%, #381F4D 100%) !important;
+  border-color: #A686C2 !important;
 }
 
 /* Main Shadow Horde Window Interior */
 .coria-sh-root {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  gap: 10px;
   text-align: left;
 }
 
@@ -5575,9 +5720,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: linear-gradient(135deg, rgba(35, 11, 66, 0.85) 0%, rgba(12, 5, 24, 0.92) 100%);
-  border: 1px solid rgba(168, 85, 247, 0.48);
-  box-shadow: inset 0 0 24px rgba(147, 51, 234, 0.16);
+  background: linear-gradient(135deg, rgba(44, 24, 62, 0.88) 0%, rgba(13, 8, 19, 0.94) 100%);
+  border: 1px solid rgba(107, 71, 138, 0.48);
+  flex-shrink: 0;
 }
 
 .coria-sh-emblem img {
@@ -5585,8 +5730,8 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 48px;
   border-radius: 10px;
   object-fit: cover;
-  border: 2px solid #a855f7;
-  box-shadow: 0 0 14px rgba(168, 85, 247, 0.55);
+  border: 2px solid #5E3B7A;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
   display: block;
 }
 
@@ -5606,9 +5751,8 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   margin: 0;
   font-size: 1.12rem;
   font-weight: 900;
-  color: #faf5ff;
+  color: #F4EFFA;
   letter-spacing: 0.02em;
-  text-shadow: 0 0 12px rgba(168, 85, 247, 0.6);
 }
 
 .coria-sh-owner-tag {
@@ -5618,9 +5762,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   letter-spacing: 0.06em;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(147, 51, 234, 0.32);
-  border: 1px solid rgba(192, 132, 252, 0.55);
-  color: #e9d5ff;
+  background: rgba(56, 31, 77, 0.78);
+  border: 1px solid rgba(130, 94, 160, 0.55);
+  color: #DFD2EC;
 }
 
 .coria-sh-counters {
@@ -5631,24 +5775,24 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 .coria-sh-counter {
   font-size: 0.78rem;
-  color: #d8b4fe;
-  background: rgba(9, 4, 18, 0.78);
-  border: 1px solid rgba(168, 85, 247, 0.35);
+  color: #C2B0D4;
+  background: rgba(9, 5, 14, 0.82);
+  border: 1px solid rgba(92, 59, 120, 0.42);
   border-radius: 6px;
   padding: 3px 8px;
 }
 
 .coria-sh-counter strong {
-  color: #ffffff;
+  color: #F8F4FC;
 }
 
 .coria-sh-counter.is-over {
-  border-color: #f87171;
-  color: #fecaca;
+  border-color: #b91c1c;
+  color: #fca5a5;
 }
 
 .coria-sh-counter.is-full {
-  border-color: #fbbf24;
+  border-color: #a16207;
   color: #fde68a;
 }
 
@@ -5658,21 +5802,21 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 10px;
   padding: 9px 12px;
   border-radius: 8px;
-  background: linear-gradient(135deg, rgba(107, 33, 168, 0.42), rgba(24, 9, 44, 0.92));
-  border: 1.5px solid #c084fc;
-  box-shadow: 0 0 18px rgba(168, 85, 247, 0.28);
+  background: linear-gradient(135deg, rgba(56, 31, 77, 0.78), rgba(18, 10, 27, 0.95));
+  border: 1.5px solid #745092;
+  flex-shrink: 0;
 }
 
 .coria-sh-summon-banner-icon {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: rgba(147, 51, 234, 0.45);
-  border: 1px solid #d8b4fe;
+  background: rgba(56, 31, 77, 0.85);
+  border: 1px solid #8E6AA8;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #f3e8ff;
+  color: #EAE1F4;
   font-size: 15px;
   flex-shrink: 0;
 }
@@ -5684,34 +5828,39 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-summon-banner-text strong {
-  color: #f5d0fe;
+  color: #EFE8F8;
   font-size: 0.88rem;
 }
 
 .coria-sh-summon-banner-text span {
-  color: #e9d5ff;
+  color: #C5B3D6;
   font-size: 0.78rem;
 }
 
+/* Scrollable Shadow List — padded cleanly so hovering first/last card NEVER clips */
 .coria-sh-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 360px;
+  flex: 1 1 auto;
+  min-height: 110px;
+  max-height: none;
   overflow-y: auto;
-  padding-right: 3px;
+  padding: 4px 4px 6px 2px;
 }
 
 .coria-sh-list::-webkit-scrollbar,
 .coria-sh-picker-list::-webkit-scrollbar,
-.coria-sh-target-list::-webkit-scrollbar {
+.coria-sh-target-list::-webkit-scrollbar,
+.coria-summon-target-list::-webkit-scrollbar {
   width: 6px;
 }
 
 .coria-sh-list::-webkit-scrollbar-thumb,
 .coria-sh-picker-list::-webkit-scrollbar-thumb,
-.coria-sh-target-list::-webkit-scrollbar-thumb {
-  background: rgba(168, 85, 247, 0.55);
+.coria-sh-target-list::-webkit-scrollbar-thumb,
+.coria-summon-target-list::-webkit-scrollbar-thumb {
+  background: rgba(96, 62, 126, 0.65);
   border-radius: 999px;
 }
 
@@ -5719,28 +5868,28 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   text-align: center;
   padding: 28px 18px;
   border-radius: 10px;
-  background: rgba(14, 7, 26, 0.72);
-  border: 1px dashed rgba(168, 85, 247, 0.42);
-  color: #c4b5fd;
+  background: rgba(15, 9, 22, 0.78);
+  border: 1px dashed rgba(96, 62, 126, 0.48);
+  color: #B7A5CA;
 }
 
 .coria-sh-empty i {
-  font-size: 32px;
-  color: #9333ea;
+  font-size: 30px;
+  color: #6B478A;
   margin-bottom: 8px;
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .coria-sh-empty h4 {
   margin: 0 0 6px;
-  color: #f3e8ff;
+  color: #EAE1F4;
   font-size: 0.98rem;
 }
 
 .coria-sh-empty p {
   margin: 0;
   font-size: 0.82rem;
-  color: #a78bfa;
+  color: #9A87AE;
   line-height: 1.45;
 }
 
@@ -5750,26 +5899,26 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 11px;
   padding: 9px 11px;
   border-radius: 9px;
-  background: linear-gradient(135deg, rgba(19, 9, 34, 0.92) 0%, rgba(10, 5, 19, 0.96) 100%);
-  border: 1px solid rgba(147, 51, 234, 0.42);
+  background: linear-gradient(135deg, rgba(22, 13, 31, 0.94) 0%, rgba(11, 7, 16, 0.97) 100%);
+  border: 1px solid rgba(92, 59, 120, 0.45);
   cursor: pointer;
-  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .coria-sh-card:hover {
-  transform: translateY(-1px);
-  border-color: #c084fc;
-  background: linear-gradient(135deg, rgba(42, 15, 76, 0.92) 0%, rgba(16, 7, 30, 0.96) 100%);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65), 0 0 14px rgba(168, 85, 247, 0.36);
+  border-color: #8E6AA8;
+  background: linear-gradient(135deg, rgba(56, 31, 77, 0.72) 0%, rgba(20, 11, 29, 0.96) 100%);
+  box-shadow: inset 0 0 18px rgba(96, 62, 126, 0.25);
 }
 
 .coria-sh-card.is-summon-pick {
-  border-color: rgba(192, 132, 252, 0.68);
+  border-color: rgba(125, 88, 155, 0.7);
 }
 
 .coria-sh-card.is-lieutenant {
-  border-color: rgba(217, 70, 239, 0.72);
-  box-shadow: inset 0 0 16px rgba(192, 38, 211, 0.14);
+  border-color: rgba(154, 118, 186, 0.75);
+  box-shadow: inset 0 0 14px rgba(56, 31, 77, 0.35);
 }
 
 .coria-sh-avatar-wrap {
@@ -5782,8 +5931,8 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 46px;
   border-radius: 9px;
   object-fit: cover;
-  border: 2px solid rgba(168, 85, 247, 0.7);
-  background: #07030d;
+  border: 2px solid rgba(96, 62, 126, 0.72);
+  background: #08040C;
   display: block;
 }
 
@@ -5794,14 +5943,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #eab308, #a16207);
-  color: #090312;
+  background: linear-gradient(135deg, #d4a73d, #8c6419);
+  color: #09050D;
   font-size: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid #090312;
-  box-shadow: 0 0 8px rgba(250, 204, 21, 0.65);
+  border: 1.5px solid #09050D;
 }
 
 .coria-sh-card-main {
@@ -5820,7 +5968,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 .coria-sh-name {
   font-size: 0.96rem;
   font-weight: 800;
-  color: #faf5ff;
+  color: #F4EFFA;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5834,24 +5982,24 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-pill.is-active {
-  background: rgba(147, 51, 234, 0.35);
-  border: 1px solid #c084fc;
-  color: #f3e8ff;
+  background: rgba(56, 31, 77, 0.82);
+  border: 1px solid #8E6AA8;
+  color: #EAE1F4;
 }
 
 .coria-sh-pill.is-already {
-  background: rgba(88, 28, 135, 0.5);
-  border: 1px solid rgba(192, 132, 252, 0.55);
-  color: #e9d5ff;
+  background: rgba(56, 31, 77, 0.65);
+  border: 1px solid rgba(130, 94, 160, 0.55);
+  color: #DFD2EC;
 }
 
 .coria-sh-stats-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 9px;
   font-size: 0.76rem;
-  color: #c4b5fd;
+  color: #B4A2C7;
 }
 
 .coria-sh-stat {
@@ -5861,7 +6009,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-stat.is-hint {
-  color: #a855f7;
+  color: #9A7DB5;
   font-weight: 700;
   margin-left: auto;
 }
@@ -5880,35 +6028,35 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   min-height: 31px !important;
   padding: 0 !important;
   border-radius: 7px !important;
-  border: 1px solid rgba(168, 85, 247, 0.42) !important;
-  background: rgba(15, 7, 29, 0.9) !important;
-  color: #d8b4fe !important;
+  border: 1px solid rgba(107, 71, 138, 0.48) !important;
+  background: rgba(18, 10, 26, 0.92) !important;
+  color: #C7B5D9 !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .coria-sh-icon-btn:hover {
-  background: rgba(107, 33, 168, 0.85) !important;
-  border-color: #e9d5ff !important;
-  color: #ffffff !important;
+  background: #381F4D !important;
+  border-color: #9A7DB5 !important;
+  color: #FFFFFF !important;
 }
 
 .coria-sh-icon-btn.is-summon {
-  border-color: rgba(192, 132, 252, 0.65) !important;
-  color: #f0abfc !important;
+  border-color: rgba(125, 88, 155, 0.65) !important;
+  color: #D6C3E8 !important;
 }
 
 .coria-sh-icon-btn.is-lieutenant-on {
-  border-color: #eab308 !important;
-  background: rgba(113, 63, 18, 0.55) !important;
+  border-color: #c79a32 !important;
+  background: rgba(94, 61, 18, 0.58) !important;
   color: #fde047 !important;
 }
 
 .coria-sh-icon-btn.is-danger:hover {
-  background: rgba(153, 27, 27, 0.88) !important;
+  background: rgba(127, 29, 29, 0.88) !important;
   border-color: #f87171 !important;
   color: #fee2e2 !important;
 }
@@ -5917,15 +6065,16 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   display: flex;
   justify-content: stretch;
   padding-top: 2px;
+  flex-shrink: 0;
 }
 
 .coria-sh-primary-btn {
   width: 100%;
   padding: 9px 14px !important;
   border-radius: 8px !important;
-  border: 1.5px solid #c084fc !important;
-  background: linear-gradient(135deg, #6b21a8 0%, #3b0764 100%) !important;
-  color: #faf5ff !important;
+  border: 1.5px solid #6E4A8D !important;
+  background: linear-gradient(135deg, #381F4D 0%, #211130 100%) !important;
+  color: #EFE8F7 !important;
   font-size: 0.88rem !important;
   font-weight: 800 !important;
   display: inline-flex !important;
@@ -5933,19 +6082,22 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   justify-content: center !important;
   gap: 8px;
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(88, 28, 135, 0.55);
-  transition: all 0.16s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .coria-sh-primary-btn:hover {
-  filter: brightness(1.16);
-  box-shadow: 0 4px 22px rgba(168, 85, 247, 0.72);
+  background: linear-gradient(135deg, #4B2B66 0%, #2D1840 100%) !important;
+  border-color: #9574B3 !important;
+  color: #FFFFFF !important;
 }
 
 /* GM Sub-dialogs (Create vs Existing / Creature Picker) */
 .coria-sh-subdialog {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 10px;
   text-align: left;
 }
@@ -5953,13 +6105,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 .coria-sh-sublead {
   margin: 0;
   font-size: 0.88rem;
-  color: #e9d5ff;
+  color: #DFD2EC;
 }
 
 .coria-sh-subnote {
   margin: 0;
   font-size: 0.79rem;
-  color: #a78bfa;
+  color: #9B88B0;
   line-height: 1.4;
 }
 
@@ -5976,33 +6128,31 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 12px;
   padding: 12px 14px !important;
   border-radius: 9px !important;
-  border: 1.5px solid rgba(168, 85, 247, 0.5) !important;
-  background: linear-gradient(135deg, rgba(28, 11, 52, 0.92), rgba(10, 5, 20, 0.96)) !important;
-  color: #f3e8ff !important;
+  border: 1.5px solid rgba(107, 71, 138, 0.5) !important;
+  background: linear-gradient(135deg, rgba(35, 19, 49, 0.94), rgba(12, 7, 18, 0.97)) !important;
+  color: #EAE1F4 !important;
   text-align: left !important;
   cursor: pointer;
   height: auto !important;
-  transition: all 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .coria-sh-choice-card:hover {
-  border-color: #d8b4fe !important;
-  background: linear-gradient(135deg, rgba(64, 21, 114, 0.94), rgba(20, 8, 38, 0.98)) !important;
-  box-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
-  transform: translateY(-1px);
+  border-color: #8E6AA8 !important;
+  background: linear-gradient(135deg, rgba(56, 31, 77, 0.95), rgba(22, 12, 32, 0.98)) !important;
 }
 
 .coria-sh-choice-ico {
   width: 42px;
   height: 42px;
   border-radius: 10px;
-  background: rgba(147, 51, 234, 0.35);
-  border: 1px solid #c084fc;
+  background: rgba(56, 31, 77, 0.65);
+  border: 1px solid #7D589B;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 18px;
-  color: #f5d0fe;
+  color: #E2D5F0;
   flex-shrink: 0;
 }
 
@@ -6014,12 +6164,12 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 .coria-sh-choice-body strong {
   font-size: 0.94rem;
-  color: #ffffff;
+  color: #F6F1FB;
 }
 
 .coria-sh-choice-body span {
   font-size: 0.78rem;
-  color: #c4b5fd;
+  color: #B4A2C7;
   line-height: 1.35;
   font-weight: 500;
 }
@@ -6028,12 +6178,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   position: relative;
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .coria-sh-search-wrap i {
   position: absolute;
   left: 11px;
-  color: #a855f7;
+  color: #8E6AA8;
   font-size: 13px;
   pointer-events: none;
 }
@@ -6042,9 +6193,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: 100%;
   padding: 7px 10px 7px 32px !important;
   border-radius: 7px !important;
-  background: #080410 !important;
-  border: 1px solid rgba(168, 85, 247, 0.55) !important;
-  color: #faf5ff !important;
+  background: #0A0610 !important;
+  border: 1px solid rgba(107, 71, 138, 0.58) !important;
+  color: #F4EFFA !important;
   font-size: 0.85rem !important;
 }
 
@@ -6052,15 +6203,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 290px;
+  flex: 1 1 auto;
+  min-height: 150px;
+  max-height: 320px;
   overflow-y: auto;
-  padding: 3px;
+  padding: 4px 4px 4px 2px;
 }
 
 .coria-sh-picker-empty {
   text-align: center;
   padding: 20px;
-  color: #a78bfa;
+  color: #9A87AE;
   font-size: 0.84rem;
 }
 
@@ -6070,15 +6223,16 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 10px;
   padding: 7px 10px;
   border-radius: 7px;
-  background: rgba(16, 8, 30, 0.86);
-  border: 1px solid rgba(168, 85, 247, 0.25);
+  background: rgba(18, 11, 26, 0.88);
+  border: 1px solid rgba(96, 62, 126, 0.3);
   cursor: pointer;
+  flex-shrink: 0;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .coria-sh-picker-row:hover {
-  border-color: #c084fc;
-  background: rgba(45, 16, 82, 0.82);
+  border-color: #8E6AA8;
+  background: rgba(56, 31, 77, 0.65);
 }
 
 .coria-sh-picker-img {
@@ -6086,7 +6240,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 34px;
   border-radius: 6px;
   object-fit: cover;
-  border: 1px solid rgba(192, 132, 252, 0.5);
+  border: 1px solid rgba(125, 88, 155, 0.5);
   flex-shrink: 0;
 }
 
@@ -6103,13 +6257,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-picker-name-row strong {
-  color: #faf5ff;
+  color: #F4EFFA;
   font-size: 0.87rem;
 }
 
 .coria-sh-picker-meta {
   font-size: 0.74rem;
-  color: #c4b5fd;
+  color: #B4A2C7;
   margin-top: 2px;
   display: flex;
   align-items: center;
@@ -6121,9 +6275,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   font-size: 0.68rem;
   padding: 1px 6px;
   border-radius: 4px;
-  background: rgba(107, 33, 168, 0.35);
-  border: 1px solid rgba(168, 85, 247, 0.4);
-  color: #e9d5ff;
+  background: rgba(56, 31, 77, 0.55);
+  border: 1px solid rgba(116, 78, 148, 0.45);
+  color: #DFD2EC;
 }
 
 .coria-sh-clone-opt {
@@ -6132,9 +6286,10 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 9px;
   padding: 9px 10px;
   border-radius: 8px;
-  background: rgba(24, 10, 44, 0.78);
-  border: 1px solid rgba(168, 85, 247, 0.38);
+  background: rgba(25, 14, 36, 0.82);
+  border: 1px solid rgba(96, 62, 126, 0.42);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .coria-sh-clone-opt input {
@@ -6145,13 +6300,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 .coria-sh-clone-opt strong {
   display: block;
   font-size: 0.82rem;
-  color: #f3e8ff;
+  color: #EAE1F4;
 }
 
 .coria-sh-clone-opt small {
   display: block;
   font-size: 0.73rem;
-  color: #a78bfa;
+  color: #9A87AE;
   line-height: 1.35;
   margin-top: 2px;
 }
@@ -6163,15 +6318,15 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   left: 50%;
   transform: translateX(-50%);
   z-index: 2147483645;
-  background: linear-gradient(135deg, rgba(9, 4, 18, 0.97) 0%, rgba(34, 10, 62, 0.97) 100%);
-  border: 2px solid #a855f7;
+  background: linear-gradient(135deg, rgba(11, 6, 17, 0.97) 0%, rgba(44, 24, 62, 0.97) 100%);
+  border: 2px solid #6E4A8D;
   border-radius: 11px;
   padding: 10px 16px;
-  color: #faf5ff;
+  color: #F4EFFA;
   display: flex;
   align-items: center;
   gap: 12px;
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.88), 0 0 22px rgba(168, 85, 247, 0.55);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.88), 0 0 20px rgba(56, 31, 77, 0.65);
   pointer-events: auto;
 }
 
@@ -6179,7 +6334,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  border: 2px solid #c084fc;
+  border: 2px solid #7D589B;
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -6188,7 +6343,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #e9d5ff;
+  color: #EAE1F4;
   font-size: 14px;
   font-weight: 900;
 }
@@ -6198,9 +6353,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   font-weight: 800;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(147, 51, 234, 0.45);
-  border: 1px solid #d8b4fe;
-  color: #faf5ff;
+  background: rgba(56, 31, 77, 0.85);
+  border: 1px solid #8E6AA8;
+  color: #F4EFFA;
 }
 
 .coria-sh-placement-dist:empty {
@@ -6208,14 +6363,14 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-placement-dist.is-out-of-range {
-  background: rgba(180, 83, 9, 0.5);
-  border-color: #fbbf24;
+  background: rgba(146, 64, 14, 0.55);
+  border-color: #d97706;
   color: #fef3c7;
 }
 
 .coria-sh-placement-hint {
   font-size: 12px;
-  color: #c4b5fd;
+  color: #B4A2C7;
   margin-top: 2px;
 }
 
@@ -6223,7 +6378,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   padding: 6px 11px;
   border-radius: 7px;
   background: rgba(127, 29, 29, 0.85);
-  border: 1px solid #f87171;
+  border: 1px solid #dc2626;
   color: #fecaca;
   font-weight: 800;
   font-size: 12px;
@@ -6231,14 +6386,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-placement-cancel-btn:hover {
-  background: rgba(185, 28, 28, 0.95);
+  background: rgba(153, 27, 27, 0.95);
 }
 
-/* Summoned Shadow Token Double-Click Action & Attack Dialog */
+/* Summoned Shadow Token Double-Click Action & Attack Dialog (Fluid Resizable) */
 .coria-sh-action-root {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  gap: 10px;
   text-align: left;
 }
 
@@ -6248,8 +6406,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 11px;
   padding: 9px 11px;
   border-radius: 9px;
-  background: linear-gradient(135deg, rgba(35, 11, 66, 0.86), rgba(11, 5, 22, 0.95));
-  border: 1px solid rgba(168, 85, 247, 0.5);
+  background: linear-gradient(135deg, rgba(44, 24, 62, 0.88), rgba(13, 8, 19, 0.95));
+  border: 1px solid rgba(107, 71, 138, 0.52);
+  flex-shrink: 0;
 }
 
 .coria-sh-action-portrait {
@@ -6257,8 +6416,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 46px;
   border-radius: 9px;
   object-fit: cover;
-  border: 2px solid #a855f7;
-  box-shadow: 0 0 12px rgba(168, 85, 247, 0.45);
+  border: 2px solid #6B478A;
   flex-shrink: 0;
 }
 
@@ -6271,7 +6429,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   margin: 0 0 4px;
   font-size: 1.04rem;
   font-weight: 900;
-  color: #faf5ff;
+  color: #F4EFFA;
 }
 
 .coria-sh-action-vitals {
@@ -6279,11 +6437,11 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   flex-wrap: wrap;
   gap: 9px;
   font-size: 0.78rem;
-  color: #d8b4fe;
+  color: #C2B0D4;
 }
 
 .coria-sh-action-vitals strong {
-  color: #ffffff;
+  color: #F8F4FC;
 }
 
 .coria-sh-action-quick-btns {
@@ -6298,9 +6456,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   min-height: 24px !important;
   height: auto !important;
   border-radius: 6px !important;
-  border: 1px solid rgba(168, 85, 247, 0.5) !important;
-  background: rgba(17, 8, 32, 0.92) !important;
-  color: #e9d5ff !important;
+  border: 1px solid rgba(107, 71, 138, 0.52) !important;
+  background: rgba(19, 11, 28, 0.94) !important;
+  color: #DDD0EA !important;
   font-size: 0.72rem !important;
   font-weight: 700 !important;
   display: inline-flex !important;
@@ -6311,13 +6469,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-mini-btn:hover {
-  background: rgba(107, 33, 168, 0.85) !important;
-  border-color: #e9d5ff !important;
-  color: #ffffff !important;
+  background: #381F4D !important;
+  border-color: #9A7DB5 !important;
+  color: #FFFFFF !important;
 }
 
 .coria-sh-mini-btn.is-danger:hover {
-  background: rgba(153, 27, 27, 0.88) !important;
+  background: rgba(127, 29, 29, 0.88) !important;
   border-color: #f87171 !important;
   color: #fee2e2 !important;
 }
@@ -6326,12 +6484,24 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  flex-shrink: 0;
+}
+
+#coria-sh-target-section {
+  flex: 1 1 auto;
+  min-height: 95px;
+  overflow: hidden;
+}
+
+#coria-sh-attack-controls {
+  flex-shrink: 0;
 }
 
 .coria-sh-field-label {
   font-size: 0.79rem;
   font-weight: 800;
-  color: #d8b4fe;
+  color: #C5B3D6;
+  flex-shrink: 0;
 }
 
 .coria-sh-select,
@@ -6339,17 +6509,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: 100% !important;
   padding: 6px 10px !important;
   border-radius: 7px !important;
-  background: #080410 !important;
-  border: 1px solid rgba(168, 85, 247, 0.58) !important;
-  color: #faf5ff !important;
+  background: #0A0610 !important;
+  border: 1px solid rgba(107, 71, 138, 0.58) !important;
+  color: #F4EFFA !important;
   font-weight: 700 !important;
   font-size: 0.84rem !important;
 }
 
 .coria-sh-select option,
 .coria-sh-select optgroup {
-  background: #0d0618;
-  color: #f3e8ff;
+  background: #100818;
+  color: #EAE1F4;
 }
 
 .coria-sh-opt-preview {
@@ -6358,8 +6528,8 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: rgba(18, 8, 34, 0.86);
-  border: 1px solid rgba(168, 85, 247, 0.34);
+  background: rgba(20, 11, 29, 0.88);
+  border: 1px solid rgba(96, 62, 126, 0.38);
   margin-top: 3px;
 }
 
@@ -6368,7 +6538,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 34px;
   border-radius: 7px;
   object-fit: cover;
-  border: 1px solid rgba(192, 132, 252, 0.6);
+  border: 1px solid rgba(125, 88, 155, 0.55);
   flex-shrink: 0;
 }
 
@@ -6389,35 +6559,35 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   font-weight: 800;
   padding: 2px 7px;
   border-radius: 5px;
-  background: rgba(30, 14, 56, 0.9);
-  border: 1px solid rgba(168, 85, 247, 0.45);
-  color: #e9d5ff;
+  background: rgba(34, 19, 48, 0.92);
+  border: 1px solid rgba(107, 71, 138, 0.48);
+  color: #DFD2EC;
 }
 
 .coria-sh-badge.is-atk {
-  border-color: #c084fc;
-  color: #f5d0fe;
+  border-color: #8E6AA8;
+  color: #EFE8F8;
 }
 
 .coria-sh-badge.is-dmg {
-  border-color: #fbbf24;
-  color: #fef08a;
+  border-color: #b58d38;
+  color: #f3e0a8;
 }
 
 .coria-sh-badge.is-act {
-  border-color: #a855f7;
-  background: rgba(107, 33, 168, 0.48);
-  color: #ffffff;
+  border-color: #7D589B;
+  background: rgba(56, 31, 77, 0.8);
+  color: #F8F4FC;
 }
 
 .coria-sh-badge.is-uses {
-  border-color: #38bdf8;
-  color: #bae6fd;
+  border-color: #4f7b9c;
+  color: #c2dff2;
 }
 
 .coria-sh-opt-sub {
   font-size: 0.74rem;
-  color: #c4b5fd;
+  color: #B4A2C7;
   margin-bottom: 2px;
 }
 
@@ -6431,19 +6601,21 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 185px;
+  flex: 1 1 auto;
+  min-height: 75px;
+  max-height: none;
   overflow-y: auto;
-  padding: 3px;
+  padding: 4px 4px 4px 2px;
 }
 
 .coria-sh-no-targets {
   text-align: center;
   padding: 12px;
   font-size: 0.8rem;
-  color: #a78bfa;
+  color: #9A87AE;
   border-radius: 7px;
-  background: rgba(15, 7, 29, 0.72);
-  border: 1px dashed rgba(168, 85, 247, 0.35);
+  background: rgba(18, 10, 26, 0.78);
+  border: 1px dashed rgba(96, 62, 126, 0.4);
 }
 
 .coria-sh-target-row {
@@ -6453,20 +6625,21 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 10px;
   padding: 6px 10px;
   border-radius: 7px;
-  background: rgba(16, 8, 30, 0.85);
-  border: 1px solid rgba(168, 85, 247, 0.25);
+  background: rgba(19, 11, 27, 0.88);
+  border: 1px solid rgba(96, 62, 126, 0.3);
   cursor: pointer;
+  flex-shrink: 0;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .coria-sh-target-row:hover {
-  border-color: #c084fc;
-  background: rgba(45, 16, 82, 0.8);
+  border-color: #8E6AA8;
+  background: rgba(56, 31, 77, 0.65);
 }
 
 .coria-sh-target-row.is-targeted {
-  border-color: #d946ef;
-  box-shadow: 0 0 10px rgba(217, 70, 239, 0.28);
+  border-color: #9A7DB5;
+  box-shadow: inset 0 0 12px rgba(96, 62, 126, 0.32);
 }
 
 .coria-sh-target-left {
@@ -6481,19 +6654,19 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 30px;
   border-radius: 6px;
   object-fit: cover;
-  border: 1px solid rgba(192, 132, 252, 0.45);
+  border: 1px solid rgba(125, 88, 155, 0.45);
 }
 
 .coria-sh-target-none-ico {
   width: 30px;
   height: 30px;
   border-radius: 6px;
-  background: rgba(30, 14, 56, 0.9);
-  border: 1px solid rgba(168, 85, 247, 0.35);
+  background: rgba(32, 18, 46, 0.9);
+  border: 1px solid rgba(107, 71, 138, 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #a78bfa;
+  color: #9A87AE;
 }
 
 .coria-sh-target-text {
@@ -6503,17 +6676,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-sh-target-text strong {
-  color: #faf5ff;
+  color: #F4EFFA;
   font-size: 0.86rem;
 }
 
 .coria-sh-target-text span {
   font-size: 0.72rem;
-  color: #a78bfa;
+  color: #9A87AE;
 }
 
 .coria-sh-targeted-lbl {
-  color: #f0abfc !important;
+  color: #D2BAE8 !important;
   font-weight: 800;
 }
 
@@ -6522,15 +6695,15 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   font-weight: 800;
   padding: 2px 7px;
   border-radius: 5px;
-  background: rgba(30, 14, 56, 0.8);
-  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(29, 17, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.4);
   color: #cbd5e1;
 }
 
 .coria-sh-dist-badge.is-in-reach {
-  background: rgba(88, 28, 135, 0.55);
-  border-color: #c084fc;
-  color: #f5d0fe;
+  background: rgba(56, 31, 77, 0.78);
+  border-color: #8E6AA8;
+  color: #EFE8F8;
 }
 
 .coria-sh-rollmode-row {
@@ -6547,53 +6720,53 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 5px;
   padding: 7px 8px;
   border-radius: 7px;
-  background: rgba(15, 7, 29, 0.9);
-  border: 1px solid rgba(168, 85, 247, 0.38);
+  background: rgba(18, 10, 26, 0.92);
+  border: 1px solid rgba(96, 62, 126, 0.42);
   cursor: pointer;
   font-size: 0.82rem;
   font-weight: 700;
-  color: #f3e8ff;
+  color: #EAE1F4;
 }
 
 .coria-sh-rollmode-pill.is-adv {
-  border-color: rgba(74, 222, 128, 0.5);
+  border-color: rgba(74, 222, 128, 0.45);
   color: #bbf7d0;
 }
 
 .coria-sh-rollmode-pill.is-dis {
-  border-color: rgba(248, 113, 113, 0.5);
+  border-color: rgba(248, 113, 113, 0.45);
   color: #fecaca;
 }
 
-/* Shadow Horde Chat Cards (Obsidian & Violet) */
+/* Shadow Horde Chat Cards (Obsidian & Dark Muted Purple #381F4D) */
 .coria-shadow-chat-card {
-  background: linear-gradient(155deg, rgba(13, 6, 26, 0.97) 0%, rgba(6, 3, 12, 0.98) 100%) !important;
-  border: 1px solid rgba(168, 85, 247, 0.65) !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65), inset 0 0 18px rgba(147, 51, 234, 0.14) !important;
+  background: linear-gradient(155deg, rgba(16, 9, 24, 0.97) 0%, rgba(8, 4, 12, 0.98) 100%) !important;
+  border: 1px solid rgba(107, 71, 138, 0.65) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.7), inset 0 0 16px rgba(56, 31, 77, 0.25) !important;
 }
 
 .coria-shadow-chat-card .coria-shadow-chat-header {
-  background: linear-gradient(90deg, rgba(59, 7, 100, 0.85) 0%, rgba(19, 7, 36, 0.92) 100%) !important;
-  border-bottom: 1px solid rgba(192, 132, 252, 0.42) !important;
-  color: #f3e8ff !important;
+  background: linear-gradient(90deg, rgba(56, 31, 77, 0.92) 0%, rgba(22, 12, 32, 0.94) 100%) !important;
+  border-bottom: 1px solid rgba(125, 88, 155, 0.45) !important;
+  color: #EFE8F8 !important;
 }
 
 .coria-shadow-chat-card .coria-shadow-chat-header i {
-  color: #d8b4fe !important;
+  color: #CBB7DF !important;
 }
 
 .coria-shadow-chat-card .coria-shadow-chat-body {
-  color: #e9d5ff !important;
+  color: #E2D6EE !important;
 }
 
 .coria-shadow-chat-card .coria-min-card-btn-primary {
-  background: linear-gradient(135deg, #7e22ce 0%, #581c87 100%) !important;
-  border-color: #c084fc !important;
-  color: #ffffff !important;
+  background: linear-gradient(135deg, #4B2B66 0%, #2B173D 100%) !important;
+  border-color: #7D589B !important;
+  color: #F8F4FC !important;
 }
 
 .coria-shadow-chat-card .coria-min-card-btn-primary:hover {
-  filter: brightness(1.14);
+  background: linear-gradient(135deg, #5D367E 0%, #381F4D 100%) !important;
 }
 
 

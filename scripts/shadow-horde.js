@@ -175,6 +175,9 @@ export class CoriaShadowHorde {
 
       if (game.user?.isGM && game.users?.activeGM?.id === game.user.id) {
         await this.reconcileShadowOwnerships();
+        if (this.getRawEntries().length > 0) {
+          this.scheduleWorkshopShadowSync(2500);
+        }
       }
     });
 
@@ -241,7 +244,30 @@ export class CoriaShadowHorde {
       } catch (_e) {}
     };
 
-    Hooks.on("updateActor", actor => refreshIfShadowRelated(actor));
+    Hooks.on("updateActor", actor => {
+      refreshIfShadowRelated(actor);
+      if (game.user?.isGM && actor?.id && this.getRawEntries().some(e => e.actorId === actor.id)) {
+        this.scheduleWorkshopShadowSync();
+      }
+    });
+    Hooks.on("createItem", item => {
+      const parentId = item?.parent?.id;
+      if (game.user?.isGM && parentId && this.getRawEntries().some(e => e.actorId === parentId)) {
+        this.scheduleWorkshopShadowSync();
+      }
+    });
+    Hooks.on("updateItem", item => {
+      const parentId = item?.parent?.id;
+      if (game.user?.isGM && parentId && this.getRawEntries().some(e => e.actorId === parentId)) {
+        this.scheduleWorkshopShadowSync();
+      }
+    });
+    Hooks.on("deleteItem", item => {
+      const parentId = item?.parent?.id;
+      if (game.user?.isGM && parentId && this.getRawEntries().some(e => e.actorId === parentId)) {
+        this.scheduleWorkshopShadowSync();
+      }
+    });
     Hooks.on("deleteActor", actor => {
       if (!actor?.id) return;
       const raw = this.getRawEntries();
@@ -448,6 +474,103 @@ export class CoriaShadowHorde {
 
     this.updateFloatingBadge();
     this.refreshOpenHordeDialog();
+    this.scheduleWorkshopShadowSync();
+  }
+
+  static _workshopSyncTimer = null;
+
+  static scheduleWorkshopShadowSync(delayMs = 600) {
+    if (!game.user?.isGM) return;
+    if (this._workshopSyncTimer) clearTimeout(this._workshopSyncTimer);
+    this._workshopSyncTimer = setTimeout(() => {
+      this._workshopSyncTimer = null;
+      this.syncShadowHordeToWorkshop({ silent: true }).catch(() => {});
+    }, delayMs);
+  }
+
+  static buildWorkshopShadowPayload() {
+    const entries = this.getEntries();
+    return entries.map(entry => {
+      const actor = entry.actor;
+      const items = [];
+      for (const item of actor.items || []) {
+        if (!item?.name) continue;
+        if (["class", "subclass", "race", "background"].includes(item.type)) continue;
+        const sys = item.system || {};
+        const hasTemplate = Boolean(
+          sys.target?.template?.type ||
+            Array.from(sys.activities?.values?.() || []).some(a => Boolean(a?.target?.template?.type))
+        );
+        const rangeUnits = String(sys.range?.units || "").toLowerCase();
+        const affectsType = String(sys.target?.affects?.type || "").toLowerCase();
+        const targeting = hasTemplate ? "area" : rangeUnits === "self" || affectsType === "self" ? "self" : "target";
+
+        items.push({
+          id: item.id,
+          name: item.name,
+          type: item.type,
+          img: item.img || "",
+          level: item.type === "spell" ? Number(sys.level ?? 0) : null,
+          school: item.type === "spell" ? String(sys.school || "") : "",
+          activationType: String(sys.activation?.type || ""),
+          targeting,
+          description: stripHtmlText(sys.description?.value || "").slice(0, 320)
+        });
+      }
+
+      const rawImg = actor.prototypeToken?.texture?.src || actor.img || DEFAULT_SHADOW_IMG;
+      return {
+        entryId: entry.id,
+        actorId: actor.id,
+        shadowKey: `shadow:${actor.id}`,
+        name: actor.name,
+        img: rawImg,
+        portrait: actor.img || rawImg,
+        tokenImg: rawImg,
+        isLieutenant: Boolean(entry.isLieutenant),
+        size: String(actor.system?.traits?.size || "med").toLowerCase(),
+        hpMax: Number(actor.system?.attributes?.hp?.max ?? actor.system?.attributes?.hp?.value ?? 0),
+        ac: Number(actor.system?.attributes?.ac?.value ?? 10),
+        cr: actor.system?.details?.cr ?? null,
+        items
+      };
+    });
+  }
+
+  static async syncShadowHordeToWorkshop({ silent = true } = {}) {
+    if (!game.user?.isGM) return false;
+    try {
+      const bridge = globalThis.CoriaWorkshopBridge;
+      const baseUrl =
+        bridge?.getEffectiveBaseUrl?.() ||
+        String(game.settings.get(MODULE_ID, "workshopUrl") || "https://coriaworkshop.com").replace(/\/+$/, "");
+      const syncToken = String(game.settings.get(MODULE_ID, "workshopSyncToken") || "").trim();
+      const rawWorldId = String(game.world?.id || "").trim().toLowerCase();
+      const worldId =
+        !rawWorldId || rawWorldId === "gutaum-hub" || rawWorldId === "campanha-sla-um-nome-ai"
+          ? "campanha-sla-um-nome-ai"
+          : game.world.id;
+      const headers = { "Content-Type": "application/json" };
+      if (syncToken) headers["X-Workshop-Sync-Token"] = syncToken;
+
+      const shadows = this.buildWorkshopShadowPayload();
+      const res = await fetch(`${baseUrl}/api/worlds/${encodeURIComponent(worldId)}/shadow-horde`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({
+          syncedBy: game.user?.name || "Gamemaster",
+          shadows
+        })
+      });
+      if (!res.ok) return false;
+      if (!silent) {
+        ui.notifications?.info?.(`[Shadow Horde] ${shadows.length} sombra(s) sincronizada(s) com a Coria Workshop.`);
+      }
+      return true;
+    } catch (_err) {
+      return false;
+    }
   }
 
   static getKyrionLimits(kyrion = null) {
@@ -485,7 +608,7 @@ export class CoriaShadowHorde {
       ? "Shadow Horde (Kyrion) — Gerenciar e visualizar sombras armazenadas"
       : "Shadow Horde — Sombras armazenadas do Kyrion (Arraste para mover)";
     btn.innerHTML = `
-      <i class="fa-solid fa-ghost coria-sh-btn-ico"></i>
+      <i class="fa-solid fa-skull coria-sh-btn-ico"></i>
       <span class="coria-sh-btn-badge" id="kyrion-shadow-horde-badge">0</span>
     `;
     btn.addEventListener("click", ev => {
@@ -557,7 +680,7 @@ export class CoriaShadowHorde {
     if (entries.length === 0) {
       listHtml = `
         <div class="coria-sh-empty">
-          <i class="fas fa-ghost"></i>
+          <i class="fas fa-skull"></i>
           <h4>Nenhuma sombra armazenada ainda</h4>
           <p>${
             isGM
@@ -647,11 +770,11 @@ export class CoriaShadowHorde {
                   <span class="coria-sh-stat"><i class="fas fa-heart"></i> ${hpVal}/${hpMax}</span>
                   <span class="coria-sh-stat"><i class="fas fa-shield-halved"></i> CA ${acVal}</span>
                   <span class="coria-sh-stat"><i class="fas fa-skull"></i> ND ${escapeHtml(crLabel)}</span>
-                  <span class="coria-sh-stat is-hint">${
+                  ${
                     isSummonMode
-                      ? '<i class="fas fa-hand-pointer"></i> Selecionar'
-                      : '<i class="fas fa-book-open"></i> Abrir ficha'
-                  }</span>
+                      ? `<span class="coria-sh-stat is-hint"><i class="fas fa-hand-pointer"></i> Selecionar</span>`
+                      : ""
+                  }
                 </div>
               </div>
               <div class="coria-sh-card-actions">
@@ -686,7 +809,7 @@ export class CoriaShadowHorde {
             </div>
             <div class="coria-sh-counters">
               <span class="coria-sh-counter${storagePctWarn}" title="Capacidade de armazenamento: Bônus de Proficiência + Mod. de Carisma">
-                <i class="fas fa-ghost"></i> Armazenadas: <strong>${usedStorage} / ${maxStorage}</strong>
+                <i class="fas fa-skull"></i> Armazenadas: <strong>${usedStorage} / ${maxStorage}</strong>
               </span>
               <span class="coria-sh-counter${activePctWarn}" title="Limite de sombras invocadas simultaneamente: Mod. de Carisma (mínimo 1)">
                 <i class="fas fa-moon"></i> Ativas na Cena: <strong>${activeSlots} / ${maxActive}</strong>
@@ -1135,7 +1258,8 @@ export class CoriaShadowHorde {
       },
       {
         classes: ["coria-dialog", "coria-shadow-horde-dialog"],
-        width: 520
+        width: 520,
+        resizable: true
       }
     );
     d.render(true);
@@ -1337,8 +1461,8 @@ export class CoriaShadowHorde {
         const radiusPx = (30 / Math.max(1, gridDist)) * gridSize;
         rangeRing = new PIXI.Graphics();
         rangeRing.eventMode = "none";
-        rangeRing.lineStyle(2.5, 0xa855f7, 0.58);
-        rangeRing.beginFill(0x581c87, 0.08);
+        rangeRing.lineStyle(2.5, 0x6e4a8d, 0.65);
+        rangeRing.beginFill(0x381f4d, 0.12);
         rangeRing.drawCircle(casterTok.center.x, casterTok.center.y, radiusPx);
         rangeRing.endFill();
         (canvas.interface || canvas.stage)?.addChild(rangeRing);
@@ -1349,8 +1473,8 @@ export class CoriaShadowHorde {
       previewContainer.interactiveChildren = false;
 
       const glowBg = new PIXI.Graphics();
-      glowBg.lineStyle(3, 0xa855f7, 0.95);
-      glowBg.beginFill(0x3b0764, 0.35);
+      glowBg.lineStyle(3, 0x7d589b, 0.95);
+      glowBg.beginFill(0x381f4d, 0.42);
       glowBg.drawRoundedRect(0, 0, pxW, pxH, 14);
       glowBg.endFill();
       previewContainer.addChild(glowBg);
@@ -1364,7 +1488,7 @@ export class CoriaShadowHorde {
           spr.x = 0;
           spr.y = 0;
           spr.alpha = 0.86;
-          spr.tint = 0xd8b4fe;
+          spr.tint = 0xc9b3dc;
           previewContainer.addChild(spr);
         }
       } catch (_e) {}
@@ -1513,6 +1637,29 @@ export class CoriaShadowHorde {
       y: Number(y || 0)
     };
 
+    // Check if Workshop has an animation configured for Shadow Summoning; if so, play it instead of the built-in fallback
+    let playedWorkshopSummonVfx = false;
+    const gridSize = Number(canvas.grid?.size || 100);
+    const tokW = Math.max(0.5, Number(shadowActor.prototypeToken?.width || 1));
+    const tokH = Math.max(0.5, Number(shadowActor.prototypeToken?.height || 1));
+    const targetPoint = { x: Number(x) + (tokW * gridSize) / 2, y: Number(y) + (tokH * gridSize) / 2 };
+    const summonItem =
+      item ||
+      kyrion?.items?.find(i => i.type === "feat" && i.name?.trim().toLowerCase() === "shadow summoning") ||
+      null;
+
+    try {
+      const vfx = globalThis.CoriaWorkshopVfx;
+      if (summonItem && kyrion && vfx?.playForItem) {
+        const hasConfigured = Boolean(vfx.hasConfiguredAnimationForItem?.(kyrion, summonItem));
+        if (hasConfigured) {
+          playedWorkshopSummonVfx = true;
+        }
+      }
+    } catch (_e) {}
+
+    payload.skipBuiltInPortalFx = playedWorkshopSummonVfx;
+
     if (game.user?.isGM) {
       await this._gmSpawnShadowTokenPayload(payload);
     } else if (game.socket && game.users?.activeGM) {
@@ -1524,22 +1671,25 @@ export class CoriaShadowHorde {
       await this._gmSpawnShadowTokenPayload(payload);
     }
 
-    // Trigger optional Workshop VFX configured on Shadow Summoning centered on the spawn square
+    // Trigger Workshop VFX configured on Shadow Summoning centered on the newly spawned shadow token
     try {
-      const gridSize = Number(canvas.grid?.size || 100);
-      const tokW = Math.max(0.5, Number(shadowActor.prototypeToken?.width || 1));
-      const tokH = Math.max(0.5, Number(shadowActor.prototypeToken?.height || 1));
-      const targetPoint = { x: Number(x) + (tokW * gridSize) / 2, y: Number(y) + (tokH * gridSize) / 2 };
-      const summonItem =
-        item ||
-        kyrion?.items?.find(i => i.type === "feat" && i.name?.trim().toLowerCase() === "shadow summoning") ||
-        null;
       if (summonItem && kyrion && globalThis.CoriaWorkshopVfx?.playForItem) {
-        globalThis.CoriaWorkshopVfx.playForItem({
-          actor: kyrion,
-          item: summonItem,
-          targetPoint
-        });
+        // Wait briefly for the new token to appear on canvas so dynamic token-size scaling reads the summoned shadow's size!
+        setTimeout(() => {
+          const spawnedTok =
+            (canvas?.tokens?.placeables || []).find(
+              t =>
+                t.document?.flags?.[MODULE_ID]?.shadowHordeToken?.shadowActorId === shadowActor.id &&
+                Math.abs(Number(t.document.x) - Number(x)) <= gridSize * 0.6 &&
+                Math.abs(Number(t.document.y) - Number(y)) <= gridSize * 0.6
+            ) || null;
+          globalThis.CoriaWorkshopVfx.playForItem({
+            actor: kyrion,
+            item: summonItem,
+            targetTokens: spawnedTok ? [spawnedTok] : [],
+            targetPoint
+          });
+        }, 80);
       }
     } catch (_vfxErr) {}
 
@@ -1553,17 +1703,17 @@ export class CoriaShadowHorde {
       content: `
         <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card coria-shadow-chat-card">
           <div class="altarion-ward-header coria-shadow-chat-header">
-            <i class="fas fa-ghost"></i>
+            <i class="fas fa-skull"></i>
             <span>Shadow Summoning — ${escapeHtml(shadowActor.name)}</span>
           </div>
           <div class="altarion-ward-body coria-shadow-chat-body">
             <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
-              <img src="${escapeHtml(img)}" style="width:38px; height:38px; border-radius:8px; object-fit:cover; border:1.5px solid #a855f7; flex-shrink:0;" />
+              <img src="${escapeHtml(img)}" style="width:38px; height:38px; border-radius:8px; object-fit:cover; border:1.5px solid #6E4A8D; flex-shrink:0;" />
               <div>
-                <strong>${escapeHtml(kyrion?.name || "Kyrion")}</strong> invocou <strong style="color:#d8b4fe;">${escapeHtml(
+                <strong>${escapeHtml(kyrion?.name || "Kyrion")}</strong> invocou <strong style="color:#d2bae8;">${escapeHtml(
                   shadowActor.name
-                )}</strong> das sombras!${entry?.isLieutenant ? ' <span style="color:#fbbf24; font-weight:800;">(Shadow Lieutenant)</span>' : ""}<br>
-                <span style="font-size:0.78rem; color:#c4b5fd;">PV ${hpMax} &bull; CA ${acVal} &bull; Age imediatamente após o turno de ${escapeHtml(
+                )}</strong> das sombras!${entry?.isLieutenant ? ' <span style="color:#eab308; font-weight:800;">(Shadow Lieutenant)</span>' : ""}<br>
+                <span style="font-size:0.78rem; color:#b4a2c7;">PV ${hpMax} &bull; CA ${acVal} &bull; Age imediatamente após o turno de ${escapeHtml(
                   kyrion?.name || "Kyrion"
                 )}</span>
               </div>
@@ -1574,7 +1724,7 @@ export class CoriaShadowHorde {
           </div>
           <div class="altarion-arcane-armor-btn-row" style="flex-wrap:wrap;">
             <button type="button" class="coria-min-card-btn-secondary coria-sh-summon-another-btn">
-              <i class="fas fa-ghost"></i> Invocar outra sombra
+              <i class="fas fa-skull"></i> Invocar outra sombra
             </button>
           </div>
         </div>
@@ -1596,7 +1746,8 @@ export class CoriaShadowHorde {
     casterActorId = "",
     casterName = "Kyrion",
     x = 0,
-    y = 0
+    y = 0,
+    skipBuiltInPortalFx = false
   }) {
     const scene = (sceneId && game.scenes?.get(sceneId)) || canvas?.scene;
     const shadowActor = shadowActorId ? game.actors?.get(shadowActorId) : null;
@@ -1654,22 +1805,24 @@ export class CoriaShadowHorde {
 
     await scene.createEmbeddedDocuments("Token", [tokenData]);
 
-    // Broadcast subtle shadow-portal arrival FX to all clients on this scene
-    const gridSize = Number(scene.grid?.size || 100);
-    const tokW = Math.max(0.5, Number(tokenData.width || 1));
-    const tokH = Math.max(0.5, Number(tokenData.height || 1));
-    const fxParams = {
-      sceneId: scene.id,
-      cx: Number(x || 0) + (tokW * gridSize) / 2,
-      cy: Number(y || 0) + (tokH * gridSize) / 2,
-      radius: Math.max(tokW, tokH) * gridSize * 0.72
-    };
-    this.playLocalShadowPortalFx(fxParams);
-    if (game.socket) {
-      game.socket.emit(`module.${MODULE_ID}`, {
-        type: "coriaShadowHordeSpawnFx",
-        params: fxParams
-      });
+    // Broadcast built-in shadow-portal arrival FX ONLY if Workshop did not already play a configured animation
+    if (!skipBuiltInPortalFx) {
+      const gridSize = Number(scene.grid?.size || 100);
+      const tokW = Math.max(0.5, Number(tokenData.width || 1));
+      const tokH = Math.max(0.5, Number(tokenData.height || 1));
+      const fxParams = {
+        sceneId: scene.id,
+        cx: Number(x || 0) + (tokW * gridSize) / 2,
+        cy: Number(y || 0) + (tokH * gridSize) / 2,
+        radius: Math.max(tokW, tokH) * gridSize * 0.72
+      };
+      this.playLocalShadowPortalFx(fxParams);
+      if (game.socket) {
+        game.socket.emit(`module.${MODULE_ID}`, {
+          type: "coriaShadowHordeSpawnFx",
+          params: fxParams
+        });
+      }
     }
   }
 
@@ -1702,7 +1855,7 @@ export class CoriaShadowHorde {
       const wisps = [];
       for (let i = 0; i < 10; i++) {
         const g = new PIXI.Graphics();
-        g.beginFill(i % 2 === 0 ? 0xa855f7 : 0x1e0836, 0.9);
+        g.beginFill(i % 2 === 0 ? 0x6e4a8d : 0x1b0e26, 0.9);
         g.drawCircle(0, 0, 3 + (i % 3) * 2.2);
         g.endFill();
         const angle = (Math.PI * 2 * i) / 10;
@@ -1722,13 +1875,13 @@ export class CoriaShadowHorde {
         const alpha = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 0.2) / 0.8);
 
         ringOuter.clear();
-        ringOuter.lineStyle(3.5, 0xa855f7, alpha * 0.95);
-        ringOuter.beginFill(0x160726, alpha * 0.42);
+        ringOuter.lineStyle(3.5, 0x6e4a8d, alpha * 0.95);
+        ringOuter.beginFill(0x160b21, alpha * 0.48);
         ringOuter.drawCircle(0, 0, radius * (0.35 + 0.9 * easeOut));
         ringOuter.endFill();
 
         ringInner.clear();
-        ringInner.lineStyle(2, 0xe9d5ff, alpha * 0.8);
+        ringInner.lineStyle(2, 0xc9b3dc, alpha * 0.75);
         ringInner.drawCircle(0, 0, radius * (0.18 + 0.55 * easeOut));
 
         for (const w of wisps) {
@@ -2518,6 +2671,7 @@ export class CoriaShadowHorde {
             AM?.clearAllTokenHoverRings?.();
             const confirmed = await foundry.applications.api.DialogV2.confirm({
               window: { title: `Dispensar ${tokenName}` },
+              classes: ["coria-dialog", "coria-shadow-horde-dialog"],
               content: `<p>Deseja remover <strong>${escapeHtml(tokenName)}</strong> do mapa e retorná-la às sombras?</p>`,
               yes: { label: "Dispensar", icon: "fas fa-wind" },
               no: { label: "Cancelar", icon: "fas fa-times" }
@@ -2544,7 +2698,9 @@ export class CoriaShadowHorde {
       },
       {
         classes: ["coria-dialog", "coria-shadow-horde-dialog", "coria-shadow-action-dialog"],
-        width: 500
+        width: 500,
+        height: 610,
+        resizable: true
       }
     );
 
@@ -2681,6 +2837,19 @@ export class CoriaShadowHorde {
       outcomeCardMsgId: ""
     };
 
+    // Trigger Workshop VFX configured for this shadow creature's attack item (if any)
+    try {
+      if (option.item && globalThis.CoriaWorkshopVfx?.playForItem) {
+        globalThis.CoriaWorkshopVfx.playForItem({
+          actor: shadowActor,
+          item: option.item,
+          sourceToken: shadowToken || null,
+          targetTokens: targetCand.token ? [targetCand.token] : [],
+          targetPoint: targetCand.token?.center || null
+        });
+      }
+    } catch (_vfxErr) {}
+
     const atkMsg = await atkRoll.toMessage({
       speaker: ChatMessage.getSpeaker({ token: shadowToken?.document, actor: shadowActor }),
       flavor: `<strong>${escapeHtml(displayLabel)}</strong> (${escapeHtml(option.attackTypeLabel)}) vs <strong>${escapeHtml(
@@ -2732,6 +2901,19 @@ export class CoriaShadowHorde {
       } catch (_e) {}
     }
 
+    // Trigger Workshop VFX configured for this shadow creature's non-attack ability/item (if any)
+    try {
+      if (option.item && globalThis.CoriaWorkshopVfx?.playForItem) {
+        globalThis.CoriaWorkshopVfx.playForItem({
+          actor: shadowActor,
+          item: option.item,
+          sourceToken: shadowToken || null,
+          targetTokens: targetCand?.token ? [targetCand.token] : [],
+          targetPoint: targetCand?.token?.center || shadowToken?.center || null
+        });
+      }
+    } catch (_vfxErr) {}
+
     // Prefer native dnd5e v5 activity.use() or item.use() so saves, spells, templates, and resource uses all work natively!
     try {
       if (option.activity && typeof option.activity.use === "function") {
@@ -2778,7 +2960,7 @@ export class CoriaShadowHorde {
       disengage: "fa-person-running",
       help: "fa-handshake"
     };
-    const ico = iconMap[option.basicType] || "fa-ghost";
+    const ico = iconMap[option.basicType] || "fa-skull";
 
     let extraLine = "";
     if (option.basicType === "help" && targetCand) {

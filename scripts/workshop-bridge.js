@@ -503,6 +503,7 @@ export class CoriaWorkshopBridge {
       const headers = { "Content-Type": "application/json" };
       if (syncToken) headers["X-Workshop-Sync-Token"] = syncToken;
 
+      const shadowHorde = globalThis.CoriaShadowHorde?.buildWorkshopShadowPayload?.() || [];
       const res = await fetch(`${baseUrl}/api/worlds/${encodeURIComponent(worldId)}/sync`, {
         method: "POST",
         headers,
@@ -510,7 +511,8 @@ export class CoriaWorkshopBridge {
         body: JSON.stringify({
           worldTitle,
           syncedBy: game.user?.name || "Gamemaster",
-          actors: exportedActors
+          actors: exportedActors,
+          shadowHorde
         })
       });
 
