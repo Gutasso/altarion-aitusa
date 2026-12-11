@@ -3,9 +3,8 @@
  *
  * Keeps the GM's canvas clean by consolidating all campaign floating buttons into a single
  * draggable pouch toggle that expands smoothly to the right:
- *  - Hover: expands to the right showing all floating buttons the GM has access to, and
- *    collapses automatically shortly after the cursor leaves the pouch + tray area.
- *  - Click: pins ("fixa") the tray open until clicked again to close/unpin.
+ *  - Click: opens and stays open until clicked again to close (no hover auto-close glitch!).
+ *  - Drag: hold & move the pouch button to reposition it anywhere on the screen.
  *  - Players (!game.user.isGM): untouched — they keep their 1-2 standalone floating buttons.
  */
 

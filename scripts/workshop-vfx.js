@@ -1823,12 +1823,12 @@ export class CoriaWorkshopVfx {
 
           const cDeep = customTint || 0x381f4d;
           const cMuted = customTint ? brightenHexInt(customTint, 0.28) : 0x7d589b;
-          const cPale = customTint ? brightenHexInt(customTint, 0.58) : 0xd2c1e3;
 
           const openEase = p < 0.24 ? 1 - Math.pow(1 - p / 0.24, 3) : 1;
           const closeFade = p < 0.68 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.68) / 0.32), 1.35);
-          const pulse = 1 + 0.045 * Math.sin(p * Math.PI * 5);
+          const pulse = 1 + 0.04 * Math.sin(p * Math.PI * 5);
 
+          // Pure high-resolution painted vortex sprite layers (no flat untextured circles or vector particle dots)
           mainSp.scale.set(baseScale * (0.18 + 0.88 * openEase) * pulse);
           mainSp.rotation = p * 1.15;
           mainSp.alpha = (p < 0.1 ? p / 0.1 : 1) * closeFade;
@@ -1836,32 +1836,14 @@ export class CoriaWorkshopVfx {
 
           echo1.scale.set(baseScale * (0.24 + 0.94 * openEase));
           echo1.rotation = -p * 0.82 + 0.4;
-          echo1.alpha = closeFade * 0.48;
+          echo1.alpha = closeFade * 0.42;
           echo1.tint = cMuted;
 
           if (echo2) {
             echo2.scale.set(baseScale * (0.14 + 0.68 * openEase));
             echo2.rotation = p * 1.65;
-            echo2.alpha = closeFade * 0.34;
+            echo2.alpha = closeFade * 0.3;
             echo2.tint = cDeep;
-          }
-
-          const ringR = 72 * effScale * (0.28 + 0.78 * openEase);
-          fxG.lineStyle(Math.max(1.5, 2.8 * effScale * closeFade), cMuted, closeFade * 0.75);
-          fxG.drawCircle(0, 0, ringR);
-          fxG.lineStyle(Math.max(1.0, 1.8 * effScale * closeFade), cPale, closeFade * 0.48);
-          fxG.drawCircle(0, 0, ringR * 0.74);
-          fxG.lineStyle(0);
-
-          for (const s of sparks) {
-            const ang = s.f1 * Math.PI * 2 + p * (s.isPink ? 1.45 : -1.1);
-            const distR = (14 + (0.25 + 0.75 * openEase) * (36 + s.f2 * 44)) * effScale;
-            const sx = Math.cos(ang) * distR;
-            const sy = Math.sin(ang) * distR;
-            const sr = Math.max(1.2, (1.8 + s.f3 * 2.4) * effScale * closeFade);
-            fxG.beginFill(s.isPink ? cPale : cMuted, closeFade * 0.78);
-            fxG.drawCircle(sx, sy, sr);
-            fxG.endFill();
           }
           return;
         }

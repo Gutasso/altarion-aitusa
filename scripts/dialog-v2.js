@@ -1832,26 +1832,7 @@ export class CoriaFloatingDragManager {
       true
     );
 
-    el.addEventListener("pointerdown", (ev) => {
-      if (ev.button !== 0) return;
-      if (el.classList.contains("coria-gm-docked-btn") || el.closest("#coria-gm-dock-tray")) return;
-      // For the GM dock wrapper itself, only allow dragging when grabbing the main pouch toggle button
-      if (el.id === "coria-gm-dock-wrapper" && ev.target?.closest?.("#coria-gm-dock-tray")) return;
-      pointerId = ev.pointerId;
-      startX = ev.clientX;
-      startY = ev.clientY;
-      const rect = el.getBoundingClientRect();
-      origLeft = rect.left;
-      origTop = rect.top;
-      isDragging = false;
-      try {
-        el.setPointerCapture(pointerId);
-      } catch (_e) {
-        // ignore if unsupported
-      }
-    });
-
-    el.addEventListener("pointermove", (ev) => {
+    const onPointerMove = (ev) => {
       if (pointerId === null || ev.pointerId !== pointerId) return;
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
@@ -1859,13 +1840,24 @@ export class CoriaFloatingDragManager {
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
         isDragging = true;
         el.classList.add("coria-floating-dragging");
+        // Only capture the pointer ONCE an actual drag starts — calling setPointerCapture on
+        // pointerdown on a wrapper element (like #coria-gm-dock-wrapper) retargets pointerup to
+        // the parent wrapper and prevents child buttons (#coria-gm-dock-toggle) from ever receiving click!
+        try {
+          el.setPointerCapture(pointerId);
+        } catch (_e) {
+          // ignore if unsupported
+        }
       }
       ev.preventDefault();
       this._applyPosition(el, origLeft + dx, origTop + dy);
-    });
+    };
 
     const finishDrag = (ev) => {
       if (pointerId === null || (ev && ev.pointerId !== pointerId)) return;
+      window.removeEventListener("pointermove", onPointerMove, true);
+      window.removeEventListener("pointerup", finishDrag, true);
+      window.removeEventListener("pointercancel", finishDrag, true);
       try {
         if (el.hasPointerCapture?.(pointerId)) {
           el.releasePointerCapture(pointerId);
@@ -1885,8 +1877,22 @@ export class CoriaFloatingDragManager {
       }
     };
 
-    el.addEventListener("pointerup", finishDrag);
-    el.addEventListener("pointercancel", finishDrag);
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      if (el.classList.contains("coria-gm-docked-btn") || el.closest("#coria-gm-dock-tray")) return;
+      // For the GM dock wrapper itself, only allow dragging when grabbing the main pouch toggle button
+      if (el.id === "coria-gm-dock-wrapper" && ev.target?.closest?.("#coria-gm-dock-tray")) return;
+      pointerId = ev.pointerId;
+      startX = ev.clientX;
+      startY = ev.clientY;
+      const rect = el.getBoundingClientRect();
+      origLeft = rect.left;
+      origTop = rect.top;
+      isDragging = false;
+      window.addEventListener("pointermove", onPointerMove, true);
+      window.addEventListener("pointerup", finishDrag, true);
+      window.addEventListener("pointercancel", finishDrag, true);
+    });
 
     return el;
   }

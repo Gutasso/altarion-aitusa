@@ -136,6 +136,71 @@ export class CoriaWorkshopBridge {
       this.injectFloatingButton();
       // Background non-blocking resolution so VFX cache knows immediately if localhost fallback is active
       this.resolveReachableBaseUrl({ force: true }).catch(() => {});
+
+      // Active GM automatically keeps Coria Workshop in sync whenever party members level up,
+      // gain/edit/delete items/spells/features, or change portraits/tokens!
+      if (game.user?.isGM) {
+        this._bindAutoPartySyncHooks();
+        if (game.users?.activeGM?.id === game.user.id) {
+          this.scheduleAutoWorldSync(6500);
+        }
+      }
+    });
+  }
+
+  static _autoSyncTimer = null;
+  static _autoSyncHooksBound = false;
+
+  static scheduleAutoWorldSync(delayMs = 1800) {
+    if (!game.user?.isGM) return;
+    if (game.users?.activeGM && game.users.activeGM.id !== game.user.id) return;
+    if (this._autoSyncTimer) clearTimeout(this._autoSyncTimer);
+    this._autoSyncTimer = setTimeout(() => {
+      this._autoSyncTimer = null;
+      this.syncCurrentWorldToWorkshop({ silent: true }).catch(() => {});
+    }, delayMs);
+  }
+
+  static _bindAutoPartySyncHooks() {
+    if (this._autoSyncHooksBound) return;
+    this._autoSyncHooksBound = true;
+
+    const onPartyItemMutated = item => {
+      try {
+        if (!game.user?.isGM) return;
+        const parentActor = item?.parent;
+        if (!parentActor || !resolveCharacterKey(parentActor)) return;
+        this.scheduleAutoWorldSync(1800);
+      } catch (_e) {}
+    };
+
+    Hooks.on("createItem", onPartyItemMutated);
+    Hooks.on("updateItem", (item, changes) => {
+      // Skip noisy pure-usage/quantity ticks unless name, icon, type, or description changed
+      if (
+        changes &&
+        !("name" in changes) &&
+        !("img" in changes) &&
+        !("type" in changes) &&
+        !("system" in changes && (changes.system?.description || changes.system?.level !== undefined || changes.system?.school))
+      ) {
+        return;
+      }
+      onPartyItemMutated(item);
+    });
+    Hooks.on("deleteItem", onPartyItemMutated);
+
+    Hooks.on("updateActor", (actor, changes) => {
+      try {
+        if (!game.user?.isGM || !actor || !resolveCharacterKey(actor)) return;
+        const relevantChange =
+          "name" in (changes || {}) ||
+          "img" in (changes || {}) ||
+          "prototypeToken" in (changes || {}) ||
+          changes?.system?.details?.level !== undefined;
+        if (!relevantChange) return;
+        this.scheduleAutoWorldSync(2000);
+      } catch (_e) {}
     });
   }
 
@@ -491,9 +556,13 @@ export class CoriaWorkshopBridge {
         });
       }
 
+      const protoSrc = String(actor.prototypeToken?.texture?.src || "").trim();
+      const safeProtoSrc = protoSrc && !protoSrc.includes("*") ? protoSrc : "";
       exportedActors.push({
         id: actor.id,
         name: actor.name,
+        portrait: actor.img || "",
+        tokenImg: safeProtoSrc || actor.img || "",
         level: Number(actor.system?.details?.level || 4),
         items
       });

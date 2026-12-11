@@ -5335,6 +5335,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 #coria-gm-dock-toggle .coria-dock-main-ico {
   font-size: 20px;
   color: #fde68a;
+  pointer-events: none;
 }
 
 #coria-gm-dock-toggle .coria-dock-chev {
@@ -5344,6 +5345,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   font-size: 9px;
   color: #fbbf24;
   transition: transform 0.22s ease;
+  pointer-events: none;
 }
 
 #coria-gm-dock-wrapper.is-open #coria-gm-dock-toggle .coria-dock-chev {
@@ -5366,6 +5368,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   text-align: center;
   border: 2px solid #0f172a;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 
 #coria-gm-dock-tray {

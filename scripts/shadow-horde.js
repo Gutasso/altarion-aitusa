@@ -518,7 +518,9 @@ export class CoriaShadowHorde {
         });
       }
 
-      const rawImg = actor.prototypeToken?.texture?.src || actor.img || DEFAULT_SHADOW_IMG;
+      const protoSrc = String(actor.prototypeToken?.texture?.src || "").trim();
+      const safeProtoSrc = protoSrc && !protoSrc.includes("*") ? protoSrc : "";
+      const rawImg = safeProtoSrc || actor.img || DEFAULT_SHADOW_IMG;
       return {
         entryId: entry.id,
         actorId: actor.id,
@@ -1842,58 +1844,70 @@ export class CoriaShadowHorde {
     try {
       if (!canvas?.ready || !window.PIXI) return;
       if (sceneId && canvas.scene?.id && canvas.scene.id !== sceneId) return;
-      const layer = canvas.interface || canvas.stage;
+      const layer = canvas.primary || canvas.interface || canvas.stage;
       if (!layer) return;
 
       const fx = new PIXI.Container();
       fx.x = Number(cx || 0);
       fx.y = Number(cy || 0);
       fx.eventMode = "none";
+      fx.interactiveChildren = false;
 
-      const ringOuter = new PIXI.Graphics();
-      const ringInner = new PIXI.Graphics();
-      const wisps = [];
-      for (let i = 0; i < 10; i++) {
-        const g = new PIXI.Graphics();
-        g.beginFill(i % 2 === 0 ? 0x6e4a8d : 0x1b0e26, 0.9);
-        g.drawCircle(0, 0, 3 + (i % 3) * 2.2);
-        g.endFill();
-        const angle = (Math.PI * 2 * i) / 10;
-        fx.addChild(g);
-        wisps.push({ g, angle, speed: 0.75 + (i % 4) * 0.18 });
+      const tex = PIXI.Texture.from(`modules/${MODULE_ID}/assets/vfx/shadow-summoning/shadow-portal-hd.png`);
+      const mainSp = new PIXI.Sprite(tex);
+      mainSp.anchor.set(0.5);
+      const echoSp = new PIXI.Sprite(tex);
+      echoSp.anchor.set(0.5);
+      echoSp.tint = 0x7d589b;
+
+      fx.addChild(echoSp);
+      fx.addChild(mainSp);
+
+      let mounted = false;
+      if (canvas.primary && typeof canvas.primary.addChild === "function") {
+        try {
+          const tokensSortLayer =
+            foundry?.canvas?.groups?.PrimaryCanvasGroup?.SORT_LAYERS?.TOKENS ??
+            globalThis.PrimaryCanvasGroup?.SORT_LAYERS?.TOKENS ??
+            700;
+          fx.elevation = 0;
+          fx.sortLayer = tokensSortLayer - 50;
+          fx.sort = 0;
+          fx.zIndex = 0;
+          canvas.primary.addChild(fx);
+          if ("sortDirty" in canvas.primary) canvas.primary.sortDirty = true;
+          mounted = true;
+        } catch (_err) {
+          mounted = false;
+        }
       }
-      fx.addChild(ringOuter);
-      fx.addChild(ringInner);
-      layer.addChild(fx);
+      if (!mounted) {
+        const fallbackLayer = canvas.interface || canvas.stage;
+        if (!fallbackLayer) return;
+        fallbackLayer.addChild(fx);
+      }
 
+      const targetDiameter = Math.max(140, Number(radius || 72) * 2.6);
       const start = performance.now();
-      const durationMs = 820;
+      const durationMs = 1150;
 
       const tick = now => {
-        const t = Math.min(1, (now - start) / durationMs);
-        const easeOut = 1 - Math.pow(1 - t, 3);
-        const alpha = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 0.2) / 0.8);
+        const p = Math.min(1, (now - start) / durationMs);
+        const texW = Math.max(1, tex.width || 1024);
+        const baseScale = targetDiameter / texW;
+        const openEase = p < 0.24 ? 1 - Math.pow(1 - p / 0.24, 3) : 1;
+        const closeFade = p < 0.68 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.68) / 0.32), 1.35);
+        const pulse = 1 + 0.04 * Math.sin(p * Math.PI * 5);
 
-        ringOuter.clear();
-        ringOuter.lineStyle(3.5, 0x6e4a8d, alpha * 0.95);
-        ringOuter.beginFill(0x160b21, alpha * 0.48);
-        ringOuter.drawCircle(0, 0, radius * (0.35 + 0.9 * easeOut));
-        ringOuter.endFill();
+        mainSp.scale.set(baseScale * (0.18 + 0.88 * openEase) * pulse);
+        mainSp.rotation = p * 1.15;
+        mainSp.alpha = (p < 0.1 ? p / 0.1 : 1) * closeFade * 0.96;
 
-        ringInner.clear();
-        ringInner.lineStyle(2, 0xc9b3dc, alpha * 0.75);
-        ringInner.drawCircle(0, 0, radius * (0.18 + 0.55 * easeOut));
+        echoSp.scale.set(baseScale * (0.24 + 0.94 * openEase));
+        echoSp.rotation = -p * 0.82 + 0.4;
+        echoSp.alpha = closeFade * 0.42;
 
-        for (const w of wisps) {
-          const r = radius * (0.25 + 1.05 * easeOut * w.speed);
-          const a = w.angle + easeOut * 1.6;
-          w.g.x = Math.cos(a) * r;
-          w.g.y = Math.sin(a) * r;
-          w.g.alpha = alpha;
-          w.g.scale.set(1 - t * 0.5);
-        }
-
-        if (t < 1 && fx.parent) {
+        if (p < 1 && fx.parent) {
           requestAnimationFrame(tick);
         } else {
           try {
