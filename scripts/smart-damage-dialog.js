@@ -579,8 +579,8 @@ export class CoriaSmartDamageDialog {
         smart.critReason = smart.isCritical ? "Crítico (Manual)" : "";
         // Keep `app.config.isCritical = false` while the dialog is open so `_onChangeForm`
         // never rebuilds `app.rolls` with already-doubled dice (`_finalizeRolls` applies crit on submit).
+        // NOTE: Do NOT assign to `app.options.defaultButton` — Foundry v13 freezes `ApplicationV2#options`!
         app.config.isCritical = false;
-        if (app.options) app.options.defaultButton = smart.isCritical ? "critical" : "normal";
         this._syncFormulaPreviewAndCritBar(app, rootEl, smart);
         this._applySingleSubmitButton(app, rootEl, smart);
       });

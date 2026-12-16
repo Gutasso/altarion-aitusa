@@ -2452,7 +2452,8 @@ export class CoriaWorkshopVfx {
       casterActorId: actorId || "",
       targetActorId: targetActorId || "",
       targetTokenId: targetTokenId || "",
-      itemSlug: itemSlug || ""
+      itemSlug: itemSlug || "",
+      isPerTarget: Boolean(config.followTarget || config.applyToAffectedTokens)
     };
     if (isLoop && loopGroupKey) {
       const list = this._activeLoops.get(loopGroupKey) || [];
@@ -2564,6 +2565,18 @@ export class CoriaWorkshopVfx {
 
     const loopKey = payload.loopGroupKey || null;
     const hasClipsArr = Array.isArray(payload.clips);
+
+    // Receiver-side 800ms dedupe for `applyToAffectedTokens` payloads so simultaneous caster picker +
+    // GM `createActiveEffect` socket broadcasts never restart a loop or double-play a one-shot on the same token.
+    if (hasClipsArr && payload.targetTokenId && payload.clips.some(c => Boolean(c?.applyToAffectedTokens))) {
+      this._recentPlayedPayloads ??= new Map();
+      const clipSig = payload.clips.map(c => c?.id || c?.animationId || "").join(",");
+      const rxKey = `${payload.actorId || ""}:${payload.itemSlug || ""}:${payload.targetTokenId}:${payload.variantKey || ""}:${clipSig}`;
+      const nowRx = Date.now();
+      if (nowRx - (this._recentPlayedPayloads.get(rxKey) || 0) < 800) return;
+      this._recentPlayedPayloads.set(rxKey, nowRx);
+    }
+
     const anyLoop = hasClipsArr
       ? payload.clips.some(c => Boolean(c?.loop))
       : Boolean(payload.trail?.loop || payload.area?.loop);
@@ -2674,9 +2687,235 @@ export class CoriaWorkshopVfx {
     );
   }
 
-  static stopLoopsForActorEffect(actorId, effectNameLower, tokenId = "") {
+  static _isIgnoredCasterOnlyEffect(effect) {
+    if (!effect) return true;
+    const rawName = String(effect.name || "").trim();
+    if (/^concentrating:\s*/i.test(rawName)) return true;
+    const fl = effect.flags?.[MODULE_ID] || {};
+    if (
+      fl.isSpiritGuardiansImmune ||
+      fl.isSpiritGuardiansCaster ||
+      fl.statusId === "spirit-guardians-immune" ||
+      fl.statusId === "spirit-guardians-caster"
+    ) {
+      return true;
+    }
+    if (effect.statuses?.has?.("spirit-guardians-immune") || effect.statuses?.has?.("spirit-guardians-caster")) {
+      return true;
+    }
+    const norm = normalizeKey(rawName);
+    if (norm.endsWith("-immune")) return true;
+    return false;
+  }
+
+  static _isAffectedEffectMatchingSlug(itemSlug, effect, expectedCasterActorId = "") {
+    if (!itemSlug || !effect || effect.disabled) return false;
+    if (this._isIgnoredCasterOnlyEffect(effect)) return false;
+    const fl = effect.flags?.[MODULE_ID] || {};
+    const effCasterId = fl.casterActorId || fl.casterId || "";
+    if (expectedCasterActorId && effCasterId && effCasterId !== expectedCasterActorId) {
+      return false;
+    }
+    const normEff = normalizeKey(effect.name || "");
+    if (normEff && this._doesEffectSlugMatchItem(itemSlug, normEff)) return true;
+    if (fl.statusId && this._doesEffectSlugMatchItem(itemSlug, normalizeKey(fl.statusId))) return true;
+    if (effect.statuses) {
+      for (const st of effect.statuses) {
+        if (this._doesEffectSlugMatchItem(itemSlug, normalizeKey(st))) return true;
+      }
+    }
+    if (effect.origin && typeof fromUuidSync === "function") {
+      try {
+        const src = fromUuidSync(effect.origin);
+        const srcItem = src?.documentName === "Item" ? src : src?.item || null;
+        if (srcItem?.name && this._doesEffectSlugMatchItem(itemSlug, normalizeKey(srcItem.name))) return true;
+      } catch (_e) {}
+    }
+    return false;
+  }
+
+  static _findAffectedTokensForItem(casterActor, itemName) {
+    if (!canvas?.ready || !canvas?.tokens?.placeables || !itemName) return [];
+    const itemSlug = normalizeKey(itemName);
+    if (!itemSlug) return [];
+    const casterId = casterActor?.id || "";
+    const out = [];
+    const seenTokIds = new Set();
+    for (const tok of canvas.tokens.placeables) {
+      if (!tok || tok.destroyed || !tok.center || !tok.actor?.effects) continue;
+      if (seenTokIds.has(tok.id)) continue;
+      const hasMatch = tok.actor.effects.some(eff => this._isAffectedEffectMatchingSlug(itemSlug, eff, casterId));
+      if (hasMatch) {
+        seenTokIds.add(tok.id);
+        out.push({ x: tok.center.x, y: tok.center.y, token: tok });
+      }
+    }
+    return out;
+  }
+
+  static _findConfiguredAffectedClipsForEffect(casterActorOpt, effect) {
+    if (!this._cache?.characters || !effect || effect.disabled) return null;
+    if (this._isIgnoredCasterOnlyEffect(effect)) return null;
+
+    const fl = effect.flags?.[MODULE_ID] || {};
+    let originItem = null;
+    let originActor = null;
+    if (effect.origin && typeof fromUuidSync === "function") {
+      try {
+        const src = fromUuidSync(effect.origin);
+        if (src?.documentName === "Item") {
+          originItem = src;
+          originActor = src.actor || null;
+        } else if (src?.item) {
+          originItem = src.item;
+          originActor = src.item.actor || src.actor || null;
+        }
+      } catch (_e) {}
+    }
+
+    const effCasterId = fl.casterActorId || fl.casterId || "";
+    const casterActor =
+      casterActorOpt ||
+      (effCasterId ? game.actors?.get(effCasterId) : null) ||
+      originActor ||
+      null;
+
+    const variantHint = fl.damageType || fl.spiritGuardiansDamageType || fl.spiritShroudDamageType || fl.elementType || "";
+
+    const extractFromRecord = (rec, ownerActor) => {
+      if (!rec?.variants) return null;
+      const vHint = normalizeKey(variantHint || (ownerActor ? this.detectRuntimeVariant(ownerActor, { name: rec.itemName }) : "default"));
+      const chosen =
+        (vHint && rec.variants[vHint]) ||
+        rec.variants.default ||
+        Object.values(rec.variants).find(v => variantHasConfiguredVfx(v)) ||
+        null;
+      if (!chosen || !variantHasConfiguredVfx(chosen)) return null;
+      const resolved = {
+        animations: Array.isArray(chosen.animations) ? chosen.animations : normalizeLegacyTrailAreaToClips(chosen),
+        randomEnabled: Boolean(chosen.randomEnabled),
+        randomPool: Array.isArray(chosen.randomPool) ? chosen.randomPool : [],
+        trail: chosen.trail || null,
+        area: chosen.area || null
+      };
+      const clips = pickPlayableClipsForVariant(resolved).filter(c => Boolean(c?.applyToAffectedTokens));
+      if (clips.length === 0) return null;
+      const itemName = String(rec.itemName || originItem?.name || effect.name || "").trim();
+      return {
+        casterActor: ownerActor,
+        itemName,
+        itemSlug: normalizeKey(itemName),
+        variantKey: chosen.variantKey || vHint || "default",
+        clips
+      };
+    };
+
+    // 1. Direct lookup if we know caster & originItem
+    if (casterActor && originItem) {
+      const charKey = resolveCharacterKey(casterActor);
+      const bucket = charKey ? this._cache.characters[charKey] : null;
+      if (bucket) {
+        const normOrigin = normalizeKey(originItem.name);
+        const rec =
+          (originItem.id && bucket[normalizeKey(`${originItem.name}-${originItem.id}`)]) ||
+          bucket[normOrigin] ||
+          Object.values(bucket).find(r => r?.foundryId === originItem.id || normalizeKey(r?.itemName) === normOrigin);
+        const hit = extractFromRecord(rec, casterActor);
+        if (hit) return hit;
+      }
+    }
+
+    // 2. Match by effect slug / statusId inside caster's Workshop bucket (or all buckets if manually applied)
+    const candidateKeys = [];
+    if (casterActor) {
+      const ck = resolveCharacterKey(casterActor);
+      if (ck && this._cache.characters[ck]) candidateKeys.push(ck);
+    } else {
+      candidateKeys.push(...Object.keys(this._cache.characters));
+    }
+
+    for (const ck of candidateKeys) {
+      const bucket = this._cache.characters[ck];
+      if (!bucket || typeof bucket !== "object") continue;
+      for (const rec of Object.values(bucket)) {
+        const recName = rec?.itemName || rec?.normalizedNameKey || "";
+        const recSlug = normalizeKey(recName);
+        if (!recSlug) continue;
+        if (!this._isAffectedEffectMatchingSlug(recSlug, effect, "")) continue;
+        const ownerActor =
+          casterActor ||
+          game.actors?.find(a => !isIgnoredBackupActor(a) && resolveCharacterKey(a) === ck) ||
+          null;
+        const hit = extractFromRecord(rec, ownerActor);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  static _triggerAffectedEffectVfx(effect) {
+    if (!effect || effect.disabled || !canvas?.ready) return;
+    const targetActor = effect.parent;
+    if (!targetActor || targetActor.documentName !== "Actor") return;
+
+    const match = this._findConfiguredAffectedClipsForEffect(null, effect);
+    if (!match || !match.clips?.length) return;
+
+    const targetTokens = targetActor.token?.object
+      ? [targetActor.token.object].filter(t => !t.destroyed && t.center)
+      : (canvas.tokens?.placeables || []).filter(t => t && !t.destroyed && t.center && t.actor?.id === targetActor.id);
+    if (targetTokens.length === 0) return;
+
+    const casterActor = match.casterActor || targetActor;
+    const casterId = match.casterActor?.id || effect.flags?.[MODULE_ID]?.casterActorId || effect.flags?.[MODULE_ID]?.casterId || targetActor.id;
+    const casterCenter = this._getActorTokenCenter(casterActor);
+    this._recentEffectTokenTriggers ??= new Map();
+    const now = Date.now();
+
+    for (const tok of targetTokens) {
+      const loopGroupKey = `${casterId}:${match.itemSlug}:${tok.id}`;
+      const tokDedupeKey = loopGroupKey;
+      if (now - (this._recentEffectTokenTriggers.get(tokDedupeKey) || 0) < 1200) continue;
+      const allLoops = match.clips.every(c => Boolean(c?.loop));
+      if (allLoops && (this._activeLoops.get(loopGroupKey)?.length || 0) > 0) continue;
+      this._recentEffectTokenTriggers.set(tokDedupeKey, now);
+
+      const fromPt = casterCenter || { x: tok.center.x, y: tok.center.y, token: tok };
+      const fromSize = this._getTokenSizePx(fromPt?.token, fromPt);
+      const fromRotationDeg = this._getTokenRotationDeg(fromPt?.token);
+      const toSize = this._getTokenSizePx(tok, tok.center);
+
+      const payload = {
+        sceneId: canvas.scene?.id || "",
+        loopGroupKey,
+        actorId: casterId,
+        targetTokenId: tok.id,
+        targetActorId: targetActor.id,
+        itemSlug: match.itemSlug,
+        itemName: match.itemName,
+        variantKey: match.variantKey,
+        clips: match.clips,
+        trail: null,
+        area: null,
+        aura: null,
+        from: { x: fromPt.x, y: fromPt.y },
+        to: { x: tok.center.x, y: tok.center.y },
+        fromSize,
+        toSize,
+        fromRotationDeg
+      };
+      this.playPayloadLocally(payload);
+      if (game.socket) {
+        game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: payload });
+      }
+    }
+  }
+
+  static stopLoopsForActorEffect(actorId, effectNameLower, tokenId = "", { isCasterWide = false } = {}) {
     if (!actorId && !tokenId) return;
-    const normEff = normalizeKey(String(effectNameLower || "").replace(/^concentrating:\s*/i, ""));
+    const rawName = String(effectNameLower || "");
+    const effectiveCasterWide = isCasterWide || /^concentrating:\s*/i.test(rawName);
+    const normEff = normalizeKey(rawName.replace(/^concentrating:\s*/i, ""));
     for (const [key, handles] of Array.from(this._activeLoops.entries())) {
       const keyParts = key.split(":");
       const keyCasterId = keyParts[0] || "";
@@ -2692,7 +2931,12 @@ export class CoriaWorkshopVfx {
             (!tokenId && actorId && hTargetActor && hTargetActor === actorId) ||
             (tokenId && !hTargetTok && actorId && hTargetActor && hTargetActor === actorId)
         );
-        if ((isCasterMatch || isTargetMatch) && this._doesEffectSlugMatchItem(hSlug, normEff)) {
+        // For per-target loops (e.g. Bless on 3 allies), removing the buff from 1 token (even the caster!)
+        // stops ONLY that token's loop; dropping Concentration / caster aura stops ALL targets' loops!
+        const ownerMatches = h.isPerTarget
+          ? isTargetMatch || (effectiveCasterWide && isCasterMatch)
+          : isCasterMatch || isTargetMatch;
+        if (ownerMatches && this._doesEffectSlugMatchItem(hSlug, normEff)) {
           h.stop();
         }
       }
@@ -2994,40 +3238,88 @@ export class CoriaWorkshopVfx {
     const fromRotationDeg = this._getTokenRotationDeg(casterCenter?.token || actorCenter?.token);
 
     const itemSlug = normalizeKey(item.name);
-    const hasFollowLoop = clips.some(c => Boolean(c?.loop && c?.followTarget));
-    for (const dest of destinations) {
-      const toSize = this._getTokenSizePx(dest?.token, dest);
-      const targetTokenId = dest?.token?.id || "";
-      const targetActorId = dest?.token?.actor?.id || "";
-      const payload = {
-        sceneId: canvas.scene?.id || "",
-        loopGroupKey:
-          hasFollowLoop && targetTokenId
-            ? `${actor.id}:${itemSlug}:${targetTokenId}`
-            : `${actor.id}:${itemSlug}`,
-        actorId: actor.id,
-        targetTokenId,
-        targetActorId,
-        itemSlug,
-        itemName: item.name,
-        variantKey: resolved.variantKey,
-        clips,
-        trail: null,
-        area: null,
-        aura: resolved.aura || null,
-        from: { x: casterCenter.x, y: casterCenter.y },
-        to: { x: dest.x, y: dest.y },
-        fromSize,
-        toSize,
-        fromRotationDeg
-      };
+    const affectedClips = clips.filter(c => Boolean(c?.applyToAffectedTokens));
+    const standardClips = clips.filter(c => !c?.applyToAffectedTokens);
+    const hasExplicitTargets = Array.isArray(targetPoints) && targetPoints.length > 0;
+    this._recentEffectTokenTriggers ??= new Map();
 
-      this.playPayloadLocally(payload);
-      if (game.socket) {
-        game.socket.emit(SOCKET_NAME, {
-          type: "coriaPlayWorkshopVfx",
-          params: payload
+    const emitBatch = (batchClips, batchDests, { includeAura = false, forcePerTokenKey = false } = {}) => {
+      if (batchClips.length === 0 && !includeAura) return;
+      const hasPerTokenLoop =
+        forcePerTokenKey || batchClips.some(c => Boolean(c?.loop && (c?.followTarget || c?.applyToAffectedTokens)));
+      let auraSent = false;
+      for (const dest of batchDests) {
+        const toSize = this._getTokenSizePx(dest?.token, dest);
+        const targetTokenId = dest?.token?.id || "";
+        const targetActorId = dest?.token?.actor?.id || "";
+        if (forcePerTokenKey && targetTokenId) {
+          const tKey = `${actor.id}:${itemSlug}:${targetTokenId}`;
+          if (Date.now() - (this._recentEffectTokenTriggers.get(tKey) || 0) < 1200) continue;
+          this._recentEffectTokenTriggers.set(tKey, Date.now());
+        }
+        const payload = {
+          sceneId: canvas.scene?.id || "",
+          loopGroupKey:
+            hasPerTokenLoop && targetTokenId
+              ? `${actor.id}:${itemSlug}:${targetTokenId}`
+              : `${actor.id}:${itemSlug}`,
+          actorId: actor.id,
+          targetTokenId,
+          targetActorId,
+          itemSlug,
+          itemName: item.name,
+          variantKey: resolved.variantKey,
+          clips: batchClips,
+          trail: null,
+          area: null,
+          aura: includeAura && !auraSent ? resolved.aura || null : null,
+          from: { x: casterCenter.x, y: casterCenter.y },
+          to: { x: dest.x, y: dest.y },
+          fromSize,
+          toSize,
+          fromRotationDeg
+        };
+        auraSent = true;
+        this.playPayloadLocally(payload);
+        if (game.socket) {
+          game.socket.emit(SOCKET_NAME, {
+            type: "coriaPlayWorkshopVfx",
+            params: payload
+          });
+        }
+      }
+    };
+
+    if (standardClips.length > 0 || (resolved.aura?.enabled && affectedClips.length === 0)) {
+      emitBatch(standardClips, destinations, { includeAura: Boolean(resolved.aura?.enabled) });
+    }
+
+    if (affectedClips.length > 0) {
+      const affectedFromEffects = this._findAffectedTokensForItem(actor, item.name);
+      const mergedDests = [];
+      const seenIds = new Set();
+      const pushDest = d => {
+        if (!d) return;
+        const tid = d.token?.id || "";
+        if (tid) {
+          if (seenIds.has(tid)) return;
+          seenIds.add(tid);
+        }
+        mergedDests.push(d);
+      };
+      if (hasExplicitTargets) {
+        for (const d of targetPoints) pushDest(d);
+      }
+      for (const d of affectedFromEffects) pushDest(d);
+      // If no token has the matching ActiveEffect yet (e.g. a target picker dialog is open),
+      // `createActiveEffect` will trigger `affectedClips` on each recipient the instant it is applied.
+      if (mergedDests.length > 0) {
+        emitBatch(affectedClips, mergedDests, {
+          includeAura: Boolean(resolved.aura?.enabled) && standardClips.length === 0,
+          forcePerTokenKey: true
         });
+      } else if (resolved.aura?.enabled && standardClips.length === 0) {
+        emitBatch([], [casterCenter], { includeAura: true });
       }
     }
   }
@@ -4018,7 +4310,8 @@ export class CoriaWorkshopVfx {
               this.stopLoopsForActorEffect(
                 payload.params.actorId || "",
                 payload.params.effectName || "",
-                payload.params.tokenId || ""
+                payload.params.tokenId || "",
+                { isCasterWide: Boolean(payload.params.isCasterWide) }
               );
             }
           } catch (_e) {
@@ -4120,7 +4413,11 @@ export class CoriaWorkshopVfx {
           normItemName === "hex" ||
           normItemName === "bruxaria" ||
           normItemName === "hexblade-s-curse" ||
-          normItemName === "hexblades-curse"
+          normItemName === "hexblades-curse" ||
+          normItemName === "bless" ||
+          normItemName === "heroism" ||
+          normItemName === "aid" ||
+          normItemName === "longstrider"
         ) {
           return;
         }
@@ -4190,6 +4487,38 @@ export class CoriaWorkshopVfx {
     Hooks.on("createMeasuredTemplate", handleTemplateOrRegion);
     Hooks.on("createRegion", handleTemplateOrRegion);
 
+    // Trigger `applyToAffectedTokens` VFX whenever a matching ActiveEffect is created or re-enabled on any token
+    Hooks.on("createActiveEffect", (effect, _options, userId) => {
+      try {
+        if (game.user?.id !== userId) return;
+        this._triggerAffectedEffectVfx(effect);
+      } catch (_e) {}
+    });
+    Hooks.on("updateActiveEffect", (effect, changed, _options, userId) => {
+      try {
+        if (game.user?.id !== userId) return;
+        if (changed?.disabled === false) {
+          this._triggerAffectedEffectVfx(effect);
+        } else if (changed?.disabled === true) {
+          const actor = effect?.parent;
+          if (!actor || actor.documentName !== "Actor") return;
+          const effName = String(effect.name || "").trim();
+          const tokenId = actor.token?.id || "";
+          const fl = effect.flags?.[MODULE_ID] || {};
+          const isCasterWide =
+            /^concentrating:\s*/i.test(effName) ||
+            Boolean(fl.isSpiritGuardiansCaster || effect.statuses?.has?.("spirit-guardians-caster"));
+          this.stopLoopsForActorEffect(actor.id, effName, tokenId, { isCasterWide });
+          if (game.socket) {
+            game.socket.emit(SOCKET_NAME, {
+              type: "coriaStopWorkshopVfx",
+              params: { actorId: actor.id, effectName: effName, tokenId, isCasterWide }
+            });
+          }
+        }
+      } catch (_e) {}
+    });
+
     // Clean up persistent `loop: true` VFX when corresponding ActiveEffect or Concentration ends
     Hooks.on("deleteActiveEffect", (effect, _options, userId) => {
       try {
@@ -4198,11 +4527,15 @@ export class CoriaWorkshopVfx {
         if (!actor || actor.documentName !== "Actor") return;
         const effName = String(effect.name || "").trim();
         const tokenId = actor.token?.id || "";
-        this.stopLoopsForActorEffect(actor.id, effName, tokenId);
+        const fl = effect.flags?.[MODULE_ID] || {};
+        const isCasterWide =
+          /^concentrating:\s*/i.test(effName) ||
+          Boolean(fl.isSpiritGuardiansCaster || effect.statuses?.has?.("spirit-guardians-caster"));
+        this.stopLoopsForActorEffect(actor.id, effName, tokenId, { isCasterWide });
         if (game.socket) {
           game.socket.emit(SOCKET_NAME, {
             type: "coriaStopWorkshopVfx",
-            params: { actorId: actor.id, effectName: effName, tokenId }
+            params: { actorId: actor.id, effectName: effName, tokenId, isCasterWide }
           });
         }
       } catch (_e) {}

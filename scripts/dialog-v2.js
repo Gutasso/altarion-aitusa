@@ -1655,6 +1655,456 @@ export class CoriaWindowThemeManager {
     );
     d.render(true);
   }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Schema-Driven Custom Window Themes (Shadow Horde, Shadows, Portent, etc.) */
+  /* -------------------------------------------------------------------------- */
+
+  static PRESETS = {
+    "shadow-horde": {
+      label: "Shadow Horde",
+      fields: [
+        { key: "windowBg", type: "bg", cssVar: "--cwt-window-bg", label: "Fundo da Janela", hint: "Fundo principal e moldura externa do menu" },
+        { key: "headerBg", type: "bg", cssVar: "--cwt-header-bg", label: "Barra de Título", hint: "Cabeçalho superior com o nome da janela" },
+        { key: "bannerBg", type: "bg", cssVar: "--cwt-banner-bg", label: "Painel de Topo / Banner", hint: "Cartão interno de resumo (Shadow Horde, Armazenadas, Ativas)" },
+        { key: "cardBg", type: "bg", cssVar: "--cwt-card-bg", label: "Cards das Sombras", hint: "Fundo de cada criatura listada na Shadow Horde" },
+        { key: "counterBg", type: "bg", cssVar: "--cwt-counter-bg", label: "Badges & Contadores", hint: "Caixinhas de contagem (Armazenadas / Ativas / Em campo)" },
+        { key: "primaryBtnBg", type: "bg", cssVar: "--cwt-primary-btn-bg", label: "Botão Principal", hint: "Botão Adicionar nova sombra e ações de destaque" },
+        { key: "buttonBg", type: "bg", cssVar: "--cwt-button-bg", label: "Botões Secundários", hint: "Botão Fechar e botões de ícone nos cards" },
+        { key: "borderColor", type: "color", cssVar: "--cwt-border", label: "Bordas & Contornos", hint: "Linhas externas, divisórias e molduras" },
+        { key: "accentColor", type: "color", cssVar: "--cwt-accent", label: "Cor de Destaque", hint: "Hover, ícones em destaque e rótulos" },
+        { key: "textColor", type: "color", cssVar: "--cwt-text", label: "Texto Principal", hint: "Títulos, nomes das sombras e rótulos fortes" },
+        { key: "textMutedColor", type: "color", cssVar: "--cwt-text-muted", label: "Texto Secundário", hint: "PV, CA, ND e descrições auxiliares" }
+      ],
+      defaults: {
+        windowBg: { mode: "gradient", color1: "#0d0812", color2: "#130b1b" },
+        headerBg: { mode: "gradient", color1: "#09050d", color2: "#271536" },
+        bannerBg: { mode: "gradient", color1: "#2c183e", color2: "#0d0813" },
+        cardBg: { mode: "gradient", color1: "#160d1f", color2: "#0b0710" },
+        counterBg: { mode: "solid", color1: "#09050e", color2: "#1b1026" },
+        primaryBtnBg: { mode: "gradient", color1: "#4b2a66", color2: "#2d1840" },
+        buttonBg: { mode: "solid", color1: "#180e22", color2: "#241533" },
+        borderColor: "#6b478a",
+        accentColor: "#9a7db5",
+        textColor: "#f4effa",
+        textMutedColor: "#b4a2c7"
+      }
+    },
+    "shadow-action": {
+      label: "Janela de Ações da Sombra",
+      fields: [
+        { key: "windowBg", type: "bg", cssVar: "--cwt-window-bg", label: "Fundo da Janela", hint: "Fundo principal da janela desta sombra" },
+        { key: "headerBg", type: "bg", cssVar: "--cwt-header-bg", label: "Barra de Título", hint: "Barra superior de título da janela" },
+        { key: "bannerBg", type: "bg", cssVar: "--cwt-banner-bg", label: "Cabeçalho da Sombra", hint: "Cartão superior com retrato, PV, CA e deslocamento" },
+        { key: "panelBg", type: "bg", cssVar: "--cwt-panel-bg", label: "Campos & Prévia do Ataque", hint: "Seletor de ação, bônus situacional e caixa de prévia" },
+        { key: "rowBg", type: "bg", cssVar: "--cwt-row-bg", label: "Linhas de Alvo & Opções", hint: "Lista de alvos e pills Normal / Vantagem / Desvantagem" },
+        { key: "primaryBtnBg", type: "bg", cssVar: "--cwt-primary-btn-bg", label: "Botão Principal (Atacar / Usar)", hint: "Botão de confirmar ataque ou habilidade no rodapé" },
+        { key: "buttonBg", type: "bg", cssVar: "--cwt-button-bg", label: "Botões Secundários", hint: "Botões Ficha e Cancelar" },
+        { key: "dangerBtnBg", type: "bg", cssVar: "--cwt-danger-btn-bg", label: "Botão Dispensar", hint: "Botão rápido para dispensar a sombra do mapa" },
+        { key: "borderColor", type: "color", cssVar: "--cwt-border", label: "Bordas & Contornos", hint: "Bordas da janela, retrato, campos e linhas" },
+        { key: "accentColor", type: "color", cssVar: "--cwt-accent", label: "Cor de Destaque", hint: "Alvo selecionado, alcance, hover e badges" },
+        { key: "textColor", type: "color", cssVar: "--cwt-text", label: "Texto Principal", hint: "Nome da sombra, títulos e nomes dos alvos" },
+        { key: "textMutedColor", type: "color", cssVar: "--cwt-text-muted", label: "Texto Secundário", hint: "Subtítulos, PV/CA e descrições" }
+      ],
+      defaults: {
+        windowBg: { mode: "gradient", color1: "#0d0812", color2: "#130b1b" },
+        headerBg: { mode: "gradient", color1: "#09050d", color2: "#271536" },
+        bannerBg: { mode: "gradient", color1: "#2c183e", color2: "#0d0813" },
+        panelBg: { mode: "solid", color1: "#140b1d", color2: "#0a0610" },
+        rowBg: { mode: "solid", color1: "#130b1b", color2: "#1e112b" },
+        primaryBtnBg: { mode: "gradient", color1: "#4b2a66", color2: "#2d1840" },
+        buttonBg: { mode: "solid", color1: "#180e22", color2: "#241533" },
+        dangerBtnBg: { mode: "gradient", color1: "#450a0a", color2: "#7f1d1d" },
+        borderColor: "#6b478a",
+        accentColor: "#9a7db5",
+        textColor: "#f4effa",
+        textMutedColor: "#b4a2c7"
+      }
+    },
+    "flinn-portent": {
+      label: "Flinn's Portent Rolls",
+      fields: [
+        { key: "windowBg", type: "bg", cssVar: "--cwt-window-bg", label: "Fundo da Janela", hint: "Fundo principal da janela de Portents" },
+        { key: "headerBg", type: "bg", cssVar: "--cwt-header-bg", label: "Barra de Título", hint: "Cabeçalho superior com o título Flinn's Portent Rolls" },
+        { key: "panelBg", type: "bg", cssVar: "--cwt-panel-bg", label: "Painel Principal (Palco)", hint: "Área central que abriga os dados d20" },
+        { key: "legendBg", type: "bg", cssVar: "--cwt-legend-bg", label: "Painel da Legenda", hint: "Coluna esquerda com a legenda de cores" },
+        { key: "dieCardBg", type: "bg", cssVar: "--cwt-die-card-bg", label: "Fundo dos Cards de d20", hint: "Cartão base atrás de cada dado de Portent" },
+        { key: "buttonBg", type: "bg", cssVar: "--cwt-button-bg", label: "Botões do Rodapé", hint: "Botões Rolar Novos Portents e Fechar" },
+        { key: "borderColor", type: "color", cssVar: "--cwt-border", label: "Bordas & Divisórias", hint: "Contornos da janela, legenda e botões" },
+        { key: "textColor", type: "color", cssVar: "--cwt-text", label: "Texto Principal & d20", hint: "Títulos, ícone dos d20, números e rótulos" },
+        { key: "textMutedColor", type: "color", cssVar: "--cwt-text-muted", label: "Texto Secundário", hint: "Descrições da legenda e nota de visão" },
+        { key: "greenGlow", type: "color", cssVar: "--cwt-green", label: "Brilho Maior Valor", hint: "Cor do brilho/borda do dado mais alto (padrão: verde)" },
+        { key: "redGlow", type: "color", cssVar: "--cwt-red", label: "Brilho Menor Valor", hint: "Cor do brilho/borda do dado mais baixo (padrão: vermelho)" },
+        { key: "yellowGlow", type: "color", cssVar: "--cwt-yellow", label: "Brilho Intermediário", hint: "Cor do brilho/borda do dado intermediário/igual (padrão: amarelo)" }
+      ],
+      defaults: {
+        windowBg: { mode: "gradient", color1: "#f6ecd9", color2: "#ead8b8" },
+        headerBg: { mode: "gradient", color1: "#e5d0ad", color2: "#efe0c4" },
+        panelBg: { mode: "solid", color1: "#f2e4c9", color2: "#e8d5b3" },
+        legendBg: { mode: "solid", color1: "#e6d3b1", color2: "#d9c29a" },
+        dieCardBg: { mode: "gradient", color1: "#fbf4e6", color2: "#e7d4b2" },
+        buttonBg: { mode: "gradient", color1: "#e5cfa8", color2: "#d5b887" },
+        borderColor: "#7c4d25",
+        textColor: "#3b2314",
+        textMutedColor: "#5c3a21",
+        greenGlow: "#22c55e",
+        redGlow: "#ef4444",
+        yellowGlow: "#eab308"
+      }
+    },
+    "summon-spiritual-weapon": {
+      label: "Spiritual Weapon",
+      fields: [
+        { key: "windowBg", type: "bg", cssVar: "--cwt-window-bg", label: "Fundo da Janela", hint: "Fundo externo e moldura da janela de ataque" },
+        { key: "headerBg", type: "bg", cssVar: "--cwt-header-bg", label: "Barra de Título", hint: "Cabeçalho superior com o título da janela" },
+        { key: "panelBg", type: "bg", cssVar: "--cwt-panel-bg", label: "Caixa Interna & Campos", hint: "Painel central, seletor de círculo e bônus situacional" },
+        { key: "rowBg", type: "bg", cssVar: "--cwt-row-bg", label: "Linhas de Alvo", hint: "Fundo de cada criatura na lista de alvos" },
+        { key: "rollModeBg", type: "bg", cssVar: "--cwt-rollmode-bg", label: "Botões de Rolagem", hint: "Opções Normal / Vantagem / Desvantagem" },
+        { key: "primaryBtnBg", type: "bg", cssVar: "--cwt-primary-btn-bg", label: "Botão Atacar", hint: "Botão principal para disparar o ataque" },
+        { key: "buttonBg", type: "bg", cssVar: "--cwt-button-bg", label: "Botão Cancelar", hint: "Botão secundário no rodapé" },
+        { key: "borderColor", type: "color", cssVar: "--cwt-border", label: "Bordas & Moldura do Ícone", hint: "Contornos da janela, retrato e campos" },
+        { key: "accentColor", type: "color", cssVar: "--cwt-accent", label: "Cor de Destaque", hint: "Rótulos, dano, círculo e alvo selecionado" },
+        { key: "textColor", type: "color", cssVar: "--cwt-text", label: "Texto Principal", hint: "Títulos, nomes dos alvos e valores" },
+        { key: "textMutedColor", type: "color", cssVar: "--cwt-text-muted", label: "Texto Secundário", hint: "Informações auxiliares (conjurador, atributos)" }
+      ],
+      defaults: {
+        windowBg: { mode: "gradient", color1: "#141022", color2: "#0a0814" },
+        headerBg: { mode: "gradient", color1: "#2a1f3d", color2: "#161024" },
+        panelBg: { mode: "solid", color1: "#090e1a", color2: "#12172b" },
+        rowBg: { mode: "solid", color1: "#0f172a", color2: "#18223a" },
+        rollModeBg: { mode: "solid", color1: "#0f172a", color2: "#1e293b" },
+        primaryBtnBg: { mode: "gradient", color1: "#b45309", color2: "#78350f" },
+        buttonBg: { mode: "solid", color1: "#1e293b", color2: "#0f172a" },
+        borderColor: "#facc15",
+        accentColor: "#fde047",
+        textColor: "#f8fafc",
+        textMutedColor: "#cbd5e1"
+      }
+    },
+    "summon-tentacle-of-the-deeps": {
+      label: "Tentacle of the Deeps",
+      fields: [
+        { key: "windowBg", type: "bg", cssVar: "--cwt-window-bg", label: "Fundo da Janela", hint: "Fundo externo e moldura da janela de ataque" },
+        { key: "headerBg", type: "bg", cssVar: "--cwt-header-bg", label: "Barra de Título", hint: "Cabeçalho superior com o título da janela" },
+        { key: "panelBg", type: "bg", cssVar: "--cwt-panel-bg", label: "Caixa Interna & Campos", hint: "Painel central e campo de bônus situacional" },
+        { key: "rowBg", type: "bg", cssVar: "--cwt-row-bg", label: "Linhas de Alvo", hint: "Fundo de cada criatura na lista de alvos" },
+        { key: "rollModeBg", type: "bg", cssVar: "--cwt-rollmode-bg", label: "Botões de Rolagem", hint: "Opções Normal / Vantagem / Desvantagem" },
+        { key: "primaryBtnBg", type: "bg", cssVar: "--cwt-primary-btn-bg", label: "Botão Atacar", hint: "Botão principal para disparar o ataque" },
+        { key: "buttonBg", type: "bg", cssVar: "--cwt-button-bg", label: "Botão Cancelar", hint: "Botão secundário no rodapé" },
+        { key: "borderColor", type: "color", cssVar: "--cwt-border", label: "Bordas & Moldura do Ícone", hint: "Contornos da janela, retrato e campos" },
+        { key: "accentColor", type: "color", cssVar: "--cwt-accent", label: "Cor de Destaque", hint: "Rótulos, aviso de lentidão e alvo selecionado" },
+        { key: "textColor", type: "color", cssVar: "--cwt-text", label: "Texto Principal", hint: "Títulos, nomes dos alvos e valores" },
+        { key: "textMutedColor", type: "color", cssVar: "--cwt-text-muted", label: "Texto Secundário", hint: "Informações auxiliares (conjurador, atributos)" }
+      ],
+      defaults: {
+        windowBg: { mode: "gradient", color1: "#071821", color2: "#040d14" },
+        headerBg: { mode: "gradient", color1: "#0c3547", color2: "#071e2b" },
+        panelBg: { mode: "solid", color1: "#091622", color2: "#0d2233" },
+        rowBg: { mode: "solid", color1: "#0f172a", color2: "#12263a" },
+        rollModeBg: { mode: "solid", color1: "#0f172a", color2: "#13293d" },
+        primaryBtnBg: { mode: "gradient", color1: "#0284c7", color2: "#0369a1" },
+        buttonBg: { mode: "solid", color1: "#162433", color2: "#0c1621" },
+        borderColor: "#38bdf8",
+        accentColor: "#7dd3fc",
+        textColor: "#f8fafc",
+        textMutedColor: "#cbd5e1"
+      }
+    }
+  };
+
+  static getSavedSchemaTheme(actor, themeKey, profileKey, fallbackThemeKey = null) {
+    const preset = this.PRESETS[profileKey];
+    if (!preset) return { hasSaved: false, theme: {} };
+    const map = actor?.flags?.[MODULE_ID]?.windowThemes || {};
+    const raw = (themeKey && map[themeKey]) || (fallbackThemeKey && map[fallbackThemeKey]) || null;
+    const merged = foundry.utils.deepClone(preset.defaults);
+    if (!raw || typeof raw !== "object") {
+      return { hasSaved: false, theme: merged };
+    }
+    return {
+      hasSaved: true,
+      theme: foundry.utils.mergeObject(merged, foundry.utils.deepClone(raw))
+    };
+  }
+
+  static applySchemaTheme(dialogRootEl, profileKey, themeOrNull, { active = true } = {}) {
+    const preset = this.PRESETS[profileKey];
+    const rawEl = dialogRootEl instanceof HTMLElement ? dialogRootEl : dialogRootEl?.[0];
+    const el = rawEl?.closest?.(".application, .dialog") || rawEl;
+    if (!preset || !el) return;
+
+    if (!active || !themeOrNull) {
+      el.removeAttribute("data-coria-custom-theme");
+      el.removeAttribute("data-coria-theme-profile");
+      for (const f of preset.fields) {
+        el.style.removeProperty(f.cssVar);
+        el.style.removeProperty(`${f.cssVar}-c1`);
+        el.style.removeProperty(`${f.cssVar}-hover`);
+        el.style.removeProperty(`${f.cssVar}-rgb`);
+      }
+      return;
+    }
+
+    el.setAttribute("data-coria-custom-theme", "true");
+    el.setAttribute("data-coria-theme-profile", profileKey);
+    const textIsLight = !this._isDarkHex(themeOrNull.textColor || preset.defaults.textColor || "#ffffff");
+
+    for (const f of preset.fields) {
+      const def = preset.defaults[f.key];
+      const val = themeOrNull[f.key] ?? def;
+      if (f.type === "bg") {
+        const c1 = val?.color1 || def?.color1 || "#111827";
+        const c2 = val?.color2 || def?.color2 || c1;
+        const mode = val?.mode === "gradient" ? "gradient" : "solid";
+        el.style.setProperty(f.cssVar, this._buildBgValue({ mode, color1: c1, color2: c2 }, c1, c2));
+        el.style.setProperty(`${f.cssVar}-c1`, c1);
+        const delta = textIsLight ? 16 : -14;
+        el.style.setProperty(
+          `${f.cssVar}-hover`,
+          this._buildBgValue(
+            {
+              mode,
+              color1: this._adjustHexBrightness(c1, delta),
+              color2: this._adjustHexBrightness(c2, delta)
+            },
+            c1,
+            c2
+          )
+        );
+      } else {
+        const hex = String(val || def || "#ffffff");
+        const rgb = CoriaHeaderColorManager.hexToRgb(hex);
+        el.style.setProperty(f.cssVar, hex);
+        el.style.setProperty(`${f.cssVar}-rgb`, `${rgb.r}, ${rgb.g}, ${rgb.b}`);
+      }
+    }
+  }
+
+  static bindCustomTheme(
+    actor,
+    dialogRootOrContentEl,
+    { themeKey, profileKey, windowLabel = "", fallbackThemeKey = null, subtitleNote = "" } = {}
+  ) {
+    const preset = this.PRESETS[profileKey];
+    const rawEl = dialogRootOrContentEl instanceof HTMLElement ? dialogRootOrContentEl : dialogRootOrContentEl?.[0];
+    const el = rawEl?.closest?.(".application, .dialog") || rawEl;
+    if (!preset || !el || !actor || !themeKey) return;
+
+    const label = windowLabel || preset.label;
+    const { hasSaved, theme } = this.getSavedSchemaTheme(actor, themeKey, profileKey, fallbackThemeKey);
+    this.applySchemaTheme(el, profileKey, hasSaved ? theme : null, { active: hasSaved });
+
+    const canEdit = Boolean(actor.isOwner || game.user?.isGM);
+    const header = el.querySelector(".window-header");
+    if (!header || !canEdit || header.dataset.boundCoriaSchemaTheme === "true") return;
+    header.dataset.boundCoriaSchemaTheme = "true";
+    header.title = "Clique no ícone de paleta ou com o botão direito no título para personalizar as cores desta janela";
+    header.style.cursor = "context-menu";
+
+    const openPicker = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!actor.isOwner && !game.user?.isGM) return;
+      this.openSchemaThemePicker({
+        actor,
+        themeKey,
+        profileKey,
+        windowLabel: label,
+        fallbackThemeKey,
+        subtitleNote,
+        targetDialogEl: el
+      });
+    };
+
+    header.addEventListener("contextmenu", openPicker);
+
+    if (!header.querySelector(".coria-wt-hdr-btn")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "header-control icon fa-solid fa-palette coria-wt-hdr-btn";
+      btn.title = `Personalizar cores — ${label}`;
+      btn.setAttribute("aria-label", `Personalizar cores — ${label}`);
+      btn.addEventListener("pointerdown", ev => ev.stopPropagation());
+      btn.addEventListener("click", openPicker);
+      const closeBtn = header.querySelector('button[data-action="close"]');
+      if (closeBtn) header.insertBefore(btn, closeBtn);
+      else header.appendChild(btn);
+    }
+  }
+
+  static openSchemaThemePicker({
+    actor,
+    themeKey,
+    profileKey,
+    windowLabel = "",
+    fallbackThemeKey = null,
+    subtitleNote = "",
+    targetDialogEl = null
+  } = {}) {
+    const preset = this.PRESETS[profileKey];
+    if (!preset || !actor || !themeKey) return;
+
+    const label = windowLabel || preset.label;
+    const initial = this.getSavedSchemaTheme(actor, themeKey, profileKey, fallbackThemeKey);
+    const draft = foundry.utils.deepClone(initial.theme);
+    const bgFields = preset.fields.filter(f => f.type === "bg");
+    const colorFields = preset.fields.filter(f => f.type === "color");
+
+    const bgRowsHtml = bgFields
+      .map(f => {
+        const cfg = draft[f.key] || preset.defaults[f.key];
+        const isGrad = cfg.mode === "gradient";
+        const c1 = cfg.color1 || "#111827";
+        const c2 = cfg.color2 || c1;
+        const swatchBg = this._buildBgValue({ mode: cfg.mode, color1: c1, color2: c2 }, c1, c2);
+        return `
+          <div class="coria-st-sec" data-st-key="${f.key}">
+            <div class="coria-st-sec-head">
+              <div class="coria-st-sec-meta">
+                <span class="coria-st-swatch" style="background:${swatchBg};"></span>
+                <div>
+                  <strong>${foundry.utils.escapeHTML(f.label)}</strong>
+                  <div class="coria-st-hint">${foundry.utils.escapeHTML(f.hint)}</div>
+                </div>
+              </div>
+              <div class="coria-st-modes">
+                <label class="is-solid"><input type="radio" name="stMode_${f.key}" value="solid" ${!isGrad ? "checked" : ""} /> Sólida</label>
+                <label class="is-grad"><input type="radio" name="stMode_${f.key}" value="gradient" ${isGrad ? "checked" : ""} /> Gradiente</label>
+              </div>
+            </div>
+            <div class="coria-st-pickers">
+              <label><span class="st-c1-lbl">${isGrad ? "Cor 1:" : "Cor:"}</span><input type="color" class="st-c1" value="${c1}" /></label>
+              <label class="st-c2-wrap" style="display:${isGrad ? "flex" : "none"};"><span>Cor 2:</span><input type="color" class="st-c2" value="${c2}" /></label>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    const colorRowsHtml = colorFields
+      .map(f => {
+        const hex = String(draft[f.key] || preset.defaults[f.key] || "#ffffff");
+        return `
+          <label class="coria-st-color-card" data-st-color-key="${f.key}">
+            <div class="coria-st-color-meta">
+              <strong>${foundry.utils.escapeHTML(f.label)}</strong>
+              <small>${foundry.utils.escapeHTML(f.hint)}</small>
+            </div>
+            <input type="color" class="st-single-color" value="${hex}" />
+          </label>
+        `;
+      })
+      .join("");
+
+    let committed = false;
+    const d = createV2Dialog(
+      {
+        title: `Personalizar Cores — ${label}`,
+        content: `
+          <div class="coria-st-root">
+            <div class="coria-st-intro">
+              <i class="fas fa-palette"></i>
+              <span>
+                As alterações são aplicadas <strong>ao vivo</strong> na janela aberta enquanto você escolhe.
+                ${subtitleNote ? `<br><small style="color:#d8b4fe;">${foundry.utils.escapeHTML(subtitleNote)}</small>` : ""}
+              </span>
+            </div>
+            <div class="coria-st-scroll">
+              <div class="coria-st-group-title">Cores de Texto, Bordas &amp; Destaques</div>
+              <div class="coria-st-color-grid">
+                ${colorRowsHtml}
+              </div>
+              <div class="coria-st-group-title" style="margin-top:10px;">Fundos &amp; Botões (Sólida ou Gradiente)</div>
+              ${bgRowsHtml}
+            </div>
+          </div>
+        `,
+        buttons: {
+          save: {
+            icon: '<i class="fas fa-save"></i>',
+            label: "Salvar Cores",
+            callback: async () => {
+              committed = true;
+              const allThemes = foundry.utils.deepClone(actor.flags?.[MODULE_ID]?.windowThemes || {});
+              allThemes[themeKey] = foundry.utils.deepClone(draft);
+              await actor.setFlag(MODULE_ID, "windowThemes", allThemes);
+              if (targetDialogEl) this.applySchemaTheme(targetDialogEl, profileKey, draft, { active: true });
+              ui.notifications?.info?.(`[Cores] Tema salvo para "${label}"!`);
+            }
+          },
+          reset: {
+            icon: '<i class="fas fa-undo"></i>',
+            label: "Restaurar Padrão",
+            callback: async () => {
+              committed = true;
+              const allThemes = foundry.utils.deepClone(actor.flags?.[MODULE_ID]?.windowThemes || {});
+              delete allThemes[themeKey];
+              await actor.unsetFlag(MODULE_ID, "windowThemes");
+              if (Object.keys(allThemes).length > 0) {
+                await actor.setFlag(MODULE_ID, "windowThemes", allThemes);
+              }
+              const nextState = this.getSavedSchemaTheme(actor, themeKey, profileKey, fallbackThemeKey);
+              if (targetDialogEl) {
+                this.applySchemaTheme(targetDialogEl, profileKey, nextState.hasSaved ? nextState.theme : null, {
+                  active: nextState.hasSaved
+                });
+              }
+              ui.notifications?.info?.(`[Cores] Cores padrão restauradas para "${label}".`);
+            }
+          },
+          cancel: {
+            icon: '<i class="fas fa-times"></i>',
+            label: "Cancelar"
+          }
+        },
+        default: "save",
+        render: (html) => {
+          const root = html instanceof HTMLElement ? html : html?.[0];
+          if (!root) return;
+          root.querySelector('button[data-button="save"], button[data-action="save"]')?.classList.add("btn-arcane");
+
+          const syncDraftAndLive = () => {
+            for (const f of bgFields) {
+              const secEl = root.querySelector(`.coria-st-sec[data-st-key="${f.key}"]`);
+              if (!secEl) continue;
+              const mode = secEl.querySelector(`input[name="stMode_${f.key}"]:checked`)?.value === "gradient" ? "gradient" : "solid";
+              const color1 = secEl.querySelector(".st-c1")?.value || preset.defaults[f.key].color1;
+              const color2 = secEl.querySelector(".st-c2")?.value || preset.defaults[f.key].color2;
+              draft[f.key] = { mode, color1, color2 };
+              const c2Wrap = secEl.querySelector(".st-c2-wrap");
+              const c1Lbl = secEl.querySelector(".st-c1-lbl");
+              const swatch = secEl.querySelector(".coria-st-swatch");
+              if (c2Wrap) c2Wrap.style.display = mode === "gradient" ? "flex" : "none";
+              if (c1Lbl) c1Lbl.textContent = mode === "gradient" ? "Cor 1:" : "Cor:";
+              if (swatch) swatch.style.background = this._buildBgValue(draft[f.key], color1, color2);
+            }
+            for (const f of colorFields) {
+              const card = root.querySelector(`.coria-st-color-card[data-st-color-key="${f.key}"]`);
+              const hex = card?.querySelector(".st-single-color")?.value || preset.defaults[f.key];
+              draft[f.key] = hex;
+            }
+            if (targetDialogEl) {
+              this.applySchemaTheme(targetDialogEl, profileKey, draft, { active: true });
+            }
+          };
+
+          for (const inp of root.querySelectorAll('input[type="radio"], input[type="color"]')) {
+            inp.addEventListener("input", syncDraftAndLive);
+            inp.addEventListener("change", syncDraftAndLive);
+          }
+        },
+        close: () => {
+          if (!committed && targetDialogEl) {
+            this.applySchemaTheme(targetDialogEl, profileKey, initial.hasSaved ? initial.theme : null, {
+              active: initial.hasSaved
+            });
+          }
+        }
+      },
+      { classes: ["coria-dialog", "coria-theme-picker-dialog"], width: 540, height: 620, resizable: true }
+    );
+    d.render(true);
+  }
 }
 
 globalThis.CoriaWindowThemeManager = CoriaWindowThemeManager;

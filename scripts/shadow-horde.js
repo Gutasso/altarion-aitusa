@@ -30,7 +30,7 @@
  *      • Quick buttons in the header to open the shadow token's full sheet or dismiss the shadow from the scene.
  */
 
-import { createV2Dialog } from "./dialog-v2.js";
+import { createV2Dialog, CoriaWindowThemeManager } from "./dialog-v2.js";
 import { isIgnoredBackupActor } from "./sync-guard.js";
 
 const MODULE_ID = "altarion-aitusa";
@@ -281,12 +281,12 @@ export class CoriaShadowHorde {
       }
     });
     Hooks.on("createToken", tokenDoc => {
-      if (tokenDoc?.flags?.[MODULE_ID]?.shadowHordeToken?.isShadowHordeToken) {
+      if (this.isShadowHordeToken(tokenDoc)) {
         this.refreshOpenHordeDialog();
       }
     });
     Hooks.on("deleteToken", tokenDoc => {
-      if (tokenDoc?.flags?.[MODULE_ID]?.shadowHordeToken?.isShadowHordeToken) {
+      if (this.isShadowHordeToken(tokenDoc)) {
         this.refreshOpenHordeDialog();
       }
     });
@@ -584,11 +584,36 @@ export class CoriaShadowHorde {
     return { prof, chaMod, maxStorage, maxActive };
   }
 
+  static resolveShadowEntryForToken(tokenOrDoc) {
+    if (!tokenOrDoc) return null;
+    const doc = tokenOrDoc.document || tokenOrDoc;
+    const flag = doc?.flags?.[MODULE_ID]?.shadowHordeToken;
+    const baseActorId = flag?.shadowActorId || doc?.actorId || tokenOrDoc.actor?.id || "";
+    const entries = this.getRawEntries();
+    if (flag?.shadowEntryId) {
+      const byId = entries.find(e => e.id === flag.shadowEntryId);
+      if (byId) return byId;
+    }
+    if (baseActorId) {
+      const byActor = entries.find(e => e.actorId === baseActorId);
+      if (byActor) return byActor;
+    }
+    return null;
+  }
+
+  static isShadowHordeToken(tokenOrDoc) {
+    if (!tokenOrDoc) return false;
+    const doc = tokenOrDoc.document || tokenOrDoc;
+    if (doc?.flags?.[MODULE_ID]?.shadowHordeToken?.isShadowHordeToken) return true;
+    const baseActor = (doc?.actorId ? game.actors?.get(doc.actorId) : null) || tokenOrDoc.actor || null;
+    if (baseActor?.flags?.[MODULE_ID]?.isShadowHordeExclusive) return true;
+    if (baseActor?.folder?.name === FOLDER_NAME) return true;
+    return Boolean(this.resolveShadowEntryForToken(tokenOrDoc));
+  }
+
   static getActiveShadowTokensOnScene(scene = canvas?.scene) {
     if (!scene) return [];
-    return Array.from(scene.tokens || []).filter(
-      t => Boolean(t?.flags?.[MODULE_ID]?.shadowHordeToken?.isShadowHordeToken)
-    );
+    return Array.from(scene.tokens || []).filter(t => this.isShadowHordeToken(t));
   }
 
   /* -------------------------------------------------------------------------- */
@@ -965,6 +990,14 @@ export class CoriaShadowHorde {
           const el = html instanceof HTMLElement ? html : html?.[0];
           if (!el) return;
           this._bindHordeDialogEvents(el, { ...state, dialog: d });
+          const themeOwner = state.caster || this.getKyrionActor();
+          if (themeOwner) {
+            CoriaWindowThemeManager.bindCustomTheme(themeOwner, el, {
+              themeKey: "shadow-horde",
+              profileKey: "shadow-horde",
+              windowLabel: "Shadow Horde"
+            });
+          }
         },
         close: () => {
           if (this._activeHordeDialog === d) {
@@ -2273,17 +2306,33 @@ export class CoriaShadowHorde {
 
   static async openShadowTokenActionDialog(shadowToken) {
     if (!shadowToken) return;
-    const tokenFlag = shadowToken.document?.flags?.[MODULE_ID]?.shadowHordeToken;
-    if (!tokenFlag?.isShadowHordeToken) return;
+    const rawFlag = shadowToken.document?.flags?.[MODULE_ID]?.shadowHordeToken;
+    const matchedEntry = this.resolveShadowEntryForToken(shadowToken);
+    if (!rawFlag?.isShadowHordeToken && !this.isShadowHordeToken(shadowToken)) return;
 
-    const shadowActor = shadowToken.actor || (tokenFlag.shadowActorId ? game.actors?.get(tokenFlag.shadowActorId) : null);
+    const baseShadowActorId =
+      rawFlag?.shadowActorId || shadowToken.document?.actorId || shadowToken.actor?.id || "";
+    const defaultKyrion = this.getKyrionActor();
+    const tokenFlag = rawFlag?.isShadowHordeToken
+      ? rawFlag
+      : {
+          isShadowHordeToken: true,
+          shadowEntryId: matchedEntry?.id || "",
+          shadowActorId: baseShadowActorId,
+          shadowName: shadowToken.name || shadowToken.actor?.name || "Sombra",
+          isLieutenant: Boolean(matchedEntry?.isLieutenant),
+          casterActorId: defaultKyrion?.id || "",
+          casterName: defaultKyrion?.name || "Kyrion"
+        };
+
+    const shadowActor = shadowToken.actor || (baseShadowActorId ? game.actors?.get(baseShadowActorId) : null);
     if (!shadowActor) {
       ui.notifications?.warn?.("[Shadow Horde] Não foi possível localizar a ficha desta sombra.");
       return;
     }
 
     const kyrion =
-      (tokenFlag.casterActorId && game.actors?.get(tokenFlag.casterActorId)) || this.getKyrionActor();
+      (tokenFlag.casterActorId && game.actors?.get(tokenFlag.casterActorId)) || defaultKyrion;
 
     if (!game.user?.isGM && !shadowActor.isOwner && !kyrion?.isOwner) {
       ui.notifications?.warn?.(
@@ -2612,6 +2661,17 @@ export class CoriaShadowHorde {
           const root = html instanceof HTMLElement ? html : html?.[0];
           if (!root) return;
 
+          const themeOwner = kyrion || shadowActor;
+          const perShadowKey = `shadow-action:${baseShadowActorId || shadowActor.id}`;
+          if (themeOwner) {
+            CoriaWindowThemeManager.bindCustomTheme(themeOwner, root, {
+              themeKey: perShadowKey,
+              profileKey: "shadow-action",
+              windowLabel: `${shadowActor.name || tokenName} — Sombra`,
+              subtitleNote: `Tema individual salvo exclusivamente para "${shadowActor.name || tokenName}".`
+            });
+          }
+
           const selectEl = root.querySelector("#coria-sh-action-select");
           const previewHost = root.querySelector("#coria-sh-opt-preview-host");
           const targetSection = root.querySelector("#coria-sh-target-section");
@@ -2793,7 +2853,7 @@ export class CoriaShadowHorde {
       AM.collectInheritedCasterDamageBonuses?.({
         caster: kyrion,
         summonActor: shadowActor,
-        summonToken,
+        summonToken: shadowToken,
         targetActor: targetCand.actor,
         targetToken: targetCand.token || null,
         isMelee: isMeleeAtk,

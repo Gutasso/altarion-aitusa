@@ -6873,6 +6873,668 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   color: #fde68a;
 }
 
+.coria-concentration-dialog footer.form-footer,
+.coria-concentration-dialog .dialog-buttons {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin-top: 10px !important;
+  padding-top: 10px !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.2) !important;
+}
+
+.coria-concentration-dialog footer.form-footer button,
+.coria-concentration-dialog .dialog-buttons button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  height: auto !important;
+  min-height: 36px !important;
+  line-height: 1.25 !important;
+  padding: 6px 12px !important;
+  white-space: nowrap !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  border-radius: 7px !important;
+  overflow: visible !important;
+}
+
+.coria-concentration-dialog button[data-action="roll"],
+.coria-concentration-dialog button[data-button="roll"] {
+  flex: 1 0 auto !important;
+  background: linear-gradient(135deg, #ca8a04 0%, #854d0e 100%) !important;
+  border: 1px solid #facc15 !important;
+  color: #fefce8 !important;
+}
+
+.coria-concentration-dialog button[data-action="roll"]:hover,
+.coria-concentration-dialog button[data-button="roll"]:hover {
+  background: linear-gradient(135deg, #eab308 0%, #a16207 100%) !important;
+}
+
+.coria-concentration-dialog button[data-action="drop"],
+.coria-concentration-dialog button[data-button="drop"] {
+  background: rgba(127, 29, 29, 0.72) !important;
+  border: 1px solid rgba(248, 113, 113, 0.55) !important;
+  color: #fee2e2 !important;
+}
+
+.coria-concentration-dialog button[data-action="drop"]:hover,
+.coria-concentration-dialog button[data-button="drop"]:hover {
+  background: rgba(153, 27, 27, 0.92) !important;
+}
+
+/* ==========================================================================
+   Schema-Driven Custom Window Theme Picker & Header Palette Button
+   ========================================================================== */
+.coria-dialog .window-header button.coria-wt-hdr-btn {
+  flex: 0 0 auto !important;
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  margin-right: 4px !important;
+  border: none !important;
+  background: transparent !important;
+  opacity: 0.78;
+  cursor: pointer;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 13px !important;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.coria-dialog .window-header button.coria-wt-hdr-btn:hover {
+  opacity: 1;
+  transform: scale(1.12);
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-radius: 5px !important;
+}
+
+.coria-theme-picker-dialog .window-content,
+.coria-theme-picker-dialog .dialog-form,
+.coria-theme-picker-dialog .dialog-content {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
+.coria-st-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  gap: 8px;
+  text-align: left;
+}
+
+.coria-st-intro {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  font-size: 12px;
+  color: #e2e8f0;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+
+.coria-st-intro i {
+  color: #c084fc;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.coria-st-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.coria-st-group-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+}
+
+.coria-st-color-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.coria-st-color-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(10, 14, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+
+.coria-st-color-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.coria-st-color-meta strong {
+  font-size: 12px;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.coria-st-color-meta small {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+.coria-st-color-card input[type="color"] {
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.coria-st-sec {
+  background: rgba(10, 14, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  padding: 8px 10px;
+  margin-bottom: 7px;
+}
+
+.coria-st-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.coria-st-sec-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.coria-st-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.coria-st-sec-meta strong {
+  font-size: 12.5px;
+  color: #f8fafc;
+  display: block;
+}
+
+.coria-st-hint {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+
+.coria-st-modes {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.coria-st-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.coria-st-modes label.is-solid {
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #e0f2fe;
+}
+
+.coria-st-modes label.is-grad {
+  border-color: rgba(250, 204, 21, 0.42);
+  color: #fef08a;
+}
+
+.coria-st-pickers {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.coria-st-pickers label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.coria-st-pickers input[type="color"] {
+  flex: 1;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.coria-theme-picker-dialog footer.form-footer,
+.coria-theme-picker-dialog .dialog-buttons {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 8px !important;
+  padding-top: 10px !important;
+  margin-top: 6px !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.2) !important;
+  flex-shrink: 0 !important;
+}
+
+.coria-theme-picker-dialog footer.form-footer button,
+.coria-theme-picker-dialog .dialog-buttons button {
+  height: auto !important;
+  min-height: 34px !important;
+  line-height: 1.25 !important;
+  white-space: nowrap !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+}
+
+/* --- Profile: Shadow Horde Menu --- */
+.coria-dialog.coria-shadow-horde-dialog[data-coria-custom-theme="true"][data-coria-theme-profile="shadow-horde"] {
+  background: var(--cwt-window-bg) !important;
+  border-color: var(--cwt-border) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .window-header {
+  background: var(--cwt-header-bg) !important;
+  border-bottom-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .window-header .window-title,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .window-header button {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-header,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-summon-banner {
+  background: var(--cwt-banner-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.65) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-emblem img,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-avatar {
+  border-color: var(--cwt-border) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-card {
+  background: var(--cwt-card-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-card:hover {
+  background: var(--cwt-card-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-counter,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-owner-tag,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-pill {
+  background: var(--cwt-counter-bg) !important;
+  border-color: rgba(var(--cwt-accent-rgb), 0.6) !important;
+  color: var(--cwt-text-muted) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-title-line h3,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-name,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-counter strong,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-summon-banner-text strong {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-stats-row,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-summon-banner-text span,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-empty p {
+  color: var(--cwt-text-muted) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-stat.is-hint,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-counter i {
+  color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-primary-btn {
+  background: var(--cwt-primary-btn-bg) !important;
+  border-color: var(--cwt-accent) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-primary-btn:hover {
+  background: var(--cwt-primary-btn-bg-hover) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-icon-btn,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .dialog-buttons button {
+  background: var(--cwt-button-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.65) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .coria-sh-icon-btn:hover,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-theme-profile="shadow-horde"] .dialog-buttons button:hover {
+  background: var(--cwt-button-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+}
+
+/* --- Profile: Individual Shadow Action/Attack Dialog --- */
+.coria-dialog.coria-shadow-action-dialog[data-coria-custom-theme="true"][data-coria-theme-profile="shadow-action"] {
+  background: var(--cwt-window-bg) !important;
+  border-color: var(--cwt-border) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .window-header {
+  background: var(--cwt-header-bg) !important;
+  border-bottom-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .window-header .window-title,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .window-header button {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-action-header {
+  background: var(--cwt-banner-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.65) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-action-portrait {
+  border-color: var(--cwt-border) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-select,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-input,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-opt-preview,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-badge {
+  background: var(--cwt-panel-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.6) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-select option,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-select optgroup {
+  background: var(--cwt-panel-bg-c1) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-target-row,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-rollmode-pill {
+  background: var(--cwt-row-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.45) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-target-row:hover,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-target-row.is-targeted {
+  background: var(--cwt-row-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-action-title-wrap h3,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-action-vitals strong,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-target-text strong {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-action-vitals,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-opt-sub,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-opt-desc,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-target-text span {
+  color: var(--cwt-text-muted) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-field-label,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-targeted-lbl,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-dist-badge.is-in-reach {
+  color: var(--cwt-accent) !important;
+  border-color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .dialog-buttons button.coria-sh-exec-btn {
+  background: var(--cwt-primary-btn-bg) !important;
+  border-color: var(--cwt-accent) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .dialog-buttons button.coria-sh-exec-btn:hover {
+  background: var(--cwt-primary-btn-bg-hover) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-mini-btn:not(.is-danger),
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .dialog-buttons button:not(.coria-sh-exec-btn) {
+  background: var(--cwt-button-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.6) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-mini-btn:not(.is-danger):hover,
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .dialog-buttons button:not(.coria-sh-exec-btn):hover {
+  background: var(--cwt-button-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-mini-btn.is-danger {
+  background: var(--cwt-danger-btn-bg) !important;
+  border-color: rgba(248, 113, 113, 0.65) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-shadow-action-dialog[data-coria-theme-profile="shadow-action"] .coria-sh-mini-btn.is-danger:hover {
+  background: var(--cwt-danger-btn-bg-hover) !important;
+}
+
+/* --- Profile: Flinn's Portent Rolls --- */
+.coria-dialog.flinn-portent-dialog[data-coria-custom-theme="true"][data-coria-theme-profile="flinn-portent"] {
+  background: var(--cwt-window-bg) !important;
+  border-color: var(--cwt-border) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .window-header {
+  background: var(--cwt-header-bg) !important;
+  border-bottom-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .window-header .window-title,
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .window-header button,
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .window-content {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-main-layout,
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-prompt-banner {
+  background: var(--cwt-panel-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-legend {
+  background: var(--cwt-legend-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-legend h4 {
+  color: var(--cwt-text) !important;
+  border-bottom-color: rgba(var(--cwt-border-rgb), 0.45) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-legend-text strong,
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-caption,
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-empty {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-legend-text span,
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-legend-note {
+  color: var(--cwt-text-muted) !important;
+  border-top-color: rgba(var(--cwt-border-rgb), 0.4) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-card {
+  background: var(--cwt-die-card-bg) !important;
+  border-color: var(--cwt-border) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-emblem i {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-number {
+  background: var(--cwt-die-card-bg-c1) !important;
+  border-color: var(--cwt-border) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-color-box.is-green {
+  background: var(--cwt-green) !important;
+  box-shadow: 0 0 8px rgba(var(--cwt-green-rgb), 0.85) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-card.is-green {
+  border-color: var(--cwt-green) !important;
+  background: radial-gradient(circle at center, rgba(var(--cwt-green-rgb), 0.4) 0%, var(--cwt-die-card-bg-c1) 74%) !important;
+  box-shadow: 0 0 22px rgba(var(--cwt-green-rgb), 0.65), inset 0 0 18px rgba(var(--cwt-green-rgb), 0.35) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-card.is-green .flinn-portent-die-emblem i {
+  filter: drop-shadow(0 0 8px var(--cwt-green)) drop-shadow(0 0 16px rgba(var(--cwt-green-rgb), 0.9)) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-color-box.is-red {
+  background: var(--cwt-red) !important;
+  box-shadow: 0 0 8px rgba(var(--cwt-red-rgb), 0.85) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-card.is-red {
+  border-color: var(--cwt-red) !important;
+  background: radial-gradient(circle at center, rgba(var(--cwt-red-rgb), 0.4) 0%, var(--cwt-die-card-bg-c1) 74%) !important;
+  box-shadow: 0 0 22px rgba(var(--cwt-red-rgb), 0.65), inset 0 0 18px rgba(var(--cwt-red-rgb), 0.35) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-card.is-red .flinn-portent-die-emblem i {
+  filter: drop-shadow(0 0 8px var(--cwt-red)) drop-shadow(0 0 16px rgba(var(--cwt-red-rgb), 0.9)) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-color-box.is-yellow {
+  background: var(--cwt-yellow) !important;
+  box-shadow: 0 0 8px rgba(var(--cwt-yellow-rgb), 0.85) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-card.is-yellow {
+  border-color: var(--cwt-yellow) !important;
+  background: radial-gradient(circle at center, rgba(var(--cwt-yellow-rgb), 0.42) 0%, var(--cwt-die-card-bg-c1) 74%) !important;
+  box-shadow: 0 0 22px rgba(var(--cwt-yellow-rgb), 0.65), inset 0 0 18px rgba(var(--cwt-yellow-rgb), 0.35) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .flinn-portent-die-card.is-yellow .flinn-portent-die-emblem i {
+  filter: drop-shadow(0 0 8px var(--cwt-yellow)) drop-shadow(0 0 16px rgba(var(--cwt-yellow-rgb), 0.9)) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .dialog-buttons button {
+  background: var(--cwt-button-bg) !important;
+  border-color: var(--cwt-border) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.flinn-portent-dialog[data-coria-theme-profile="flinn-portent"] .dialog-buttons button:hover {
+  background: var(--cwt-button-bg-hover) !important;
+}
+
+/* --- Profiles: Spiritual Weapon & Tentacle of the Deeps Attack Dialogs --- */
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] {
+  background: var(--cwt-window-bg) !important;
+  border-color: var(--cwt-border) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .window-header {
+  background: var(--cwt-header-bg) !important;
+  border-bottom-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .window-content,
+.coria-dialog.coria-shadow-horde-dialog[data-coria-custom-theme="true"] .window-content,
+.coria-dialog.coria-shadow-action-dialog[data-coria-custom-theme="true"] .window-content,
+.coria-dialog.flinn-portent-dialog[data-coria-custom-theme="true"] .window-content {
+  background: transparent !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .window-header .window-title,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .window-header button {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-action-box,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-slot-select,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-sit-input {
+  background: var(--cwt-panel-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.65) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-slot-select option {
+  background: var(--cwt-panel-bg-c1) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-action-head {
+  border-bottom-color: rgba(var(--cwt-border-rgb), 0.4) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-avatar {
+  border-color: var(--cwt-border) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-title,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-target-name {
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-meta {
+  color: var(--cwt-text-muted) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-label,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-sub,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-targeted-lbl,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-meta strong.coria-hl-gold,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-meta strong.coria-hl-info {
+  color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-target-row {
+  background: var(--cwt-row-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.4) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-target-row:hover,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-target-row.is-targeted {
+  background: var(--cwt-row-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-dist-badge.is-in-reach {
+  border-color: var(--cwt-accent) !important;
+  color: var(--cwt-accent) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .coria-summon-rollmode-pill {
+  background: var(--cwt-rollmode-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.5) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .dialog-buttons button[data-button="attack"],
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .dialog-buttons button[data-action="attack"] {
+  background: var(--cwt-primary-btn-bg) !important;
+  border-color: var(--cwt-accent) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .dialog-buttons button[data-button="attack"]:hover,
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .dialog-buttons button[data-action="attack"]:hover {
+  background: var(--cwt-primary-btn-bg-hover) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .dialog-buttons button:not([data-button="attack"]):not([data-action="attack"]) {
+  background: var(--cwt-button-bg) !important;
+  border-color: rgba(var(--cwt-border-rgb), 0.55) !important;
+  color: var(--cwt-text) !important;
+}
+.coria-dialog.coria-summon-action-dialog[data-coria-custom-theme="true"] .dialog-buttons button:not([data-button="attack"]):not([data-action="attack"]):hover {
+  background: var(--cwt-button-bg-hover) !important;
+}
+
 
 
 

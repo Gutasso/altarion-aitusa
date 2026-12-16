@@ -18,7 +18,7 @@
 import { OtherPlayersBase } from "./OtherPlayersBase.js";
 import { ArcanePlagueManager } from "../scripts/arcane-plague.js";
 import { AltarionAutomationManager } from "../scripts/automations.js";
-import { createV2Dialog } from "../scripts/dialog-v2.js";
+import { createV2Dialog, CoriaWindowThemeManager } from "../scripts/dialog-v2.js";
 import { CoriaRollLedger } from "../scripts/roll-ledger.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync } from "../scripts/sync-guard.js";
 
@@ -798,6 +798,11 @@ export class FlinnManager {
           const root = html instanceof HTMLElement ? html : html?.[0];
           if (!root) return;
           root.querySelector('button[data-button="reroll"]')?.classList.add("btn-arcane");
+          CoriaWindowThemeManager.bindCustomTheme(actor, root, {
+            themeKey: "flinn-portent",
+            profileKey: "flinn-portent",
+            windowLabel: "Flinn's Portent Rolls"
+          });
 
           for (const dieCard of root.querySelectorAll(".flinn-portent-die-card")) {
             dieCard.addEventListener("click", async (ev) => {
