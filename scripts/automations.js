@@ -4515,7 +4515,7 @@ export class AltarionAutomationManager {
       }
 
       // Hexblade's Curse: Expand Critical Hit threshold to 19-20 when attacking (or summoning an attack against) a cursed target!
-      const atkSummonOwner = this.resolveSummonOwnerActor(actor);
+      // (Reuses `atkSummonOwner` resolved above in this same hook scope.)
       const hexCursedTargets = Array.from(game.user?.targets || [])
         .map(t => t?.actor)
         .filter(

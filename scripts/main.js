@@ -127,12 +127,31 @@ function patchDnd5eSensesShimAndTokenHpBar() {
     // ignore
   }
 
-  // 2. Option B (Tidy5e Svelte 5 Table & Handlebars Render Performance): suppress repetitive
-  //    `svelte.dev/e/derived_inert` and `renderTemplate` console.warn messages (including Error instances).
+  // 2. Suppress repetitive third-party console noise without touching external module files:
+  //    - Tidy5e Svelte 5 `svelte.dev/e/derived_inert` & Foundry V13 `renderTemplate` warnings
+  //    - `Health Estimate` errors for unconfigured NPC tokens lacking numerical HP / Max HP values
+  const isHealthEstimateMissingHpNoise = (args) => {
+    if (!args || args.length === 0) return false;
+    const first = args[0];
+    if (typeof first !== "string" || !first.includes("Health Estimate | Error on")) return false;
+    if (!first.includes("getActorHealth()") && !first.includes("getEstimation()")) return false;
+    for (const arg of args) {
+      const text =
+        typeof arg === "string"
+          ? arg
+          : arg && typeof arg.message === "string"
+            ? arg.message
+            : "";
+      if (text.includes("numerical HP or Max HP value")) return true;
+    }
+    return false;
+  };
+
   try {
     if (typeof console?.warn === "function" && !console.warn._coriaDerivedInertFiltered) {
       const origWarn = console.warn.bind(console);
       const filteredWarn = function (...args) {
+        if (isHealthEstimateMissingHpNoise(args)) return;
         const first = args[0];
         const msgStr = typeof first === "string" ? first : String(first?.message || first || "");
         if (
@@ -146,6 +165,20 @@ function patchDnd5eSensesShimAndTokenHpBar() {
       };
       filteredWarn._coriaDerivedInertFiltered = true;
       console.warn = filteredWarn;
+    }
+  } catch (_e) {
+    // ignore
+  }
+
+  try {
+    if (typeof console?.error === "function" && !console.error._coriaHealthEstimateFiltered) {
+      const origError = console.error.bind(console);
+      const filteredError = function (...args) {
+        if (isHealthEstimateMissingHpNoise(args)) return;
+        return origError(...args);
+      };
+      filteredError._coriaHealthEstimateFiltered = true;
+      console.error = filteredError;
     }
   } catch (_e) {
     // ignore
