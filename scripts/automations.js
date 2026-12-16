@@ -74,6 +74,7 @@ export class AltarionAutomationManager {
     this.registerSummonTokenHooks();
     this.registerEssenceHarvestEchoesGM();
     this.registerKyrionDarkVitalityHooks();
+    this.registerConcentrationPopupWrapper();
 
     console.log("[Altarion & Aitusa] AltarionAutomationManager initialized.");
   }
@@ -154,6 +155,281 @@ export class AltarionAutomationManager {
     } else {
       Hooks.once("setup", wrapActorProto);
     }
+  }
+
+  /* -------------------------------------------- */
+  /*  Concentration Check Popup (Replaces Chat)   */
+  /* -------------------------------------------- */
+
+  static _handledConcentrationPrompts = new Set();
+  static _recentConcentrationByActor = new Map();
+  static _openConcentrationDialogs = new Map();
+  static _coriaConcPreCreateBound = false;
+
+  static _rememberConcentrationPrompt(actorKey, dc = 10) {
+    if (!actorKey) return;
+    this._recentConcentrationByActor.set(actorKey, { ts: Date.now(), dc: Number(dc) || 10 });
+  }
+
+  static _wasConcentrationPromptedRecently(actorKey, windowMs = 2500) {
+    if (!actorKey) return false;
+    const rec = this._recentConcentrationByActor.get(actorKey);
+    return Boolean(rec && Date.now() - rec.ts <= windowMs);
+  }
+
+  static registerConcentrationPopupWrapper() {
+    const wrapConc = () => {
+      const proto = CONFIG.Actor?.documentClass?.prototype || Actor?.implementation?.prototype;
+      if (!proto || proto._coriaConcentrationWrapped) return;
+      if (typeof proto.challengeConcentration !== "function") return;
+      proto._coriaConcentrationWrapped = true;
+
+      const origChallenge = proto.challengeConcentration;
+      proto.challengeConcentration = async function ({ dc = 10, ability = null } = {}) {
+        try {
+          const concEffects = this.concentration?.effects;
+          if (!concEffects || concEffects.size === 0) return null;
+          const resolvedDc = Math.max(10, Math.floor(Number(dc) || 10));
+          const resolvedAbility = ability || this.system?.attributes?.concentration?.ability || "con";
+          const spellNames = Array.from(concEffects)
+            .map(e => String(e?.name || "").replace(/^Concentrating:\s*/i, "").trim())
+            .filter(Boolean);
+          const payload = {
+            promptId: foundry.utils.randomID(),
+            actorUuid: this.uuid || "",
+            actorId: this.id || "",
+            actorName: this.token?.name || this.name || "Criatura",
+            actorImg: this.token?.texture?.src || this.img || "icons/svg/mystery-man.svg",
+            dc: resolvedDc,
+            ability: resolvedAbility,
+            spellNames
+          };
+          AltarionAutomationManager._rememberConcentrationPrompt(payload.actorUuid || payload.actorId, resolvedDc);
+          if (game.socket) {
+            game.socket.emit("module.altarion-aitusa", {
+              type: "coriaPromptConcentrationCheck",
+              params: payload
+            });
+          }
+          await AltarionAutomationManager.handleConcentrationPromptPayload(payload);
+          return null;
+        } catch (err) {
+          console.warn("[Altarion & Aitusa] challengeConcentration popup fallback:", err);
+          return origChallenge.call(this, { dc, ability });
+        }
+      };
+    };
+
+    if (CONFIG.Actor?.documentClass) {
+      wrapConc();
+    } else {
+      Hooks.once("setup", wrapConc);
+    }
+
+    if (!this._coriaConcPreCreateBound) {
+      this._coriaConcPreCreateBound = true;
+      Hooks.on("preCreateChatMessage", (message, data) => {
+        try {
+          const hasRolls =
+            (Array.isArray(data?.rolls) && data.rolls.length > 0) ||
+            (Array.isArray(message?.rolls) && message.rolls.length > 0);
+          if (hasRolls) return;
+
+          const content = String(data?.content || message?.content || "");
+          if (!content) return;
+
+          const hasConcBtn =
+            /data-action=["']concentration["']/i.test(content) ||
+            (/data-action=["']rollRequest["']/i.test(content) && /data-type=["']concentration["']/i.test(content));
+          const isRequestCard =
+            content.includes("roll-request") ||
+            content.includes("roll-link-group") ||
+            content.includes("dnd5e2 chat-card") ||
+            data?.flags?.dnd5e?.messageType === "request" ||
+            message?.flags?.dnd5e?.messageType === "request";
+          if (!hasConcBtn || !isRequestCard) return;
+
+          const actorUuid = data?.flags?.dnd5e?.actor || message?.flags?.dnd5e?.actor || "";
+          const speakerActorId = data?.speaker?.actor || message?.speaker?.actor || "";
+          const dcMatch = content.match(/data-dc=["'](\d+)["']/i) || content.match(/\b(?:DC|CD)\s*(\d+)/i);
+          const dcVal = Math.max(10, Number(dcMatch?.[1] || 10));
+          const key = actorUuid || speakerActorId;
+
+          if (key && !this._wasConcentrationPromptedRecently(key, 2500)) {
+            this._rememberConcentrationPrompt(key, dcVal);
+            setTimeout(async () => {
+              const actor =
+                (await this.resolveActorFromUuidOrId(actorUuid, speakerActorId)) ||
+                ChatMessage.getSpeakerActor?.(data?.speaker || message?.speaker) ||
+                null;
+              if (!actor) return;
+              const spellNames = Array.from(actor.concentration?.effects || [])
+                .map(e => String(e?.name || "").replace(/^Concentrating:\s*/i, "").trim())
+                .filter(Boolean);
+              const payload = {
+                promptId: foundry.utils.randomID(),
+                actorUuid: actor.uuid || "",
+                actorId: actor.id || "",
+                actorName: actor.token?.name || actor.name || "Criatura",
+                actorImg: actor.token?.texture?.src || actor.img || "icons/svg/mystery-man.svg",
+                dc: dcVal,
+                ability: actor.system?.attributes?.concentration?.ability || "con",
+                spellNames
+              };
+              if (game.socket) {
+                game.socket.emit("module.altarion-aitusa", {
+                  type: "coriaPromptConcentrationCheck",
+                  params: payload
+                });
+              }
+              await this.handleConcentrationPromptPayload(payload);
+            }, 0);
+          }
+          return false;
+        } catch (_e) {}
+      });
+    }
+  }
+
+  static async handleConcentrationPromptPayload(payload) {
+    if (!payload) return;
+    const promptId = String(payload.promptId || "");
+    if (promptId) {
+      if (this._handledConcentrationPrompts.has(promptId)) return;
+      this._handledConcentrationPrompts.add(promptId);
+      if (this._handledConcentrationPrompts.size > 60) {
+        const first = this._handledConcentrationPrompts.values().next().value;
+        this._handledConcentrationPrompts.delete(first);
+      }
+    }
+
+    const actor = await this.resolveActorFromUuidOrId(payload.actorUuid, payload.actorId);
+    if (!actor) return;
+
+    const ownerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+    const onlinePlayerOwners = Array.from(game.users || []).filter(
+      u => u?.active && !u.isGM && actor.testUserPermission?.(u, ownerLevel)
+    );
+    const shouldShowHere =
+      onlinePlayerOwners.length > 0
+        ? onlinePlayerOwners.some(u => u.id === game.user?.id)
+        : Boolean(game.user?.isGM && game.users?.activeGM?.id === game.user.id);
+    if (!shouldShowHere) return;
+
+    const actorKey = actor.uuid || actor.id;
+    let dc = Math.max(10, Math.floor(Number(payload.dc) || 10));
+    const prevOpen = this._openConcentrationDialogs.get(actorKey);
+    if (prevOpen) {
+      if (Date.now() - prevOpen.openedAt < 900) {
+        dc = Math.max(dc, Number(prevOpen.dc || 10));
+      }
+      try {
+        prevOpen.dialog?.close?.();
+      } catch (_e) {}
+      this._openConcentrationDialogs.delete(actorKey);
+    }
+
+    const abilKey = String(payload.ability || actor.system?.attributes?.concentration?.ability || "con").toLowerCase();
+    const abilLabel = CONFIG.DND5E?.abilities?.[abilKey]?.label || abilKey.toUpperCase();
+    const saveMod = Number(
+      actor.system?.attributes?.concentration?.save ??
+        actor.system?.abilities?.[abilKey]?.save?.value ??
+        actor.system?.abilities?.[abilKey]?.save ??
+        actor.system?.abilities?.[abilKey]?.mod ??
+        0
+    );
+    const saveStr = saveMod >= 0 ? `+${saveMod}` : String(saveMod);
+    const spellNames =
+      Array.isArray(payload.spellNames) && payload.spellNames.length > 0
+        ? payload.spellNames
+        : Array.from(actor.concentration?.effects || [])
+            .map(e => String(e?.name || "").replace(/^Concentrating:\s*/i, "").trim())
+            .filter(Boolean);
+    const spellText = spellNames.length > 0 ? spellNames.join(", ") : "Magia ativa";
+    const actorName = payload.actorName || actor.token?.name || actor.name || "Personagem";
+    const actorImg = payload.actorImg || actor.token?.texture?.src || actor.img || "icons/svg/mystery-man.svg";
+
+    const notes = [];
+    if (actor.items?.some(i => i.name?.trim().toLowerCase().includes("war caster"))) {
+      notes.push("✦ War Caster: Vantagem em testes de concentração por dano.");
+    }
+    const plagueEc = Number(globalThis.ArcanePlagueManager?.getPlagueState?.(actor)?.ec ?? 0);
+    if (plagueEc >= 4) {
+      notes.push(`⚠ Praga Arcana (EC ${plagueEc}): Desvantagem em testes de concentração.`);
+    }
+    const notesHtml = notes.length
+      ? `<div class="coria-conc-notes">${notes.map(n => `<div>${foundry.utils.escapeHTML(n)}</div>`).join("")}</div>`
+      : "";
+
+    const dlg = createV2Dialog(
+      {
+        title: `Teste de Concentração — ${actorName}`,
+        content: `
+          <div class="coria-conc-body">
+            <div class="coria-conc-header">
+              <img class="coria-conc-avatar" src="${foundry.utils.escapeHTML(actorImg)}" alt="" />
+              <div class="coria-conc-meta">
+                <div class="coria-conc-name">${foundry.utils.escapeHTML(actorName)}</div>
+                <div class="coria-conc-spell"><i class="fas fa-brain"></i> ${foundry.utils.escapeHTML(spellText)}</div>
+                <div class="coria-conc-bonus">${foundry.utils.escapeHTML(abilLabel)}: <strong>${foundry.utils.escapeHTML(saveStr)}</strong></div>
+              </div>
+              <div class="coria-conc-dc-badge">
+                <span>CD</span>
+                <strong>${dc}</strong>
+              </div>
+            </div>
+            <p class="coria-conc-prompt">
+              Você sofreu dano enquanto mantinha concentração. Clique abaixo para realizar o teste de resistência.
+            </p>
+            ${notesHtml}
+          </div>
+        `,
+        buttons: {
+          roll: {
+            icon: '<i class="fas fa-dice-d20"></i>',
+            label: `Rolar Concentração (CD ${dc})`,
+            callback: async () => {
+              this._openConcentrationDialogs.delete(actorKey);
+              if (typeof actor.rollConcentration === "function") {
+                await actor.rollConcentration({ dc, ability: abilKey });
+              } else if (typeof actor.rollSavingThrow === "function") {
+                await actor.rollSavingThrow({ ability: abilKey, target: dc });
+              }
+            }
+          },
+          drop: {
+            icon: '<i class="fas fa-ban"></i>',
+            label: "Encerrar",
+            callback: async () => {
+              this._openConcentrationDialogs.delete(actorKey);
+              if (typeof actor.endConcentration === "function") {
+                await actor.endConcentration();
+                ui.notifications?.info?.(`[Concentração] ${actorName} encerrou a concentração em ${spellText}.`);
+              }
+            }
+          },
+          later: {
+            icon: '<i class="fas fa-times"></i>',
+            label: "Fechar",
+            callback: () => {
+              this._openConcentrationDialogs.delete(actorKey);
+            }
+          }
+        },
+        default: "roll",
+        close: () => {
+          const cur = this._openConcentrationDialogs.get(actorKey);
+          if (cur?.dialog === dlg) this._openConcentrationDialogs.delete(actorKey);
+        }
+      },
+      {
+        classes: ["coria-dialog", "coria-concentration-dialog"],
+        width: 440
+      }
+    );
+
+    this._openConcentrationDialogs.set(actorKey, { dialog: dlg, dc, openedAt: Date.now() });
+    dlg.render(true);
   }
 
   /* -------------------------------------------- */
@@ -305,6 +581,203 @@ export class AltarionAutomationManager {
       u => u.active && actor.testUserPermission?.(u, CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3)
     );
     return firstActiveOwner ? game.user?.id === firstActiveOwner.id : Boolean(actor.isOwner);
+  }
+
+  /**
+   * Resolve the owning player caster Actor for a summoned creature or summon token actor
+   * (e.g., Kyrion's Shadow Horde tokens, Flinn's Spiritual Weapon, Parva's Tentacle of the Deeps).
+   */
+  static resolveSummonOwnerActor(actor) {
+    if (!actor) return null;
+    try {
+      const tokFlags = actor.token?.flags?.["altarion-aitusa"] || {};
+      const actFlags = actor.flags?.["altarion-aitusa"] || {};
+      const casterId =
+        tokFlags.shadowHordeToken?.casterActorId ||
+        actFlags.shadowHordeToken?.casterActorId ||
+        tokFlags.summonData?.casterActorId ||
+        actFlags.summonData?.casterActorId ||
+        "";
+      if (casterId) {
+        const owner = game.actors?.get(casterId) || null;
+        if (owner && owner.id !== actor.id) return owner;
+      }
+      const isShadowActor =
+        Boolean(tokFlags.shadowHordeToken?.isShadowHordeToken) ||
+        Boolean(actFlags.isShadowHordeExclusive) ||
+        Boolean(
+          globalThis.CoriaShadowHorde?.getRawEntries?.()?.some(
+            e => e.actorId === actor.id || e.actorId === actor.parent?.id
+          )
+        );
+      if (isShadowActor) {
+        const kyrion = this.getKyrionActor?.() || globalThis.CoriaShadowHorde?.getKyrionActor?.() || null;
+        if (kyrion && kyrion.id !== actor.id) return kyrion;
+      }
+    } catch (_e) {}
+    return null;
+  }
+
+  /**
+   * Collect active damage & critical-threshold bonuses on a caster that should be inherited by
+   * their summons (Hex, Hexblade's Curse, Spirit Shroud, The Strength, and generic attack-damage buffs).
+   */
+  static collectInheritedCasterDamageBonuses({
+    caster,
+    summonActor = null,
+    summonToken = null,
+    targetActor = null,
+    targetToken = null,
+    isMelee = true,
+    isSpell = false,
+    primaryDamageType = ""
+  } = {}) {
+    const result = { critThreshold: 20, critReasons: [], bonusParts: [], labels: [] };
+    if (!caster) return result;
+
+    const dmgTypes = CONFIG.DND5E?.damageTypes || {};
+    const fmtLabel = t => {
+      const k = String(t || "").trim().toLowerCase();
+      return dmgTypes[k]?.label || (k ? k.charAt(0).toUpperCase() + k.slice(1) : "Force");
+    };
+    const baseType = String(primaryDamageType || "").trim().toLowerCase() || (isSpell ? "force" : "necrotic");
+
+    // 1. Hex (+1d6 Necrotic against target hexed by caster)
+    if (targetActor && this.hasHexOnTarget(targetActor, caster)) {
+      result.bonusParts.push({
+        formula: "1d6",
+        type: "necrotic",
+        typeLabel: "Necrotic",
+        label: "Hex",
+        isInherited: true,
+        options: {
+          coriaHexDamage: true,
+          coriaHexCasterId: caster.id,
+          coriaHexTargetNames: targetActor.name
+        }
+      });
+      result.labels.push("Hex (+1d6 Necrotic)");
+    }
+
+    // 2. Hexblade's Curse (+PB damage & 19–20 expanded critical threshold against cursed target)
+    if (targetActor && this.hasHexbladesCurseOnTarget(targetActor, caster)) {
+      const prof = Math.max(2, Number(caster.system?.attributes?.prof ?? 2));
+      result.critThreshold = Math.min(result.critThreshold, 19);
+      result.critReasons.push(`Hexblade's Curse (19–20 vs ${targetActor.name})`);
+      result.bonusParts.push({
+        formula: String(prof),
+        type: baseType,
+        typeLabel: fmtLabel(baseType),
+        label: "Hexblade's Curse",
+        isFlat: true,
+        isInherited: true,
+        options: { coriaInheritedHexCurse: true }
+      });
+      result.labels.push(`Hexblade's Curse (+${prof}, Crít. 19–20)`);
+    }
+
+    // 3. Spirit Shroud (+Xd8 Radiant/Necrotic/Cold when target is within 10 ft of caster OR summon)
+    const shroudEff = caster.effects?.find(
+      e =>
+        !e.disabled &&
+        (e.flags?.["altarion-aitusa"]?.isSpiritShroudEffect ||
+          e.statuses?.has?.("spirit-shroud") ||
+          e.flags?.["altarion-aitusa"]?.statusId === "spirit-shroud")
+    );
+    if (shroudEff) {
+      const casterTok = this.getActorCanvasToken(caster);
+      const effSummonTok = summonToken || (summonActor ? this.getActorCanvasToken(summonActor) : null);
+      const effTargetTok = targetToken || (targetActor ? this.getActorCanvasToken(targetActor) : null);
+      let within10 = false;
+      if (effTargetTok) {
+        const dCaster = casterTok ? this.getTokenDistanceFt(casterTok, effTargetTok) : null;
+        const dSummon = effSummonTok ? this.getTokenDistanceFt(effSummonTok, effTargetTok) : null;
+        within10 = (dCaster !== null && dCaster <= 10) || (dSummon !== null && dSummon <= 10);
+      } else if (!casterTok && !effSummonTok) {
+        within10 = true;
+      }
+      if (within10) {
+        const fl = shroudEff.flags?.["altarion-aitusa"] || {};
+        const bonusDice = Math.max(1, Number(fl.bonusDice || 1));
+        const dType = String(fl.damageType || "radiant").toLowerCase();
+        const dLabel = fl.damageTypeLabel || fmtLabel(dType);
+        result.bonusParts.push({
+          formula: `${bonusDice}d8`,
+          type: dType,
+          typeLabel: dLabel,
+          label: "Spirit Shroud",
+          isInherited: true,
+          options: { coriaInheritedSpiritShroud: true }
+        });
+        result.labels.push(`Spirit Shroud (+${bonusDice}d8 ${dLabel})`);
+      }
+    }
+
+    // 4. The Strength (Resonant Arcana: +1d4 Psychic on melee attacks while caster has Temp HP > 0)
+    if (isMelee && this.hasStatus(caster, "resonant-strength") && Number(caster.system?.attributes?.hp?.temp ?? 0) > 0) {
+      result.bonusParts.push({
+        formula: "1d4",
+        type: "psychic",
+        typeLabel: "Psychic",
+        label: "The Strength",
+        isInherited: true,
+        options: { coriaInheritedStrength: true }
+      });
+      result.labels.push("The Strength (+1d4 Psychic)");
+    }
+
+    // 5. Generic active-effect attack damage bonuses on caster (e.g. Divine Favor, Crusader's Mantle, custom buffs)
+    const bonusKey = `system.bonuses.${isMelee ? (isSpell ? "msak" : "mwak") : isSpell ? "rsak" : "rwak"}.damage`;
+    const skipStatusIds = new Set([
+      "hex",
+      "hexblades-curse",
+      "spirit-shroud",
+      "resonant-strength",
+      "absorb-elements",
+      "ancestral-form",
+      "arcane-blade-sheathed",
+      "dark-blade-sheathed"
+    ]);
+    const rollData = caster.getRollData?.() || {};
+    for (const eff of caster.effects || []) {
+      if (eff.disabled || eff.isSuppressed) continue;
+      const fl = eff.flags?.["altarion-aitusa"] || {};
+      if (skipStatusIds.has(fl.statusId)) continue;
+      if (eff.statuses && Array.from(eff.statuses).some(s => skipStatusIds.has(s))) continue;
+      if (fl.isHexEffect || fl.isHexbladesCurseEffect || fl.isSpiritShroudEffect || fl.isAbsorbElementsEffect) continue;
+      if (eff.origin && typeof fromUuidSync === "function") {
+        const srcDoc = fromUuidSync(eff.origin);
+        if (srcDoc?.documentName === "Item" && (srcDoc.type === "weapon" || srcDoc.type === "equipment")) continue;
+      }
+      for (const ch of eff.changes || []) {
+        if (ch?.key !== bonusKey) continue;
+        const rawVal = String(ch.value || "").trim().replace(/^\+\s*/, "");
+        if (!rawVal || rawVal === "0") continue;
+        const replaced = Roll.replaceFormulaData(rawVal, rollData, { missing: "0", warn: false }).trim();
+        const typeMatch = replaced.match(/\[([a-z]+)\]\s*$/i);
+        const parsedType = typeMatch ? typeMatch[1].toLowerCase() : baseType;
+        const cleanFormula = typeMatch ? replaced.replace(/\[[a-z]+\]\s*$/i, "").trim() : replaced;
+        if (!cleanFormula) continue;
+        try {
+          if (!Roll.validate(cleanFormula)) continue;
+        } catch (_e) {
+          continue;
+        }
+        const effLabel = String(eff.name || "Bônus do Conjurador").trim();
+        const dLabel = fmtLabel(parsedType);
+        result.bonusParts.push({
+          formula: cleanFormula,
+          type: parsedType,
+          typeLabel: dLabel,
+          label: effLabel,
+          isInherited: true,
+          options: { coriaInheritedEffectId: eff.id, coriaInheritedGeneric: true }
+        });
+        result.labels.push(`${effLabel} (+${cleanFormula} ${dLabel})`);
+      }
+    }
+
+    return result;
   }
 
   static getEffectiveSpellSlotLevel(actor, item, usageConfig = null, message = null, activity = null) {
@@ -2626,10 +3099,16 @@ export class AltarionAutomationManager {
         }
       }
 
-      // Hexblade's Curse: Expand Critical Hit threshold to 19-20 when attacking a cursed target!
+      // Hexblade's Curse: Expand Critical Hit threshold to 19-20 when attacking (or summoning an attack against) a cursed target!
+      const atkSummonOwner = this.resolveSummonOwnerActor(actor);
       const hexCursedTargets = Array.from(game.user?.targets || [])
         .map(t => t?.actor)
-        .filter(tActor => tActor && this.hasHexbladesCurseOnTarget(tActor, actor));
+        .filter(
+          tActor =>
+            tActor &&
+            (this.hasHexbladesCurseOnTarget(tActor, actor) ||
+              (atkSummonOwner && this.hasHexbladesCurseOnTarget(tActor, atkSummonOwner)))
+        );
       if (hexCursedTargets.length > 0) {
         config.criticalSuccess = Math.min(Number(config.criticalSuccess || 20), 19);
         if (Array.isArray(config.rolls)) {
@@ -2926,18 +3405,26 @@ export class AltarionAutomationManager {
         if (eff) setTimeout(() => eff.delete(), 250);
       }
 
-      // E2. Kyrion Hexblade's Curse: Auto-enable +PB bonus damage on fast-forward & dialog damage rolls against cursed target
-      if (this.isKyrion(actor) && config.rolls?.[0]) {
+      // E2. Kyrion Hexblade's Curse: Auto-enable +PB bonus damage on fast-forward & dialog damage rolls (including Kyrion's summoned shadows)
+      const dmgSummonOwner = this.resolveSummonOwnerActor(actor);
+      const curseCaster = this.isKyrion(actor)
+        ? actor
+        : dmgSummonOwner && this.isKyrion(dmgSummonOwner)
+          ? dmgSummonOwner
+          : null;
+      if (curseCaster && config.rolls?.[0]) {
         const primaryRoll = config.rolls[0];
         const hasCursedTarget = Array.from(game.user?.targets || []).some(
-          t => t?.actor && this.hasHexbladesCurseOnTarget(t.actor, actor)
+          t => t?.actor && this.hasHexbladesCurseOnTarget(t.actor, curseCaster)
         );
+        const alreadyHasInheritedCurse = config.rolls.some(r => r?.options?.coriaInheritedHexCurse);
         if (
           hasCursedTarget &&
+          !alreadyHasInheritedCurse &&
           !primaryRoll.options?.kyrionHexbladesCurse &&
           !primaryRoll.options?.kyrionHexbladesCurseManuallyUnchecked
         ) {
-          const prof = Math.max(2, Number(actor.system?.attributes?.prof ?? 2));
+          const prof = Math.max(2, Number(curseCaster.system?.attributes?.prof ?? 2));
           primaryRoll.parts = Array.isArray(primaryRoll.parts)
             ? primaryRoll.parts.filter(p => p !== "@kyrionHexCurse")
             : [];
@@ -2949,7 +3436,7 @@ export class AltarionAutomationManager {
         }
       }
 
-      // E3. Warlock Spell Hex: Automatically append +1d6 Necrotic whenever caster deals damage to a target with their Hex status
+      // E3. Warlock Spell Hex: Automatically append +1d6 Necrotic whenever caster (or their summon) deals damage to a Hexed target
       if (Array.isArray(config.rolls) && config.rolls.length > 0 && !this.isHexSpell(item)) {
         const healingTypes = new Set(Object.keys(CONFIG.DND5E?.healingTypes || { healing: true, temphp: true }));
         const isPureHealing = config.rolls.every(r => {
@@ -2957,7 +3444,10 @@ export class AltarionAutomationManager {
           return t && healingTypes.has(t);
         });
         if (!isPureHealing && !config._coriaHexManuallyUnchecked) {
-          const hexTargets = this.getTargetedHexActorsForCaster(actor);
+          const ownHex = this.getTargetedHexActorsForCaster(actor);
+          const ownerHex = ownHex.length === 0 && dmgSummonOwner ? this.getTargetedHexActorsForCaster(dmgSummonOwner) : [];
+          const hexCaster = ownHex.length > 0 ? actor : ownerHex.length > 0 ? dmgSummonOwner : actor;
+          const hexTargets = ownHex.length > 0 ? ownHex : ownerHex;
           const alreadyHasHex = config.rolls.some(r => r?.options?.coriaHexDamage);
           if (hexTargets.length > 0 && !alreadyHasHex) {
             config.rolls.push({
@@ -2968,7 +3458,7 @@ export class AltarionAutomationManager {
                 type: "necrotic",
                 types: ["necrotic"],
                 coriaHexDamage: true,
-                coriaHexCasterId: actor.id,
+                coriaHexCasterId: hexCaster.id,
                 coriaHexTargetNames: hexTargets.map(t => t.name).join(", ")
               }
             });
@@ -2976,14 +3466,16 @@ export class AltarionAutomationManager {
         }
       }
 
-      // F. Spirit Shroud: +Xd8 (Radiant / Necrotic / Cold) on any attack damage roll against a creature within 10 ft
-      const spiritShroudEff = actor.effects?.find(
-        e =>
-          !e.disabled &&
-          (e.flags?.["altarion-aitusa"]?.isSpiritShroudEffect ||
-            e.statuses?.has?.("spirit-shroud") ||
-            e.flags?.["altarion-aitusa"]?.statusId === "spirit-shroud")
-      );
+      // F. Spirit Shroud: +Xd8 (Radiant / Necrotic / Cold) on any attack damage roll against a creature within 10 ft (including summons!)
+      const findSpiritShroud = a =>
+        a?.effects?.find(
+          e =>
+            !e.disabled &&
+            (e.flags?.["altarion-aitusa"]?.isSpiritShroudEffect ||
+              e.statuses?.has?.("spirit-shroud") ||
+              e.flags?.["altarion-aitusa"]?.statusId === "spirit-shroud")
+        );
+      const spiritShroudEff = findSpiritShroud(actor) || (dmgSummonOwner ? findSpiritShroud(dmgSummonOwner) : null);
       if (spiritShroudEff && config.rolls?.[0]) {
         const isAttackActivity =
           activity?.type === "attack" ||
@@ -2992,18 +3484,24 @@ export class AltarionAutomationManager {
         const itemNameNow = item.name?.trim().toLowerCase() || "";
         if (isAttackActivity && itemNameNow !== "spirit shroud") {
           const attackerTok = this.getActorCanvasToken(actor);
+          const ownerTok = dmgSummonOwner ? this.getActorCanvasToken(dmgSummonOwner) : null;
+          const originTokens = [attackerTok, ownerTok].filter(Boolean);
           const targetTokens = Array.from(game.user?.targets || []);
           let within10Ft = false;
-          if (attackerTok && targetTokens.length > 0) {
-            within10Ft = targetTokens.some(t => {
-              const d = this.getTokenDistanceFt(attackerTok, t);
-              return d !== null && d <= 10;
-            });
-          } else if (attackerTok && canvas?.tokens?.placeables) {
+          if (originTokens.length > 0 && targetTokens.length > 0) {
+            within10Ft = targetTokens.some(t =>
+              originTokens.some(ot => {
+                const d = this.getTokenDistanceFt(ot, t);
+                return d !== null && d <= 10;
+              })
+            );
+          } else if (originTokens.length > 0 && canvas?.tokens?.placeables) {
             within10Ft = canvas.tokens.placeables.some(t => {
-              if (t.id === attackerTok.id) return false;
-              const d = this.getTokenDistanceFt(attackerTok, t);
-              return d !== null && d <= 10;
+              if (originTokens.some(ot => ot.id === t.id)) return false;
+              return originTokens.some(ot => {
+                const d = this.getTokenDistanceFt(ot, t);
+                return d !== null && d <= 10;
+              });
             });
           }
 
@@ -3020,6 +3518,42 @@ export class AltarionAutomationManager {
                 message.data.flavor = `${message.data.flavor || item.name} [Spirit Shroud +${bonusDice}d8 ${dmgTypeLabel}]`;
               }
             }
+          }
+        }
+      }
+
+      // F2. Generic caster attack-damage bonuses inherited by summoned creatures rolling natively from their sheet
+      if (dmgSummonOwner && config.rolls?.[0]) {
+        const actType = String(activity?.actionType || item.system?.actionType || "").toLowerCase();
+        const isAttackActivity =
+          activity?.type === "attack" ||
+          Boolean(activity?.attack) ||
+          ["mwak", "rwak", "msak", "rsak"].includes(actType);
+        if (isAttackActivity) {
+          const isRanged = actType === "rwak" || actType === "rsak" || activity?.attack?.type?.value === "ranged";
+          const isSpell = actType === "msak" || actType === "rsak" || activity?.attack?.type?.classification === "spell";
+          const primaryType = config.rolls[0]?.options?.type || config.rolls[0]?.options?.types?.[0] || "";
+          const inherited = this.collectInheritedCasterDamageBonuses({
+            caster: dmgSummonOwner,
+            summonActor: actor,
+            isMelee: !isRanged,
+            isSpell,
+            primaryDamageType: primaryType
+          });
+          for (const bp of inherited.bonusParts) {
+            if (!bp.options?.coriaInheritedGeneric) continue;
+            const effId = bp.options.coriaInheritedEffectId;
+            if (config.rolls.some(r => r?.options?.coriaInheritedEffectId === effId)) continue;
+            config.rolls.push({
+              parts: [bp.formula],
+              data: {},
+              situational: false,
+              options: {
+                type: bp.type,
+                types: [bp.type],
+                ...bp.options
+              }
+            });
           }
         }
       }
@@ -6469,10 +7003,16 @@ export class AltarionAutomationManager {
       });
     }
 
+    const hasNonOwnedTokens = (canvas?.tokens?.placeables || []).some(
+      t => t?.actor && !t.actor.isOwner && !t.document?.hidden
+    );
+    const willRelayToGm = Boolean(hasNonOwnedTokens && game.socket && game.users?.activeGM && !game.user?.isGM);
+
     // Clean up any previous Spirit Guardians effects from this caster first
-    await this.cleanupSpiritGuardiansForCaster(actor.id);
+    await this.cleanupSpiritGuardiansForCaster(actor.id, null, { skipSocketRelay: willRelayToGm });
 
     // 3. Apply "Spirit Guardians - Immune" to selected tokens
+    const spellImg = item.img || "icons/magic/light/projectiles-salvo-blue.webp";
     const immuneActorIds = [];
     for (const tokId of selectedImmuneTokenIds) {
       const tok = canvas?.tokens?.get(tokId);
@@ -6483,7 +7023,7 @@ export class AltarionAutomationManager {
         await this.applyOrUpdateStatusEffect(tActor, {
           statusId: "spirit-guardians-immune",
           name: "Spirit Guardians - Immune",
-          img: item.img || "icons/magic/light/projectiles-salvo-blue.webp",
+          img: spellImg,
           description: `<p>Designated by <strong>${actor.name}</strong> to be unaffected by <strong>Spirit Guardians</strong>.</p>`,
           durationSeconds: 600,
           durationRounds: 100,
@@ -6496,45 +7036,75 @@ export class AltarionAutomationManager {
       }
     }
 
+    const casterFlags = {
+      isSpiritGuardiansCaster: true,
+      casterActorId: actor.id,
+      casterTokenId: casterTok?.id || null,
+      potency: slotLevel,
+      slotLevel,
+      damageType,
+      damageTypeLabel,
+      spellDc,
+      immuneTokenIds: selectedImmuneTokenIds,
+      immuneActorIds,
+      coriaAura: CoriaAuraEngine.buildAuraFlag({
+        auraId: "spirit-guardians",
+        label: `Spirit Guardians (15 ft)`,
+        radiusFt: 15,
+        style: damageType === "necrotic" ? "necrotic" : "sunburst",
+        showGridHighlight: true,
+        showCircularBorder: true
+      })
+    };
+
     // 4. Apply "Spirit Guardians (Aura Active)" on the caster (rendered at 60 FPS via CoriaAuraEngine!)
     await this.applyOrUpdateStatusEffect(actor, {
       statusId: "spirit-guardians-caster",
       name: `Spirit Guardians (${slotLevel}d8 ${damageTypeLabel}, DC ${spellDc})`,
-      img: item.img || "icons/magic/light/projectiles-salvo-blue.webp",
+      img: spellImg,
       description: `<p><strong>Spirit Guardians (Slot Level ${slotLevel}, 15-ft radius):</strong> Affected creatures within 15 feet have their speed halved and must make a <strong>DC ${spellDc} Wisdom saving throw</strong> when affected or at the start of their turn, taking <strong>${slotLevel}d8 ${damageTypeLabel} damage</strong> on a failed save, or half as much on a successful one.</p>`,
       durationSeconds: 600,
       durationRounds: 100,
-      extraFlags: {
-        isSpiritGuardiansCaster: true,
-        casterActorId: actor.id,
-        casterTokenId: casterTok?.id || null,
-        potency: slotLevel,
-        slotLevel,
-        damageType,
-        damageTypeLabel,
-        spellDc,
-        immuneTokenIds: selectedImmuneTokenIds,
-        immuneActorIds,
-        coriaAura: CoriaAuraEngine.buildAuraFlag({
-          auraId: "spirit-guardians",
-          label: `Spirit Guardians (15 ft)`,
-          radiusFt: 15,
-          style: damageType === "necrotic" ? "necrotic" : "sunburst",
-          showGridHighlight: true,
-          showCircularBorder: true
-        })
-      }
+      extraFlags: casterFlags
     });
 
     CoriaAuraEngine.syncAllSceneAuras();
 
     // 5. Immediately evaluate all tokens on the canvas (apply "Spirit Guardians - Affected" & post Save + Damage card!)
-    await this.evaluateSpiritGuardiansAuraForScene({ triggerEntryDamage: true });
+    //    When a player casts the spell, also relay to the active GM so non-owned enemies inside the 15-ft aura
+    //    immediately receive damage and non-owned allies receive the Immune status effect!
+    if (willRelayToGm) {
+      game.socket.emit("module.altarion-aitusa", {
+        type: "coriaEvaluateSpiritGuardians",
+        params: {
+          sceneId: canvas?.scene?.id || "",
+          casterActorId: actor.id,
+          casterTokenId: casterTok?.id || "",
+          triggerEntryDamage: true,
+          triggerReason: "Cast Aura",
+          cleanupFirst: true,
+          immuneTokenIds: selectedImmuneTokenIds,
+          immuneActorIds,
+          slotLevel,
+          damageType,
+          damageTypeLabel,
+          spellDc,
+          img: spellImg
+        }
+      });
+    }
+    await this.evaluateSpiritGuardiansAuraForScene({
+      triggerEntryDamage: true,
+      triggerReason: "Cast Aura",
+      forceCasterActorId: actor.id,
+      casterFlagsOverride: casterFlags
+    });
   }
 
   static _sgEvalLock = Promise.resolve();
+  static _sgRecentTriggerKeys = new Map();
 
-  static async cleanupSpiritGuardiansForCaster(casterActorId, templateId = null) {
+  static async cleanupSpiritGuardiansForCaster(casterActorId, templateId = null, { skipSocketRelay = false } = {}) {
     if (!canvas?.ready || !canvas?.scene) return;
     try {
       const templatesToDelete = canvas.scene.templates
@@ -6576,6 +7146,13 @@ export class AltarionAutomationManager {
     }
 
     CoriaAuraEngine.syncAllSceneAuras();
+
+    if (!skipSocketRelay && !game.user?.isGM && game.socket && game.users?.activeGM && casterActorId) {
+      game.socket.emit("module.altarion-aitusa", {
+        type: "coriaCleanupSpiritGuardians",
+        params: { casterActorId, templateId }
+      });
+    }
   }
 
   static async handleSpiritGuardiansTokenMove(_movedTokenDoc, positionOverrides = null) {
@@ -6585,15 +7162,35 @@ export class AltarionAutomationManager {
     await this.evaluateSpiritGuardiansAuraForScene({ triggerEntryDamage: true, positionOverrides });
   }
 
-  static async evaluateSpiritGuardiansAuraForScene({ triggerEntryDamage = true, positionOverrides = null } = {}) {
+  static async evaluateSpiritGuardiansAuraForScene({
+    triggerEntryDamage = true,
+    positionOverrides = null,
+    triggerReason = "Entered Aura",
+    forceCasterActorId = "",
+    casterFlagsOverride = null
+  } = {}) {
     const run = this._sgEvalLock
       .catch(() => {})
-      .then(() => this._evaluateSpiritGuardiansAuraForSceneImpl({ triggerEntryDamage, positionOverrides }));
+      .then(() =>
+        this._evaluateSpiritGuardiansAuraForSceneImpl({
+          triggerEntryDamage,
+          positionOverrides,
+          triggerReason,
+          forceCasterActorId,
+          casterFlagsOverride
+        })
+      );
     this._sgEvalLock = run;
     return run;
   }
 
-  static async _evaluateSpiritGuardiansAuraForSceneImpl({ triggerEntryDamage = true, positionOverrides = null } = {}) {
+  static async _evaluateSpiritGuardiansAuraForSceneImpl({
+    triggerEntryDamage = true,
+    positionOverrides = null,
+    triggerReason = "Entered Aura",
+    forceCasterActorId = "",
+    casterFlagsOverride = null
+  } = {}) {
     if (!canvas?.ready || !canvas?.scene) return;
 
     // Collect all active Spirit Guardians casters on the scene
@@ -6609,10 +7206,30 @@ export class AltarionAutomationManager {
             e.flags?.["altarion-aitusa"]?.statusId === "spirit-guardians-caster")
       );
       if (casterEff) {
+        const baseFlags = casterEff.flags?.["altarion-aitusa"] || {};
         activeCasters.push({
           casterToken: tok,
           casterActor: act,
-          flags: casterEff.flags?.["altarion-aitusa"] || {}
+          flags:
+            forceCasterActorId && act.id === forceCasterActorId && casterFlagsOverride
+              ? { ...baseFlags, ...casterFlagsOverride }
+              : baseFlags
+        });
+      }
+    }
+
+    // If relayed via socket immediately on cast before `createActiveEffect` finishes replicating to the GM,
+    // inject the forced caster entry directly so immediate cast damage never misses!
+    if (forceCasterActorId && casterFlagsOverride && !activeCasters.some(c => c.casterActor.id === forceCasterActorId)) {
+      const forcedActor = game.actors?.get(forceCasterActorId) || null;
+      const forcedTok =
+        (casterFlagsOverride.casterTokenId ? canvas.tokens?.get(casterFlagsOverride.casterTokenId) : null) ||
+        (forcedActor ? this.getActorCanvasToken(forcedActor) : null);
+      if (forcedActor && forcedTok) {
+        activeCasters.push({
+          casterToken: forcedTok,
+          casterActor: forcedActor,
+          flags: casterFlagsOverride
         });
       }
     }
@@ -6717,7 +7334,7 @@ export class AltarionAutomationManager {
         });
 
         if (triggerEntryDamage && this.isAuthoritativeClientFor(tActor)) {
-          await this.triggerSpiritGuardiansSaveAndDamage(tok, tActor, "Entered Aura", casterActor, flags);
+          await this.triggerSpiritGuardiansSaveAndDamage(tok, tActor, triggerReason || "Entered Aura", casterActor, flags);
         }
       } else if (!insideEntry && alreadyAffected) {
         const displayName = tokens[0]?.name || tActor.name;
@@ -6987,6 +7604,13 @@ export class AltarionAutomationManager {
 
     const targetName = targetToken?.name || targetActor.name;
     const targetUuid = targetToken?.document?.uuid || targetActor.uuid || "";
+
+    // Short 2.5s dedupe guard so rapid cast/socket/movement triggers never post duplicate damage cards
+    const sgDedupeKey = `${casterActor?.id || ""}:${targetUuid || targetActor.id}:${triggerReason}`;
+    const nowTs = Date.now();
+    const prevSgTs = this._sgRecentTriggerKeys.get(sgDedupeKey) || 0;
+    if (nowTs - prevSgTs < 2500) return;
+    this._sgRecentTriggerKeys.set(sgDedupeKey, nowTs);
 
     // Roll the base Spirit Guardians Damage (${slotLevel}d8) up front; the GM/player clicks the button to roll the Wisdom Save!
     const dmgRoll = await new Roll(`${slotLevel}d8`).evaluate();
@@ -9253,6 +9877,10 @@ export class AltarionAutomationManager {
       if (!game.socket) return;
       game.socket.on("module.altarion-aitusa", async (payload) => {
         try {
+          if (payload?.type === "coriaPromptConcentrationCheck" && payload.params) {
+            await this.handleConcentrationPromptPayload(payload.params);
+            return;
+          }
           if (!game.user?.isGM || game.users?.activeGM?.id !== game.user.id) return;
           if (payload?.type === "coriaSpawnSummonToken") {
             await this._gmSpawnSummonedTokenPayload(payload.params || {});
@@ -9357,6 +9985,54 @@ export class AltarionAutomationManager {
                   { altarionBypassWard: true, coriaDamageReactionInternal: true, coriaDarkVitalityBypass: true }
                 );
               }
+            }
+          } else if (payload?.type === "coriaEvaluateSpiritGuardians") {
+            const p = payload.params || {};
+            if (p.sceneId && canvas?.scene?.id && p.sceneId !== canvas.scene.id) return;
+            const casterActor = p.casterActorId ? game.actors?.get(p.casterActorId) : null;
+            if (!casterActor) return;
+            if (p.cleanupFirst) {
+              await this.cleanupSpiritGuardiansForCaster(casterActor.id, null, { skipSocketRelay: true });
+            }
+            const immuneIds = Array.isArray(p.immuneTokenIds) ? p.immuneTokenIds : [];
+            for (const tokId of immuneIds) {
+              const tok = canvas?.tokens?.get(tokId);
+              const tActor = tok?.actor;
+              if (!tActor || !tActor.isOwner) continue;
+              await this.applyOrUpdateStatusEffect(tActor, {
+                statusId: "spirit-guardians-immune",
+                name: "Spirit Guardians - Immune",
+                img: p.img || "icons/magic/light/projectiles-salvo-blue.webp",
+                description: `<p>Designated by <strong>${casterActor.name}</strong> to be unaffected by <strong>Spirit Guardians</strong>.</p>`,
+                durationSeconds: 600,
+                durationRounds: 100,
+                extraFlags: {
+                  isSpiritGuardiansImmune: true,
+                  casterActorId: casterActor.id,
+                  tokenId: tok.id
+                }
+              });
+            }
+            await this.evaluateSpiritGuardiansAuraForScene({
+              triggerEntryDamage: p.triggerEntryDamage !== false,
+              triggerReason: p.triggerReason || "Cast Aura",
+              forceCasterActorId: casterActor.id,
+              casterFlagsOverride: {
+                isSpiritGuardiansCaster: true,
+                casterActorId: casterActor.id,
+                casterTokenId: p.casterTokenId || null,
+                slotLevel: Math.max(3, Number(p.slotLevel || 3)),
+                damageType: p.damageType || "radiant",
+                damageTypeLabel: p.damageTypeLabel || "Radiant",
+                spellDc: Number(p.spellDc || 14),
+                immuneTokenIds: immuneIds,
+                immuneActorIds: Array.isArray(p.immuneActorIds) ? p.immuneActorIds : []
+              }
+            });
+          } else if (payload?.type === "coriaCleanupSpiritGuardians") {
+            const p = payload.params || {};
+            if (p.casterActorId) {
+              await this.cleanupSpiritGuardiansForCaster(p.casterActorId, p.templateId || null, { skipSocketRelay: true });
             }
           } else if (payload?.type === "coriaUpdateSummonCardMessages") {
             const p = payload.params || {};
@@ -10214,12 +10890,25 @@ export class AltarionAutomationManager {
     }
     const blessExpr = this.hasStatus(caster, "bless") ? "+ 1d4" : "";
 
+    const inherited = this.collectInheritedCasterDamageBonuses({
+      caster,
+      summonToken,
+      targetActor: targetCand.actor,
+      targetToken: targetCand.token || null,
+      isMelee: true,
+      isSpell: true,
+      primaryDamageType: damageType
+    });
+    const critThreshold = inherited.critThreshold;
+
     const baseFormula = `${d20Expr} ${modSign}`;
     const fullFormula = [baseFormula, blessExpr, sitExpr].filter(Boolean).join(" ");
     const FormulaClass = CONFIG.Dice?.D20Roll || Roll;
     let atkRoll = null;
     try {
-      atkRoll = await new FormulaClass(fullFormula, caster.getRollData?.() || {}).evaluate();
+      atkRoll = await new FormulaClass(fullFormula, caster.getRollData?.() || {}, {
+        criticalSuccess: critThreshold
+      }).evaluate();
     } catch (_e) {
       try {
         atkRoll = await new Roll(fullFormula, caster.getRollData?.() || {}).evaluate();
@@ -10227,7 +10916,7 @@ export class AltarionAutomationManager {
         ui.notifications?.warn?.(
           `[${tokenName}] Bônus situacional inválido ("${cleanSit}") — rolando sem o bônus situacional.`
         );
-        atkRoll = await new FormulaClass(baseFormula).evaluate();
+        atkRoll = await new FormulaClass(baseFormula, {}, { criticalSuccess: critThreshold }).evaluate();
         sitExpr = "";
       }
     }
@@ -10244,16 +10933,26 @@ export class AltarionAutomationManager {
     const total = Number(atkRoll.total ?? 10);
     const targetAc = Number(targetCand.actor?.system?.attributes?.ac?.value ?? targetCand.ac ?? 10);
 
+    const baseDmgPart = { formula: damageFormula, type: damageType, typeLabel: damageTypeLabel };
+    const combinedDamageParts = [baseDmgPart, ...inherited.bonusParts];
+
     const summonAttackContext = {
       summonType,
       tokenName,
       img,
       casterActorId: caster.id,
       casterName: caster.name,
+      summonTokenId: summonToken?.id || "",
       slotLevel: Number(slotLevel || 1),
+      critThreshold,
+      critReasons: inherited.critReasons,
+      isMelee: true,
+      isSpell: true,
       damageFormula,
       damageType,
       damageTypeLabel,
+      damageParts: combinedDamageParts,
+      inheritedBonusLabels: inherited.labels,
       targetUuid: targetCand.uuid,
       targetActorId: targetCand.actor.id,
       targetTokenId: targetCand.tokenId,
@@ -10343,10 +11042,15 @@ export class AltarionAutomationManager {
     const displayDamageButtonLabel = partsList
       .map(p => `${isCrit ? doubleDice(p.formula) : p.formula} ${p.typeLabel || ""}`.trim())
       .join(" + ");
+    const uniqueTypeLabels = [...new Set(partsList.map(p => p.typeLabel).filter(Boolean))];
     const combinedTypeLabel =
-      partsList.length > 1
-        ? partsList.map(p => p.typeLabel).filter(Boolean).join(" / ")
-        : ctx.damageTypeLabel || partsList[0]?.typeLabel || "Force";
+      uniqueTypeLabels.length > 0
+        ? uniqueTypeLabels.join(" / ")
+        : ctx.damageTypeLabel || "Force";
+    const inheritedLineHtml =
+      Array.isArray(ctx.inheritedBonusLabels) && ctx.inheritedBonusLabels.length > 0
+        ? `<br>&bull; <strong style="color:#c4b5fd;">Bônus de ${foundry.utils.escapeHTML(ctx.casterName || "conjurador")}:</strong> ${ctx.inheritedBonusLabels.map(l => foundry.utils.escapeHTML(l)).join(", ")}`
+        : "";
 
     const modBanner = sourceLabel
       ? `<div style="margin-bottom: 4px; color: #7dd3fc; font-weight: 700;"><i class="fas fa-bolt"></i> Modified by <strong>${foundry.utils.escapeHTML(
@@ -10373,8 +11077,15 @@ export class AltarionAutomationManager {
         <strong>${foundry.utils.escapeHTML(ctx.tokenName)}</strong> hit <strong>${foundry.utils.escapeHTML(
           ctx.targetName
         )}</strong> (<strong class="coria-hl-success">Attack ${total}</strong>${
-          isCrit ? " — <strong class=\"coria-hl-gold\">CRITICAL!</strong>" : ""
+          isCrit
+            ? ` — <strong class="coria-hl-gold">CRITICAL!${
+                Array.isArray(ctx.critReasons) && ctx.critReasons.length && nat < 20
+                  ? ` (${foundry.utils.escapeHTML(ctx.critReasons[0])})`
+                  : ""
+              }</strong>`
+            : ""
         })!
+        ${inheritedLineHtml}
         ${
           isTentacle
             ? `<br>&bull; <strong class="coria-hl-info">Tentacle of the Deeps:</strong> <strong>${foundry.utils.escapeHTML(
@@ -10414,6 +11125,7 @@ export class AltarionAutomationManager {
           combinedTypeLabel
         )} damage</strong>!
         ${breakdownLine}
+        ${inheritedLineHtml}
         ${
           isTentacle
             ? `<br>&bull; <strong class="coria-hl-info">Tentacle of the Deeps:</strong> <strong>${foundry.utils.escapeHTML(
@@ -10645,6 +11357,11 @@ export class AltarionAutomationManager {
     try {
       const DamageRollCls = CONFIG.Dice?.DamageRoll;
       if (DamageRollCls && typeof DamageRollCls.build === "function") {
+        const critReasonText = isCrit
+          ? (Array.isArray(ctx.critReasons) && ctx.critReasons.length && nat < 20
+              ? ctx.critReasons.join(", ")
+              : `Natural ${nat}`)
+          : "";
         const rolls = await DamageRollCls.build(
           {
             rolls: partsToRoll.map(p => ({
@@ -10652,17 +11369,28 @@ export class AltarionAutomationManager {
               data: rollSubject?.getRollData?.() || {},
               options: {
                 type: p.type || ctx.damageType || "force",
+                types: [p.type || ctx.damageType || "force"],
                 properties: isShadow ? [] : ["mgc"],
-                isCritical: isCrit
+                ...(p.options || {}),
+                isCritical: false
               }
             })),
-            isCritical: isCrit,
+            isCritical: false,
+            _coriaSmartDamage: {
+              isCritical: isCrit,
+              critReason: critReasonText,
+              d20Val: nat,
+              critThreshold,
+              allowCritical: true,
+              autoDetected: true
+            },
             subject: rollSubject
           },
           {
             configure: true,
             options: {
-              title: `${ctx.tokenName} — Damage Roll (${partsToRoll.map(p => p.typeLabel).join(" / ")})`
+              defaultButton: isCrit ? "critical" : "normal",
+              title: `${ctx.tokenName} — Damage Roll (${[...new Set(partsToRoll.map(p => p.typeLabel).filter(Boolean))].join(" / ") || ctx.damageTypeLabel || "Force"})`
             }
           },
           {
@@ -10699,16 +11427,47 @@ export class AltarionAutomationManager {
       // ignore
     }
 
+    const usedPartIdx = new Set();
+    const matchPartMeta = (r, idx) => {
+      const ro = r?.options || {};
+      const byFlag = partsToRoll.findIndex((p, i) => {
+        if (usedPartIdx.has(i) || !p?.options) return false;
+        if (ro.coriaHexDamage && p.options.coriaHexDamage) return true;
+        if (ro.coriaInheritedHexCurse && p.options.coriaInheritedHexCurse) return true;
+        if (ro.coriaInheritedSpiritShroud && p.options.coriaInheritedSpiritShroud) return true;
+        if (ro.coriaInheritedStrength && p.options.coriaInheritedStrength) return true;
+        if (ro.coriaInheritedEffectId && p.options.coriaInheritedEffectId === ro.coriaInheritedEffectId) return true;
+        return false;
+      });
+      if (byFlag >= 0) {
+        usedPartIdx.add(byFlag);
+        return partsToRoll[byFlag];
+      }
+      if (!usedPartIdx.has(idx) && partsToRoll[idx] && (!ro.type || !partsToRoll[idx].type || partsToRoll[idx].type === ro.type)) {
+        usedPartIdx.add(idx);
+        return partsToRoll[idx];
+      }
+      return {};
+    };
+
+    const rolledWasCrit = evaluatedRolls.some(r => Boolean(r?.isCritical));
     const perPartResults = evaluatedRolls.map((r, idx) => {
-      const partMeta = partsToRoll[idx] || partsToRoll[0] || {};
+      const partMeta = matchPartMeta(r, idx);
       const val = Math.max(0, Number(r.total || 0));
       const dType = r.options?.type || partMeta.type || ctx.damageType || "force";
-      const dLabel = partMeta.typeLabel || ctx.damageTypeLabel || dType;
+      const dLabel =
+        partMeta.typeLabel ||
+        CONFIG.DND5E?.damageTypes?.[dType]?.label ||
+        (dType ? dType.charAt(0).toUpperCase() + dType.slice(1) : ctx.damageTypeLabel || "Force");
+      const sourceTag =
+        partMeta.label ||
+        (r.options?.coriaHexDamage ? "Hex" : r.options?.coriaInheritedHexCurse ? "Hexblade's Curse" : "");
+      const suffix = sourceTag ? `${dLabel} — ${sourceTag}` : dLabel;
       return {
         total: val,
         type: dType,
         typeLabel: dLabel,
-        text: `${r.formula || partMeta.formula} = ${r.result || val}${evaluatedRolls.length > 1 ? ` (${dLabel})` : ""}`
+        text: `${r.formula || partMeta.formula} = ${r.result || val}${evaluatedRolls.length > 1 || sourceTag ? ` (${suffix})` : ""}`
       };
     });
 
@@ -10777,7 +11536,7 @@ export class AltarionAutomationManager {
       attackMsgId: attackMessage.id,
       cardMsgId: targetCardId,
       isHit: true,
-      isCrit,
+      isCrit: rolledWasCrit,
       total,
       nat,
       effAc,
@@ -12542,6 +13301,7 @@ export class AltarionAutomationManager {
     // 1. Check currently targeted non-self token first (instant apply, zero extra clicks!)
     const preTargets = Array.from(game.user?.targets || []).filter(t => t?.actor && t.actor.id !== actor.id);
     let targetActor = preTargets[0]?.actor || null;
+    let targetToken = preTargets[0] || null;
 
     // 2. If no enemy/other creature is currently targeted, open a 30 ft Target Picker dialog
     if (!targetActor && canvas?.ready && canvas?.tokens?.placeables?.length) {
@@ -12639,6 +13399,7 @@ export class AltarionAutomationManager {
 
         const pickedCand = candidates.find(c => c.tokenId === chosenTokenId);
         targetActor = pickedCand?.actor || null;
+        targetToken = pickedCand ? canvas?.tokens?.get(pickedCand.tokenId) || this.getActorCanvasToken(targetActor) : targetToken;
       }
     }
 
@@ -12671,6 +13432,16 @@ export class AltarionAutomationManager {
         `[Hexblade's Curse] Nenhum GM ativo conectado para aplicar o status em ${targetActor.name}.`
       );
     }
+
+    // Play configured Workshop VFX on the resolved target token (supports followTarget + loop!)
+    try {
+      const vfxTargetTok = targetToken || this.getActorCanvasToken(targetActor);
+      globalThis.CoriaWorkshopVfx?.playForItem?.({
+        actor,
+        item,
+        targetTokens: vfxTargetTok ? [vfxTargetTok] : []
+      });
+    } catch (_vfxErr) {}
 
     await this.sendMinimalistFeatureCard(actor, {
       icon: "fa-skull",
@@ -12804,6 +13575,7 @@ export class AltarionAutomationManager {
     // 1. Check currently targeted non-self token first (instant apply!)
     const preTargets = Array.from(game.user?.targets || []).filter(t => t?.actor && t.actor.id !== actor.id);
     let targetActor = preTargets[0]?.actor || null;
+    let targetToken = preTargets[0] || null;
 
     // 2. If no target was selected beforehand, open a compact 90 ft Target Picker dialog
     if (!targetActor && canvas?.ready && canvas?.tokens?.placeables?.length) {
@@ -12900,6 +13672,7 @@ export class AltarionAutomationManager {
 
         const pickedCand = candidates.find(c => c.tokenId === chosenTokenId);
         targetActor = pickedCand?.actor || null;
+        targetToken = pickedCand ? canvas?.tokens?.get(pickedCand.tokenId) || this.getActorCanvasToken(targetActor) : targetToken;
       }
     }
 
@@ -12934,6 +13707,16 @@ export class AltarionAutomationManager {
         `[Hex] Nenhum GM ativo conectado para aplicar o status em ${targetActor.name}.`
       );
     }
+
+    // Play configured Workshop VFX on the resolved Hex target token (supports followTarget + loop!)
+    try {
+      const vfxTargetTok = targetToken || this.getActorCanvasToken(targetActor);
+      globalThis.CoriaWorkshopVfx?.playForItem?.({
+        actor,
+        item,
+        targetTokens: vfxTargetTok ? [vfxTargetTok] : []
+      });
+    } catch (_vfxErr) {}
 
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),

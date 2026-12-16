@@ -6772,6 +6772,107 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   background: linear-gradient(135deg, #5D367E 0%, #381F4D 100%) !important;
 }
 
+/* ==========================================================================
+   Concentration Check Popup Dialog
+   ========================================================================== */
+.coria-concentration-dialog .coria-conc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px 2px;
+}
+
+.coria-concentration-dialog .coria-conc-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  background: linear-gradient(135deg, rgba(30, 27, 46, 0.94) 0%, rgba(15, 23, 42, 0.96) 100%);
+}
+
+.coria-concentration-dialog .coria-conc-avatar {
+  width: 50px;
+  height: 50px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  flex-shrink: 0;
+}
+
+.coria-concentration-dialog .coria-conc-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.coria-concentration-dialog .coria-conc-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coria-concentration-dialog .coria-conc-spell {
+  font-size: 12px;
+  color: #e9d5ff;
+  margin-top: 2px;
+}
+
+.coria-concentration-dialog .coria-conc-bonus {
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+.coria-concentration-dialog .coria-conc-dc-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 54px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fde68a;
+  line-height: 1.05;
+  flex-shrink: 0;
+}
+
+.coria-concentration-dialog .coria-conc-dc-badge span {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.coria-concentration-dialog .coria-conc-dc-badge strong {
+  font-size: 20px;
+  font-weight: 800;
+  color: #fef08a;
+}
+
+.coria-concentration-dialog .coria-conc-prompt {
+  margin: 0;
+  font-size: 12px;
+  color: #e2e8f0;
+  line-height: 1.45;
+}
+
+.coria-concentration-dialog .coria-conc-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 11px;
+  color: #fde68a;
+}
+
 
 
 

@@ -165,10 +165,16 @@ export class CoriaResonantArcana {
         if (!actor || !item || isIgnoredBackupActor(actor)) return;
 
         const AM = globalThis.AltarionAutomationManager;
-        if (!AM?.hasStatus?.(actor, "resonant-strength")) return;
+        const ownerActor = AM?.resolveSummonOwnerActor?.(actor) || null;
+        const strengthHolder = AM?.hasStatus?.(actor, "resonant-strength")
+          ? actor
+          : ownerActor && AM?.hasStatus?.(ownerActor, "resonant-strength")
+            ? ownerActor
+            : null;
+        if (!strengthHolder) return;
 
         // Must still have Temporary Hit Points > 0
-        const curTemp = Number(actor.system?.attributes?.hp?.temp ?? 0);
+        const curTemp = Number(strengthHolder.system?.attributes?.hp?.temp ?? 0);
         if (curTemp <= 0) return;
 
         // Check if this is a Melee Weapon Attack

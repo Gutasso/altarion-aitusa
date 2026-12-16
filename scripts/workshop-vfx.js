@@ -1009,7 +1009,10 @@ export class CoriaWorkshopVfx {
     toSize = null,
     fromRotationDeg = 0,
     loopGroupKey = null,
-    actorId = ""
+    actorId = "",
+    targetTokenId = "",
+    targetActorId = "",
+    itemSlug = ""
   }) {
     if (!this.isVfxEnabled() || !canvas?.ready || !config) return null;
     const ticker = canvas.app?.ticker;
@@ -1064,27 +1067,71 @@ export class CoriaWorkshopVfx {
     const isStationary = initialGeom.isStationary;
     const isTranslate = initialGeom.isTranslate;
     const isStretch = initialGeom.isStretch;
-    const dx = initialGeom.dx;
-    const dy = initialGeom.dy;
-    const dist = initialGeom.dist;
-    const baseAngle = initialGeom.baseAngle;
-    const followCasterLive = Boolean(isLoop && isStationary && posCfg.startAnchor === "caster" && actorId);
+    let dx = initialGeom.dx;
+    let dy = initialGeom.dy;
+    let dist = initialGeom.dist;
+    let baseAngle = initialGeom.baseAngle;
+    const followTargetLive = Boolean(config.followTarget && (targetTokenId || targetActorId));
+    const followCasterLive = Boolean(
+      actorId &&
+        ((isLoop && isStationary && posCfg.startAnchor === "caster") ||
+          (followTargetLive && (posCfg.startAnchor === "caster" || posCfg.endAnchor === "caster")))
+    );
+    const trackAnyLive = followCasterLive || followTargetLive;
+
+    const resolveLiveTargetToken = () => {
+      if (targetTokenId) {
+        const byId = canvas.tokens?.get?.(targetTokenId);
+        if (byId && !byId.destroyed) return byId;
+      }
+      if (targetActorId) {
+        return this._findLiveTokenForActorId(targetActorId);
+      }
+      return null;
+    };
 
     const initialCasterToken = actorId ? this._findLiveTokenForActorId(actorId) : null;
-    let trackedElevation = Number(initialCasterToken?.document?.elevation ?? 0) || 0;
+    const initialTargetToken = followTargetLive ? resolveLiveTargetToken() : null;
+    const primaryMountToken =
+      (posCfg.startAnchor === "target" ? initialTargetToken : initialCasterToken) ||
+      initialCasterToken ||
+      initialTargetToken;
+    let trackedElevation = Number(primaryMountToken?.document?.elevation ?? 0) || 0;
+    let targetTokenSeen = Boolean(initialTargetToken);
+    let targetTokenMissingFrames = 0;
 
     const getGeom = () => {
-      if (followCasterLive) {
-        const liveTok = this._findLiveTokenForActorId(actorId);
-        if (liveTok && !liveTok.destroyed) {
-          casterPt.x = Number(liveTok.x || 0) + Number(liveTok.w || gridSz) / 2;
-          casterPt.y = Number(liveTok.y || 0) + Number(liveTok.h || gridSz) / 2;
-          casterSz.w = Math.max(10, Number(liveTok.w || gridSz));
-          casterSz.h = Math.max(10, Number(liveTok.h || gridSz));
-          liveRotDeg = this._getTokenRotationDeg(liveTok);
-          holder.visible = !liveTok.document?.hidden && Boolean(liveTok.visible);
+      if (trackAnyLive) {
+        let visToken = null;
+        if (followCasterLive) {
+          const liveTok = this._findLiveTokenForActorId(actorId);
+          if (liveTok && !liveTok.destroyed) {
+            casterPt.x = Number(liveTok.x || 0) + Number(liveTok.w || gridSz) / 2;
+            casterPt.y = Number(liveTok.y || 0) + Number(liveTok.h || gridSz) / 2;
+            casterSz.w = Math.max(10, Number(liveTok.w || gridSz));
+            casterSz.h = Math.max(10, Number(liveTok.h || gridSz));
+            liveRotDeg = this._getTokenRotationDeg(liveTok);
+            if (posCfg.startAnchor === "caster" || !followTargetLive) visToken = liveTok;
+          }
+        }
+        if (followTargetLive) {
+          const liveTarget = resolveLiveTargetToken();
+          if (liveTarget && !liveTarget.destroyed) {
+            targetTokenSeen = true;
+            targetTokenMissingFrames = 0;
+            targetPt.x = Number(liveTarget.x || 0) + Number(liveTarget.w || gridSz) / 2;
+            targetPt.y = Number(liveTarget.y || 0) + Number(liveTarget.h || gridSz) / 2;
+            targetSz.w = Math.max(10, Number(liveTarget.w || gridSz));
+            targetSz.h = Math.max(10, Number(liveTarget.h || gridSz));
+            if (posCfg.startAnchor === "target" || !visToken) visToken = liveTarget;
+          } else if (isLoop && targetTokenSeen) {
+            targetTokenMissingFrames++;
+          }
+        }
+        if (visToken) {
+          holder.visible = !visToken.document?.hidden && Boolean(visToken.visible);
           if (belowTokens && holder.parent === canvas.primary) {
-            const nextElev = Number(liveTok.document?.elevation ?? 0) || 0;
+            const nextElev = Number(visToken.document?.elevation ?? 0) || 0;
             if (nextElev !== trackedElevation) {
               trackedElevation = nextElev;
               holder.elevation = nextElev;
@@ -1110,11 +1157,15 @@ export class CoriaWorkshopVfx {
     if (gradingFilter) {
       holder.filters = [gradingFilter];
     }
-    const mountedParent = this._mountVfxHolder(holder, { belowTokens, anchorToken: initialCasterToken });
+    const mountedParent = this._mountVfxHolder(holder, { belowTokens, anchorToken: primaryMountToken });
     if (!mountedParent) return null;
 
     const applyHolderPos = (moveT = 0) => {
       const geom = getGeom();
+      dx = geom.dx;
+      dy = geom.dy;
+      dist = geom.dist;
+      baseAngle = geom.baseAngle;
       if (isTranslate) {
         const ct = Math.min(1, Math.max(0, moveT));
         holder.x = geom.pStart.x + dx * ct;
@@ -1463,10 +1514,19 @@ export class CoriaWorkshopVfx {
       holder.addChild(graphics);
     }
 
+    let handle = null;
     const stop = () => {
       if (destroyed) return;
       destroyed = true;
       ticker.remove(onTick);
+      if (isLoop && loopGroupKey && handle) {
+        const list = this._activeLoops.get(loopGroupKey);
+        if (Array.isArray(list)) {
+          const next = list.filter(h => h !== handle);
+          if (next.length > 0) this._activeLoops.set(loopGroupKey, next);
+          else this._activeLoops.delete(loopGroupKey);
+        }
+      }
       if (videoEl) {
         try {
           videoEl.pause();
@@ -1497,6 +1557,10 @@ export class CoriaWorkshopVfx {
 
     const onTick = (delta) => {
       if (destroyed) return;
+      if (followTargetLive && isLoop && targetTokenMissingFrames > 15) {
+        stop();
+        return;
+      }
       elapsedSec += (delta / 60) * effSpeed;
 
       if (choreo) {
@@ -2382,14 +2446,20 @@ export class CoriaWorkshopVfx {
     };
 
     ticker.add(onTick);
-    onTick(1);
-
-    const handle = { stop, loopGroupKey };
+    handle = {
+      stop,
+      loopGroupKey,
+      casterActorId: actorId || "",
+      targetActorId: targetActorId || "",
+      targetTokenId: targetTokenId || "",
+      itemSlug: itemSlug || ""
+    };
     if (isLoop && loopGroupKey) {
       const list = this._activeLoops.get(loopGroupKey) || [];
       list.push(handle);
       this._activeLoops.set(loopGroupKey, list);
     }
+    onTick(1);
     return handle;
   }
 
@@ -2519,7 +2589,10 @@ export class CoriaWorkshopVfx {
           toSize,
           fromRotationDeg,
           loopGroupKey: cfg.loop ? loopKey : null,
-          actorId: payload.actorId || ""
+          actorId: payload.actorId || "",
+          targetTokenId: payload.targetTokenId || "",
+          targetActorId: payload.targetActorId || "",
+          itemSlug: payload.itemSlug || normalizeKey(payload.itemName || "")
         });
       };
       if (cleanDelay <= 0) {
@@ -2587,24 +2660,57 @@ export class CoriaWorkshopVfx {
     if (!loopGroupKey) return;
     const handles = this._activeLoops.get(loopGroupKey);
     if (!handles) return;
-    for (const h of handles) h.stop();
+    for (const h of Array.from(handles)) h.stop();
     this._activeLoops.delete(loopGroupKey);
   }
 
-  static stopLoopsForActorEffect(actorId, effectNameLower) {
-    if (!actorId) return;
-    const normEff = normalizeKey(effectNameLower.replace(/^concentrating:\s*/i, ""));
+  static _doesEffectSlugMatchItem(itemSlug, normEff) {
+    if (!normEff) return true;
+    if (!itemSlug) return false;
+    return (
+      normEff === itemSlug ||
+      normEff.startsWith(`${itemSlug}-`) ||
+      itemSlug.startsWith(`${normEff}-`)
+    );
+  }
+
+  static stopLoopsForActorEffect(actorId, effectNameLower, tokenId = "") {
+    if (!actorId && !tokenId) return;
+    const normEff = normalizeKey(String(effectNameLower || "").replace(/^concentrating:\s*/i, ""));
     for (const [key, handles] of Array.from(this._activeLoops.entries())) {
-      if (!key.startsWith(`${actorId}:`)) continue;
-      const keySlug = key.slice(actorId.length + 1);
-      // Match exact/substring OR suffixed ActiveEffect names like "Shadow Armor (5 Necrotic Retaliation)" -> "shadow-armor-..."
-      if (!normEff || key.includes(normEff) || (keySlug && normEff.startsWith(keySlug))) {
-        for (const h of handles) h.stop();
-        this._activeLoops.delete(key);
+      const keyParts = key.split(":");
+      const keyCasterId = keyParts[0] || "";
+      const keySlug = keyParts[1] || "";
+      for (const h of Array.from(handles || [])) {
+        const hCaster = h.casterActorId || keyCasterId;
+        const hTargetActor = h.targetActorId || "";
+        const hTargetTok = h.targetTokenId || "";
+        const hSlug = h.itemSlug || keySlug;
+        const isCasterMatch = Boolean(actorId && hCaster === actorId);
+        const isTargetMatch = Boolean(
+          (tokenId && hTargetTok && hTargetTok === tokenId) ||
+            (!tokenId && actorId && hTargetActor && hTargetActor === actorId) ||
+            (tokenId && !hTargetTok && actorId && hTargetActor && hTargetActor === actorId)
+        );
+        if ((isCasterMatch || isTargetMatch) && this._doesEffectSlugMatchItem(hSlug, normEff)) {
+          h.stop();
+        }
       }
     }
-    if (normEff && typeof globalThis.CoriaAuraEngine?.unregisterAura === "function") {
+    if (actorId && normEff && typeof globalThis.CoriaAuraEngine?.unregisterAura === "function") {
       globalThis.CoriaAuraEngine.unregisterAura({ id: actorId }, `workshop-${normEff}`);
+    }
+  }
+
+  static stopLoopsForDeletedToken(tokenDoc) {
+    const tokenId = tokenDoc?.id || "";
+    if (!tokenId) return;
+    for (const [, handles] of Array.from(this._activeLoops.entries())) {
+      for (const h of Array.from(handles || [])) {
+        if (h.targetTokenId === tokenId) {
+          h.stop();
+        }
+      }
     }
   }
 
@@ -2768,12 +2874,21 @@ export class CoriaWorkshopVfx {
     const fromSize = this._getTokenSizePx(casterCenter?.token, fromPt);
     const fromRotationDeg = this._getTokenRotationDeg(casterCenter?.token);
 
+    const hasBladeFollowLoop = clips.some(c => Boolean(c?.loop && c?.followTarget));
     for (const dest of destinations) {
       const toSize = this._getTokenSizePx(dest?.token, dest);
+      const targetTokenId = dest?.token?.id || "";
+      const targetActorId = dest?.token?.actor?.id || "";
       const payload = {
         sceneId: canvas.scene?.id || "",
-        loopGroupKey: `${casterActor.id}:${slug}`,
+        loopGroupKey:
+          hasBladeFollowLoop && targetTokenId
+            ? `${casterActor.id}:${slug}:${targetTokenId}`
+            : `${casterActor.id}:${slug}`,
         actorId: casterActor.id,
+        targetTokenId,
+        targetActorId,
+        itemSlug: slug,
         itemName: resolvedName,
         variantKey: "default",
         clips,
@@ -2878,12 +2993,22 @@ export class CoriaWorkshopVfx {
     const fromSize = this._getTokenSizePx(casterCenter?.token || actorCenter?.token, casterCenter);
     const fromRotationDeg = this._getTokenRotationDeg(casterCenter?.token || actorCenter?.token);
 
+    const itemSlug = normalizeKey(item.name);
+    const hasFollowLoop = clips.some(c => Boolean(c?.loop && c?.followTarget));
     for (const dest of destinations) {
       const toSize = this._getTokenSizePx(dest?.token, dest);
+      const targetTokenId = dest?.token?.id || "";
+      const targetActorId = dest?.token?.actor?.id || "";
       const payload = {
         sceneId: canvas.scene?.id || "",
-        loopGroupKey: `${actor.id}:${normalizeKey(item.name)}`,
+        loopGroupKey:
+          hasFollowLoop && targetTokenId
+            ? `${actor.id}:${itemSlug}:${targetTokenId}`
+            : `${actor.id}:${itemSlug}`,
         actorId: actor.id,
+        targetTokenId,
+        targetActorId,
+        itemSlug,
         itemName: item.name,
         variantKey: resolved.variantKey,
         clips,
@@ -3889,8 +4014,12 @@ export class CoriaWorkshopVfx {
               this.playPayloadLocally(payload.params);
             } else if (payload?.type === "coriaPlaySummonAttack" && payload.params) {
               this.playSummonAttackLocally(payload.params);
-            } else if (payload?.type === "coriaStopWorkshopVfx" && payload.params?.actorId) {
-              this.stopLoopsForActorEffect(payload.params.actorId, payload.params.effectName || "");
+            } else if (payload?.type === "coriaStopWorkshopVfx" && (payload.params?.actorId || payload.params?.tokenId)) {
+              this.stopLoopsForActorEffect(
+                payload.params.actorId || "",
+                payload.params.effectName || "",
+                payload.params.tokenId || ""
+              );
             }
           } catch (_e) {
             // ignore
@@ -3913,6 +4042,7 @@ export class CoriaWorkshopVfx {
       }
     });
     Hooks.on("deleteToken", tokenDoc => {
+      this.stopLoopsForDeletedToken(tokenDoc);
       const rec = this._summonRigs.get(tokenDoc?.id);
       if (rec) {
         rec.stop();
@@ -3986,7 +4116,11 @@ export class CoriaWorkshopVfx {
           normItemName === "tentacle-of-the-deeps" ||
           normItemName === "shadow-summoning" ||
           normItemName === "mass-healing-word" ||
-          normItemName === "palavra-curativa-em-massa"
+          normItemName === "palavra-curativa-em-massa" ||
+          normItemName === "hex" ||
+          normItemName === "bruxaria" ||
+          normItemName === "hexblade-s-curse" ||
+          normItemName === "hexblades-curse"
         ) {
           return;
         }
@@ -4063,11 +4197,12 @@ export class CoriaWorkshopVfx {
         const actor = effect?.parent;
         if (!actor || actor.documentName !== "Actor") return;
         const effName = String(effect.name || "").trim();
-        this.stopLoopsForActorEffect(actor.id, effName);
+        const tokenId = actor.token?.id || "";
+        this.stopLoopsForActorEffect(actor.id, effName, tokenId);
         if (game.socket) {
           game.socket.emit(SOCKET_NAME, {
             type: "coriaStopWorkshopVfx",
-            params: { actorId: actor.id, effectName: effName }
+            params: { actorId: actor.id, effectName: effName, tokenId }
           });
         }
       } catch (_e) {}

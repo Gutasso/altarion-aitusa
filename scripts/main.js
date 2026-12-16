@@ -27,6 +27,45 @@ function setupCoriaHubFloatingButtonGuard() {
   if (globalThis._coriaHubFloatingGuardBound) return;
   globalThis._coriaHubFloatingGuardBound = true;
 
+  const bindHandoutCloseGuard = () => {
+    try {
+      const wrapper = document.getElementById("coria-hub-wrapper");
+      if (!wrapper || wrapper.dataset.coriaHandoutCloseGuard === "1") return;
+      wrapper.dataset.coriaHandoutCloseGuard = "1";
+      // `coria-hub`'s handout viewer & detail modal emit `click` on `<button data-action="close">` without
+      // calling `stopPropagation()`, so the event bubbles up to Foundry v13 ApplicationV2 (`#coria-hub-app`)
+      // and closes the entire Coria Hub menu. Stop propagation at `#coria-hub-wrapper` AFTER the overlay closes!
+      wrapper.addEventListener("click", (event) => {
+        const targetEl = event.target instanceof Element ? event.target : event.target?.parentElement;
+        if (!targetEl) return;
+        if (
+          targetEl.closest(
+            '.coria-handout-viewer [data-action], #coria-detail-modal [data-action="close"], .coria-image-modal [data-action="close"], .coria-lightbox [data-action="close"]'
+          )
+        ) {
+          event.stopPropagation();
+        }
+      });
+    } catch (_e) {}
+  };
+
+  // Also ensure pressing Escape while a `coria-hub` handout image viewer is open closes ONLY the handout viewer
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      const viewer = document.querySelector("#coria-hub-wrapper .coria-handout-viewer");
+      if (!viewer) return;
+      const closeBtn = viewer.querySelector('button[data-action="close"]');
+      if (closeBtn) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeBtn.click();
+      }
+    },
+    true
+  );
+
   const syncMenuClass = () => {
     try {
       const hubOpen = Boolean(
@@ -35,6 +74,7 @@ function setupCoriaHubFloatingButtonGuard() {
       if (document.body && document.body.classList.contains("coria-hub-menu-open") !== hubOpen) {
         document.body.classList.toggle("coria-hub-menu-open", hubOpen);
       }
+      if (hubOpen) bindHandoutCloseGuard();
     } catch (_e) {}
   };
 
@@ -399,6 +439,76 @@ Hooks.once("ready", async () => {
     if (aitusa?.isOwner) await FeatureSyncManager.syncAitusa(aitusa);
     if (altarion && aitusa) {
       await AltarionAutomationManager.syncAltarionAitusaSpellSlots(altarion, aitusa);
+    }
+  }
+
+  // Direct lightweight migration for Ancestral Ray damage progression (1d8 Tiny / 2d8 Small / 4d8 Medium / 6d8 Large / 8d8 Huge)
+  // so existing Altarion sheets update immediately even without Plutonium re-importing.
+  if (altarion?.isOwner && shouldThisClientRunAutoSync(null)) {
+    try {
+      const rayItem = altarion.items?.find(i => i.name?.trim().toLowerCase() === "ancestral ray");
+      if (rayItem) {
+        const drClass = altarion.items.find(
+          i => i.type === "class" && (i.system?.identifier === "dragon-rider" || i.name?.trim().toLowerCase() === "dragon rider")
+        );
+        const dragonLvl =
+          aitusa?.items?.find(i => i.type === "class" && (i.system?.identifier === "dragon" || i.name?.trim().toLowerCase() === "dragon"))
+            ?.system?.levels ||
+          drClass?.system?.levels ||
+          4;
+        const sizeData = DragonScalingManager.getSizeData(Number(dragonLvl) || 4);
+        const rayDiceNumMap = { Tiny: 1, Small: 2, Medium: 4, Large: 6, Huge: 8 };
+        const expectedNum = rayDiceNumMap[sizeData.sizeLabel] || 2;
+        const expectedStr = `${expectedNum}d8`;
+        const updates = {};
+        const activities = rayItem.system?.activities;
+        const actEntries = activities
+          ? typeof activities.entries === "function"
+            ? Array.from(activities.entries())
+            : Object.entries(activities)
+          : [];
+        for (const [actId, act] of actEntries) {
+          if (!act || act.type !== "save") continue;
+          const parts = Array.isArray(act.damage?.parts) ? act.damage.parts : Array.from(act.damage?.parts || []);
+          const first = parts[0];
+          if (!first || Number(first.number) !== expectedNum || Number(first.denomination) !== 8) {
+            const nextParts = parts.map((p, idx) => {
+              const obj = typeof p?.toObject === "function" ? p.toObject() : { ...(p || {}) };
+              if (idx === 0) {
+                obj.number = expectedNum;
+                obj.denomination = 8;
+                if (!obj.types || (Array.isArray(obj.types) ? obj.types.length === 0 : obj.types.size === 0)) {
+                  obj.types = ["force"];
+                }
+              }
+              return obj;
+            });
+            if (nextParts.length === 0) {
+              nextParts.push({ number: expectedNum, denomination: 8, bonus: "", types: ["force"], custom: { enabled: false, formula: "" }, scaling: { mode: "", number: null, formula: "" } });
+            }
+            updates[`system.activities.${actId}.damage.parts`] = nextParts;
+          }
+          if (Number(act.range?.value) !== Number(sizeData.rayRange)) {
+            updates[`system.activities.${actId}.range.value`] = String(sizeData.rayRange);
+          }
+        }
+        const curDesc = String(rayItem.system?.description?.value || "");
+        const nextDesc = curDesc.replace(/\b[4-8]d6\b/gi, expectedStr);
+        if (nextDesc !== curDesc) {
+          updates["system.description.value"] = nextDesc;
+        }
+        if (
+          Number(rayItem.flags?.["altarion-aitusa"]?.syncSchemaVersion || 0) < 9 ||
+          Object.keys(updates).length > 0
+        ) {
+          updates["flags.altarion-aitusa.syncSchemaVersion"] = 9;
+          updates["flags.altarion-aitusa.dragonSizeLabel"] = sizeData.sizeLabel;
+          await rayItem.update(updates);
+          console.log(`[Altarion & Aitusa] Updated Ancestral Ray to ${expectedStr} Force (${sizeData.sizeLabel}, ${sizeData.rayRange} ft).`);
+        }
+      }
+    } catch (rayErr) {
+      console.warn("[Altarion & Aitusa] Ancestral Ray migration warning:", rayErr);
     }
   }
 

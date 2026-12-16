@@ -290,6 +290,22 @@ export class PlutoniumDataBridge {
         }
       }
 
+      // Update Ancestral Ray entries in raw JSON to match new progression (1d8 Tiny / 2d8 Small / 4d8 Medium / 6d8 Large / 8d8 Huge)
+      const rayDiceBySize = { Tiny: "1d8", Small: "2d8", Medium: "4d8", Large: "6d8", Huge: "8d8" };
+      for (const [sz, dStr] of Object.entries(rayDiceBySize)) {
+        const sfRay = brew.subclassFeature.find(sf => sf.name === `Ancestral Ray ${sz}`);
+        if (sfRay && Array.isArray(sfRay.entries)) {
+          sfRay.entries = sfRay.entries.map(e =>
+            typeof e === "string"
+              ? e
+                  .replace(/\{@damage\s+\d+d\d+\}/gi, `{@damage ${dStr}}`)
+                  .replace(/\{@dice\s+\d+d\d+\}/gi, `{@dice ${dStr}}`)
+                  .replace(/\b[4-8]d6\b/gi, dStr)
+              : e
+          );
+        }
+      }
+
       const sfFocus = brew.subclassFeature.find(sf => sf.name === "Draconic Focus");
       if (sfFocus && Array.isArray(sfFocus.entries)) {
         sfFocus.entries = sfFocus.entries.map(e =>
@@ -1265,10 +1281,10 @@ export class PlutoniumDataBridge {
         };
       } else if (name === "Ancestral Ray") {
         const rayMap = {
-          Tiny: { d: 4, r: 30 },
-          Small: { d: 5, r: 45 },
-          Medium: { d: 6, r: 60 },
-          Large: { d: 7, r: 75 },
+          Tiny: { d: 1, r: 30 },
+          Small: { d: 2, r: 45 },
+          Medium: { d: 4, r: 60 },
+          Large: { d: 6, r: 75 },
           Huge: { d: 8, r: 90 }
         };
         const rInfo = rayMap[sizeLabel] || rayMap.Small;
@@ -1281,7 +1297,7 @@ export class PlutoniumDataBridge {
             activationCondition: "Replaces one attack",
             saveAbility: "dex",
             dcCalculation: "int",
-            damageParts: [this._makeDamagePart({ number: rInfo.d, denomination: 6, types: ["force"] })],
+            damageParts: [this._makeDamagePart({ number: rInfo.d, denomination: 8, types: ["force"] })],
             onSave: "half",
             rangeValue: rInfo.r,
             rangeUnits: "ft",
@@ -3201,7 +3217,7 @@ export class PlutoniumDataBridge {
             featureKey: `dragon-rider:subclass:${sf.name.toLowerCase()}:${lvl}`,
             isScaledByDragonSize: scaledFeatureNames.has(sf.name),
             dragonSizeLabel: sizeLabel,
-            syncSchemaVersion: 8
+            syncSchemaVersion: 9
           }
         });
         features.push(featData);

@@ -2072,6 +2072,7 @@ export class ArcanePlagueManager {
    */
   static registerDamageDialogHooks() {
     const injectDamageOptions = (app, element) => {
+      try {
       const rootEl = element instanceof HTMLElement ? element : element?.[0];
       if (!rootEl || !app?.config?.rolls?.length) return;
 
@@ -2090,8 +2091,12 @@ export class ArcanePlagueManager {
 
       const actor = this.resolveDamageRollActor(app);
       if (!actor) return;
-      const role = this.getPlagueRole(actor);
+      const summonOwner = globalThis.AltarionAutomationManager?.resolveSummonOwnerActor?.(actor) || null;
+      const isSummonRoll = Boolean(summonOwner);
+      const effectiveActor = summonOwner || actor;
+      const role = this.getPlagueRole(effectiveActor);
       if (role !== "altarion" && role !== "kyrion") return;
+      if (isSummonRoll && role === "altarion") return;
 
       const item = this.resolveDamageRollItem(app, actor);
       const subject = app.config?.subject;
@@ -2223,31 +2228,35 @@ export class ArcanePlagueManager {
       // KYRION: "Hexblade's Curse" (todas as fontes) + "Dark Blade" & "Sneak Attack" (armas)
       // ======================================================================
       if (role === "kyrion" && !rootEl.querySelector(".kyrion-damage-options-box")) {
-        const charLvl = Math.max(1, Number(actor.system?.details?.level ?? 4));
-        const prof = Math.max(2, Number(actor.system?.attributes?.prof ?? 2));
+        const kyrionRef = effectiveActor;
+        const charLvl = Math.max(1, Number(kyrionRef.system?.details?.level ?? 4));
+        const prof = Math.max(2, Number(kyrionRef.system?.attributes?.prof ?? 2));
         const onHitDice = Math.floor((charLvl + 1) / 6);
         const moveDice = onHitDice + 1;
 
-        const rogueCls = actor.items.find(
+        const rogueCls = kyrionRef.items.find(
           i => i.type === "class" && (i.system?.identifier === "rogue" || i.name?.trim().toLowerCase() === "rogue")
         );
         const rogueLvl = Math.max(1, Number(rogueCls?.system?.levels ?? 2));
         const sneakDice = Math.max(1, Math.ceil(rogueLvl / 2));
 
         const isWeaponRoll =
-          item?.type === "weapon" ||
-          subject?.attack?.type?.classification === "weapon" ||
-          Boolean(item?.flags?.[MODULE_ID]?.isShadowBladeWeapon);
+          !isSummonRoll &&
+          (item?.type === "weapon" ||
+            subject?.attack?.type?.classification === "weapon" ||
+            Boolean(item?.flags?.[MODULE_ID]?.isShadowBladeWeapon));
 
         const baseDmgType =
           app.config.rolls[0]?.options?.type ||
           app.config.rolls[0]?.options?.types?.[0] ||
           "piercing";
 
-        // Auto-enable Hexblade's Curse (+PB damage) whenever Kyrion targets a creature with active Hexblade's Curse status!
+        // Auto-enable Hexblade's Curse (+PB damage) whenever Kyrion (or his summoned Shadow) targets a cursed creature!
         const targetHasHexCurse = Array.from(game.user?.targets || []).some(
-          t => t?.actor && globalThis.AltarionAutomationManager?.hasHexbladesCurseOnTarget?.(t.actor, actor)
+          t => t?.actor && globalThis.AltarionAutomationManager?.hasHexbladesCurseOnTarget?.(t.actor, kyrionRef)
         );
+        const alreadyHasInheritedCurse = app.config.rolls.some(r => r?.options?.coriaInheritedHexCurse);
+        if (isSummonRoll && (!targetHasHexCurse || alreadyHasInheritedCurse)) return;
         const primaryRollInit = app.config.rolls[0];
         if (
           targetHasHexCurse &&
@@ -2389,10 +2398,16 @@ export class ArcanePlagueManager {
 
         configPart.appendChild(kyrionBox);
       }
+      } catch (err) {
+        console.warn("[Altarion & Aitusa] ArcanePlagueManager injectDamageOptions warning:", err);
+      }
     };
 
     Hooks.on("renderDamageRollConfigurationDialog", injectDamageOptions);
-    Hooks.on("renderRollConfigurationDialog", injectDamageOptions);
+    Hooks.on("renderRollConfigurationDialog", (app, element) => {
+      if (app?.constructor?.name === "DamageRollConfigurationDialog") return;
+      injectDamageOptions(app, element);
+    });
 
     // Ao confirmar e avaliar a rolagem de dano:
     Hooks.on("dnd5e.rollDamageV2", async (rolls, data) => {

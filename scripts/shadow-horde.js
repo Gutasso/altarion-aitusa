@@ -2782,10 +2782,30 @@ export class CoriaShadowHorde {
     const FormulaClass = CONFIG.Dice?.D20Roll || Roll;
     const rollData = shadowActor.getRollData?.() || {};
 
+    const primaryDmg = option.damageParts?.[0] || {
+      formula: "1d6",
+      type: "necrotic",
+      typeLabel: "Necrotic"
+    };
+    const isMeleeAtk = !option.isRanged;
+    const isSpellAtk = Boolean(option.isSpell);
+    const inherited =
+      AM.collectInheritedCasterDamageBonuses?.({
+        caster: kyrion,
+        summonActor: shadowActor,
+        summonToken,
+        targetActor: targetCand.actor,
+        targetToken: targetCand.token || null,
+        isMelee: isMeleeAtk,
+        isSpell: isSpellAtk,
+        primaryDamageType: primaryDmg.type
+      }) || { critThreshold: 20, critReasons: [], bonusParts: [], labels: [] };
+    const effectiveCritThreshold = Math.min(Number(option.critThreshold || 20), Number(inherited.critThreshold || 20));
+
     let atkRoll = null;
     try {
       atkRoll = await new FormulaClass(fullFormula, rollData, {
-        criticalSuccess: Number(option.critThreshold || 20)
+        criticalSuccess: effectiveCritThreshold
       }).evaluate();
     } catch (_e) {
       try {
@@ -2794,7 +2814,9 @@ export class CoriaShadowHorde {
         ui.notifications?.warn?.(
           `[${displayLabel}] Bônus situacional inválido ("${cleanSit}") — rolando sem o bônus situacional.`
         );
-        atkRoll = await new FormulaClass(baseFormula, rollData).evaluate();
+        atkRoll = await new FormulaClass(baseFormula, rollData, {
+          criticalSuccess: effectiveCritThreshold
+        }).evaluate();
         sitExpr = "";
       }
     }
@@ -2811,11 +2833,9 @@ export class CoriaShadowHorde {
     const total = Number(atkRoll.total ?? 10);
     const targetAc = Number(targetCand.actor?.system?.attributes?.ac?.value ?? targetCand.ac ?? 10);
 
-    const primaryDmg = option.damageParts?.[0] || {
-      formula: "1d6",
-      type: "necrotic",
-      typeLabel: "Necrotic"
-    };
+    const baseDamageParts =
+      Array.isArray(option.damageParts) && option.damageParts.length > 0 ? [...option.damageParts] : [primaryDmg];
+    const combinedDamageParts = [...baseDamageParts, ...inherited.bonusParts];
 
     const summonAttackContext = {
       summonType: "shadow-horde",
@@ -2830,11 +2850,15 @@ export class CoriaShadowHorde {
       shadowTokenId: shadowToken?.id || "",
       shadowItemId: option.item?.id || "",
       slotLevel: 1,
-      critThreshold: Number(option.critThreshold || 20),
+      critThreshold: effectiveCritThreshold,
+      critReasons: inherited.critReasons,
+      isMelee: isMeleeAtk,
+      isSpell: isSpellAtk,
       damageFormula: primaryDmg.formula,
       damageType: primaryDmg.type,
       damageTypeLabel: primaryDmg.typeLabel,
-      damageParts: Array.isArray(option.damageParts) && option.damageParts.length > 0 ? option.damageParts : [primaryDmg],
+      damageParts: combinedDamageParts,
+      inheritedBonusLabels: inherited.labels,
       secondarySaveNote: option.secondarySaveNote || "",
       targetUuid: targetCand.uuid,
       targetActorId: targetCand.actor.id,

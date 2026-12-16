@@ -43,6 +43,7 @@ export class CoriaSmartDamageDialog {
     });
 
     // 3. Transform DamageRollConfigurationDialog on render (and partial formulas rebuild!)
+    //    Dedupe across Foundry v13's class-hierarchy render hooks so each dialog renders once.
     const onRenderDialog = (app, element) => {
       try {
         this._enhanceDamageDialog(app, element);
@@ -51,7 +52,10 @@ export class CoriaSmartDamageDialog {
       }
     };
     Hooks.on("renderDamageRollConfigurationDialog", onRenderDialog);
-    Hooks.on("renderRollConfigurationDialog", onRenderDialog);
+    Hooks.on("renderRollConfigurationDialog", (app, element) => {
+      if (app?.constructor?.name === "DamageRollConfigurationDialog") return;
+      onRenderDialog(app, element);
+    });
 
     console.log("[Altarion & Aitusa] CoriaSmartDamageDialog initialized (Single Button + Auto-Crit + Editable Formula).");
   }
@@ -91,10 +95,16 @@ export class CoriaSmartDamageDialog {
     addThreshold(actor?.flags?.dnd5e?.weaponCriticalThreshold);
     addThreshold(actor?.flags?.dnd5e?.spellCriticalThreshold);
 
+    const AM = globalThis.AltarionAutomationManager;
+    const ownerActor = AM?.resolveSummonOwnerActor?.(actor) || null;
     const hexCursedTargetNames = [];
     for (const tok of targetTokens) {
       const tActor = tok?.actor || tok;
-      if (tActor && globalThis.AltarionAutomationManager?.hasHexbladesCurseOnTarget?.(tActor, actor)) {
+      if (
+        tActor &&
+        (AM?.hasHexbladesCurseOnTarget?.(tActor, actor) ||
+          (ownerActor && AM?.hasHexbladesCurseOnTarget?.(tActor, ownerActor)))
+      ) {
         hexCursedTargetNames.push(tok?.name || tActor.name);
       }
     }
@@ -244,14 +254,26 @@ export class CoriaSmartDamageDialog {
       this._inspectChatCardAttack(config, actor, item, activity) ||
       (actor?.id ? this.getRecentAttackForActor(actor.id, item?.id || null) : null);
 
-    const alreadyCrit = Boolean(config?.isCritical) || dialog?.options?.defaultButton === "critical";
+    const presetSmart =
+      config._coriaSmartDamage && typeof config._coriaSmartDamage === "object"
+        ? config._coriaSmartDamage
+        : null;
+    const alreadyCrit =
+      Boolean(presetSmart?.isCritical) ||
+      Boolean(config?.isCritical) ||
+      dialog?.options?.defaultButton === "critical";
     let isCritical = allowCritical && (alreadyCrit || Boolean(recent?.isCritical));
-    let critReason = recent?.critReason || (alreadyCrit ? "Acerto Crítico" : "");
+    let critReason = presetSmart?.critReason || recent?.critReason || (alreadyCrit ? "Acerto Crítico" : "");
 
     // Re-check live targets for Hexblade's Curse if the user targeted after rolling a 19!
     if (allowCritical && !isCritical && recent && Number.isFinite(recent.d20Val) && recent.d20Val === 19 && actor) {
+      const AM = globalThis.AltarionAutomationManager;
+      const ownerActor = AM?.resolveSummonOwnerActor?.(actor) || null;
       const cursedTarget = Array.from(game.user?.targets || []).find(
-        t => t?.actor && globalThis.AltarionAutomationManager?.hasHexbladesCurseOnTarget?.(t.actor, actor)
+        t =>
+          t?.actor &&
+          (AM?.hasHexbladesCurseOnTarget?.(t.actor, actor) ||
+            (ownerActor && AM?.hasHexbladesCurseOnTarget?.(t.actor, ownerActor)))
       );
       if (cursedTarget) {
         isCritical = true;
@@ -262,17 +284,38 @@ export class CoriaSmartDamageDialog {
     config._coriaSmartDamage = {
       isCritical,
       critReason,
-      d20Val: recent?.d20Val ?? null,
-      critThreshold: recent?.critThreshold ?? 20,
+      d20Val: presetSmart?.d20Val ?? recent?.d20Val ?? null,
+      critThreshold: presetSmart?.critThreshold ?? recent?.critThreshold ?? 20,
       allowCritical,
-      autoDetected: Boolean(recent)
+      autoDetected: Boolean(presetSmart?.autoDetected || recent)
     };
 
-    if (isCritical) {
-      config.isCritical = true;
+    const areKeysPressed = globalThis.dnd5e?.utils?.areKeysPressed;
+    const willFastForward =
+      dialog?.configure === false ||
+      Boolean(
+        typeof areKeysPressed === "function" &&
+          (areKeysPressed(config?.event, "skipDialogNormal") ||
+            areKeysPressed(config?.event, "skipDialogDisadvantage") ||
+            areKeysPressed(config?.event, "skipDialogAdvantage"))
+      );
+
+    if (willFastForward) {
+      if (isCritical) config.isCritical = true;
+    } else {
+      // CRITICAL: While the configuration dialog is open, keep `config.isCritical = false` and
+      // `roll.options.isCritical = false` so `app.rolls` always holds pure un-doubled base dice.
+      // `DamageRollConfigurationDialog._finalizeRolls(action)` applies `isCritical` cleanly once on submit,
+      // preventing dnd5e + preview cloning from doubling critical dice twice (e.g. 1d10 -> 2d10 -> 4d10)!
+      config.isCritical = false;
+      for (const r of config.rolls) {
+        if (r && typeof r === "object") {
+          r.options = { ...(r.options || {}), isCritical: false };
+        }
+      }
       if (dialog && typeof dialog === "object") {
         dialog.options ??= {};
-        dialog.options.defaultButton = "critical";
+        dialog.options.defaultButton = isCritical ? "critical" : "normal";
       }
     }
   }
@@ -286,21 +329,73 @@ export class CoriaSmartDamageDialog {
     return subject?.actor || subject?.item?.actor || null;
   }
 
-  static _buildCriticalPreviewRolls(app) {
-    const out = [];
-    for (const r of app.rolls || []) {
-      try {
-        const cloned = r.clone();
-        cloned.options = { ...(cloned.options || {}), isCritical: true };
-        if (typeof cloned.configureDamage === "function") {
-          cloned.configureDamage({ critical: app.config?.critical });
+  /**
+   * Build guaranteed un-doubled base roll & single-doubled critical preview roll for any `DamageRoll`.
+   * Even if a roll was constructed outside `preRollDamageV2` with `isCritical: true` already applied,
+   * restores `term.options.baseNumber` and strips critical bonus terms before doubling once.
+   */
+  static _buildPureBaseAndCritPair(r, criticalCfg) {
+    const RollCls = CONFIG.Dice?.DamageRoll || r?.constructor || Roll;
+    let baseRoll = r;
+    try {
+      const hasCritApplied =
+        Boolean(r?.isCritical) ||
+        Boolean(
+          Array.isArray(r?.terms) &&
+            r.terms.some(
+              t =>
+                t?.options?.baseNumber !== undefined ||
+                t?.options?.critical ||
+                t?.options?.criticalBonusDamage ||
+                t?.options?.criticalFlatBonus
+            )
+        );
+      let baseFormula = r?.formula || "";
+      if (hasCritApplied && Array.isArray(r.terms)) {
+        const cleanedTerms = [];
+        const OpCls = foundry?.dice?.terms?.OperatorTerm;
+        for (const term of r.terms) {
+          if (term?.options?.criticalBonusDamage || term?.options?.criticalFlatBonus) continue;
+          const tData = typeof term?.toJSON === "function" ? term.toJSON() : null;
+          const tCopy = tData && typeof term.constructor?.fromData === "function" ? term.constructor.fromData(tData) : term;
+          if (tCopy?.options?.baseNumber !== undefined) {
+            tCopy.number = Number(tCopy.options.baseNumber);
+            delete tCopy.options.baseNumber;
+          }
+          if (tCopy?.options) delete tCopy.options.critical;
+          cleanedTerms.push(tCopy);
         }
-        out.push(cloned);
-      } catch (_e) {
-        out.push(r);
+        while (OpCls && cleanedTerms.length && cleanedTerms[cleanedTerms.length - 1] instanceof OpCls) {
+          cleanedTerms.pop();
+        }
+        if (cleanedTerms.length) {
+          baseFormula = Roll.getFormula(cleanedTerms);
+        }
       }
+      const baseOpts = foundry.utils.deepClone(r?.options || {});
+      baseOpts.isCritical = false;
+      baseRoll = new RollCls(baseFormula, foundry.utils.deepClone(r?.data || {}), baseOpts);
+    } catch (_e) {
+      baseRoll = r;
     }
-    return out;
+
+    let critRoll = baseRoll;
+    try {
+      const critOpts = foundry.utils.deepClone(baseRoll?.options || {});
+      critOpts.isCritical = true;
+      critRoll = new RollCls(baseRoll.formula, foundry.utils.deepClone(baseRoll?.data || {}), critOpts);
+      if (typeof critRoll.configureDamage === "function") {
+        critRoll.configureDamage({ critical: criticalCfg });
+      }
+    } catch (_e) {
+      critRoll = baseRoll;
+    }
+
+    return { baseRoll, critRoll };
+  }
+
+  static _buildPreviewPairs(app) {
+    return (app.rolls || []).map(r => this._buildPureBaseAndCritPair(r, app.config?.critical));
   }
 
   static _renderDiceListForRolls(app, rootEl, rollsToShow) {
@@ -363,19 +458,80 @@ export class CoriaSmartDamageDialog {
   }
 
   static _applySingleSubmitButton(app, rootEl, smart) {
-    const nav = rootEl.querySelector("nav.dialog-buttons");
+    const nav =
+      rootEl.querySelector("nav.dialog-buttons") ||
+      rootEl.querySelector('[data-application-part="buttons"] nav');
     if (!nav) return;
 
     const isCrit = Boolean(smart.allowCritical && smart.isCritical);
     const action = isCrit ? "critical" : "normal";
     const label = isCrit ? "Rolar Dano Crítico" : "Rolar Dano";
     const iconHtml = isCrit ? '<i class="fa-solid fa-bomb" inert></i>' : '<i class="fa-solid fa-dice" inert></i>';
+    const desiredHtml = `${iconHtml} ${label}`;
 
-    nav.innerHTML = `
-      <button type="submit" data-action="${action}" class="coria-single-dmg-btn ${isCrit ? "is-critical" : ""}" autofocus>
-        ${iconHtml} ${label}
-      </button>
-    `;
+    // Update the single submit button in-place instead of replacing `nav.innerHTML` on every partial render,
+    // preventing mid-click detachment or lost `event.submitter` metadata in Foundry v13 ApplicationV2.
+    let btn = nav.querySelector("button.coria-single-dmg-btn");
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "submit";
+      btn.className = "coria-single-dmg-btn";
+      btn.setAttribute("autofocus", "");
+      nav.replaceChildren(btn);
+    } else {
+      for (const child of Array.from(nav.children)) {
+        if (child !== btn) child.remove();
+      }
+    }
+
+    if (btn.dataset.action !== action) btn.dataset.action = action;
+    btn.classList.toggle("is-critical", isCrit);
+    if (btn.innerHTML !== desiredHtml) btn.innerHTML = desiredHtml;
+
+    if (btn.dataset.coriaSubmitBound !== "1") {
+      btn.dataset.coriaSubmitBound = "1";
+      btn.addEventListener("click", ev => {
+        if (!ev.isTrusted) return;
+        const form = app?.form || btn.closest("form");
+        if (!form || typeof form.requestSubmit !== "function") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (app?._coriaSubmitting) return;
+        app._coriaSubmitting = true;
+        const activeInput = rootEl.querySelector("input.coria-formula-inline-input");
+        if (activeInput) {
+          try {
+            activeInput.dispatchEvent(new Event("blur"));
+          } catch (_e) {}
+        }
+        queueMicrotask(() => {
+          try {
+            const liveBtn = nav.querySelector("button.coria-single-dmg-btn") || btn;
+            if (liveBtn && liveBtn.isConnected) {
+              form.requestSubmit(liveBtn);
+            } else {
+              form.requestSubmit();
+            }
+          } catch (submitErr) {
+            console.warn("[Altarion & Aitusa] CoriaSmartDamageDialog requestSubmit fallback:", submitErr);
+            try {
+              const fallbackAction = btn.dataset.action || "normal";
+              app?.options?.form?.handler?.call?.(
+                app,
+                { preventDefault() {}, submitter: btn, target: form, currentTarget: form },
+                form,
+                new foundry.applications.ux.FormDataExtended(form)
+              );
+              if (app?.config) app.config.isCritical = fallbackAction === "critical";
+            } catch (_e2) {}
+          } finally {
+            setTimeout(() => {
+              if (app) app._coriaSubmitting = false;
+            }, 400);
+          }
+        });
+      });
+    }
   }
 
   static _syncFormulaPreviewAndCritBar(app, rootEl, smart) {
@@ -383,7 +539,8 @@ export class CoriaSmartDamageDialog {
     if (!rollsWrap) return;
 
     const isCrit = Boolean(smart.allowCritical && smart.isCritical);
-    const displayRolls = isCrit ? this._buildCriticalPreviewRolls(app) : app.rolls || [];
+    const previewPairs = this._buildPreviewPairs(app);
+    const displayRolls = previewPairs.map(p => (isCrit ? p.critRoll : p.baseRoll));
 
     // 1. Compact auto-crit status bar right above formulas
     let bar = rollsWrap.querySelector(".coria-smart-crit-bar");
@@ -420,7 +577,10 @@ export class CoriaSmartDamageDialog {
         ev.stopPropagation();
         smart.isCritical = !smart.isCritical;
         smart.critReason = smart.isCritical ? "Crítico (Manual)" : "";
-        app.config.isCritical = smart.isCritical;
+        // Keep `app.config.isCritical = false` while the dialog is open so `_onChangeForm`
+        // never rebuilds `app.rolls` with already-doubled dice (`_finalizeRolls` applies crit on submit).
+        app.config.isCritical = false;
+        if (app.options) app.options.defaultButton = smart.isCritical ? "critical" : "normal";
         this._syncFormulaPreviewAndCritBar(app, rootEl, smart);
         this._applySingleSubmitButton(app, rootEl, smart);
       });
@@ -434,14 +594,16 @@ export class CoriaSmartDamageDialog {
     // 3. Make every base formula span clickable for inline editing & display critical preview
     const liNodes = Array.from(rollsWrap.querySelectorAll("ul.formulas > li"));
     liNodes.forEach((li, idx) => {
-      const baseRoll = app.rolls?.[idx];
-      const dispRoll = displayRolls[idx] || baseRoll;
+      const pair = previewPairs[idx];
+      const baseRoll = pair?.baseRoll || app.rolls?.[idx];
+      const dispRoll = isCrit ? (pair?.critRoll || baseRoll) : baseRoll;
       const rollCfg = app.config?.rolls?.[idx];
       const formulaSpan = li.querySelector(".formula-line .formula");
       if (!formulaSpan || !baseRoll || !rollCfg) return;
 
       const baseFormulaStr = String(baseRoll.formula || "").trim();
       const dispFormulaStr = String(dispRoll?.formula || baseFormulaStr).trim();
+      formulaSpan.dataset.coriaBaseFormula = baseFormulaStr;
 
       formulaSpan.classList.add("coria-editable-formula");
       formulaSpan.title = isCrit
@@ -470,7 +632,12 @@ export class CoriaSmartDamageDialog {
         if (formulaSpan.dataset.editing === "1") return;
         formulaSpan.dataset.editing = "1";
 
-        const currentBase = String(app.rolls?.[idx]?.formula || "").trim();
+        const currentBase = String(
+          formulaSpan.dataset.coriaBaseFormula ||
+            this._buildPureBaseAndCritPair(app.rolls?.[idx], app.config?.critical)?.baseRoll?.formula ||
+            app.rolls?.[idx]?.formula ||
+            ""
+        ).trim();
         const input = document.createElement("input");
         input.type = "text";
         input.className = "coria-formula-inline-input";
@@ -541,7 +708,12 @@ export class CoriaSmartDamageDialog {
     const actor = this._resolveActorFromApp(app);
     if (!actor) return;
 
-    const hexTargets = globalThis.AltarionAutomationManager?.getTargetedHexActorsForCaster?.(actor) || [];
+    const AM = globalThis.AltarionAutomationManager;
+    const ownerActor = AM?.resolveSummonOwnerActor?.(actor) || null;
+    const ownHexTargets = AM?.getTargetedHexActorsForCaster?.(actor) || [];
+    const ownerHexTargets = ownHexTargets.length === 0 && ownerActor ? AM?.getTargetedHexActorsForCaster?.(ownerActor) || [] : [];
+    const hexCaster = ownHexTargets.length > 0 ? actor : ownerHexTargets.length > 0 ? ownerActor : actor;
+    const hexTargets = ownHexTargets.length > 0 ? ownHexTargets : ownerHexTargets;
     const hasHexRoll = Boolean(app.config?.rolls?.some(r => r?.options?.coriaHexDamage));
     if (hexTargets.length === 0 && !hasHexRoll) return;
 
@@ -565,7 +737,7 @@ export class CoriaSmartDamageDialog {
         <input type="checkbox" name="coriaHexDamageToggle" ${hasHexRoll ? "checked" : ""} />
         <div class="coria-dispersion-text">
           <strong>Hex (+1d6 Necrotic)</strong>
-          <span>Alvo amaldiçoado por ${foundry.utils.escapeHTML(actor.name)}: ${foundry.utils.escapeHTML(targetNames)}. Dobrado automaticamente em críticos.</span>
+          <span>Alvo amaldiçoado por ${foundry.utils.escapeHTML(hexCaster.name)}: ${foundry.utils.escapeHTML(targetNames)}. Dobrado automaticamente em críticos.</span>
         </div>
       </label>
     `;
@@ -584,7 +756,7 @@ export class CoriaSmartDamageDialog {
             type: "necrotic",
             types: ["necrotic"],
             coriaHexDamage: true,
-            coriaHexCasterId: actor.id,
+            coriaHexCasterId: hexCaster.id,
             coriaHexTargetNames: targetNames
           }
         });
@@ -601,7 +773,7 @@ export class CoriaSmartDamageDialog {
     if (!rootEl || !app?.config?.rolls?.length) return;
     if (!this._isDamageOnlyDialog(app.config, app)) return;
 
-    // Ensure smart state exists even if dialog opened through an indirect pathway
+    // Ensure smart state exists even if dialog opened through an indirect pathway (e.g. DamageRoll.build without hookNames)
     if (!app.config._coriaSmartDamage) {
       const allowCritical = app.config.critical?.allow !== false;
       const isCritical = allowCritical && (Boolean(app.config.isCritical) || app.options?.defaultButton === "critical");
@@ -615,11 +787,30 @@ export class CoriaSmartDamageDialog {
       };
     }
 
+    // Keep config flags un-crit while the dialog stays open so checkbox rebuilds never pre-double dice
+    app.config.isCritical = false;
+    for (const rCfg of app.config.rolls) {
+      if (rCfg?.options?.isCritical) rCfg.options.isCritical = false;
+    }
+
     const smart = app.config._coriaSmartDamage;
     rootEl.classList.add("coria-smart-damage-dialog");
 
-    this._injectHexBonusBox(app, rootEl);
-    this._syncFormulaPreviewAndCritBar(app, rootEl, smart);
-    this._applySingleSubmitButton(app, rootEl, smart);
+    // Isolate each UI enhancement so an optional box can never block the single submit button or formula preview
+    try {
+      this._injectHexBonusBox(app, rootEl);
+    } catch (err) {
+      console.warn("[Altarion & Aitusa] CoriaSmartDamageDialog Hex box warning:", err);
+    }
+    try {
+      this._syncFormulaPreviewAndCritBar(app, rootEl, smart);
+    } catch (err) {
+      console.warn("[Altarion & Aitusa] CoriaSmartDamageDialog preview sync warning:", err);
+    }
+    try {
+      this._applySingleSubmitButton(app, rootEl, smart);
+    } catch (err) {
+      console.warn("[Altarion & Aitusa] CoriaSmartDamageDialog submit button warning:", err);
+    }
   }
 }
