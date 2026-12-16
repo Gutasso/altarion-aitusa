@@ -12476,7 +12476,10 @@ export class AltarionAutomationManager {
           isSpiritualWeapon ? "is-spiritual-weapon" : "is-tentacle"
         ],
         width: 480,
-        resizable: true
+        minWidth: 340,
+        minHeight: 320,
+        resizable: true,
+        persistSizeKey: `summon-action:${summonData.summonType || (isSpiritualWeapon ? "spiritual-weapon" : "tentacle-of-the-deeps")}`
       }
     );
     d.render(true);

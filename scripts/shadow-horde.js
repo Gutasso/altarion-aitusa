@@ -1009,7 +1009,10 @@ export class CoriaShadowHorde {
       {
         classes: ["coria-dialog", "coria-shadow-horde-dialog"],
         width: 520,
-        resizable: true
+        minWidth: 360,
+        minHeight: 280,
+        resizable: true,
+        persistSizeKey: "shadow-horde"
       }
     );
 
@@ -2799,8 +2802,11 @@ export class CoriaShadowHorde {
       {
         classes: ["coria-dialog", "coria-shadow-horde-dialog", "coria-shadow-action-dialog"],
         width: 500,
-        height: 610,
-        resizable: true
+        height: 710,
+        minWidth: 360,
+        minHeight: 360,
+        resizable: true,
+        persistSizeKey: "shadow-action"
       }
     );
 

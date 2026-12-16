@@ -405,6 +405,14 @@ Hooks.once("init", () => {
     default: {}
   });
 
+  game.settings.register("altarion-aitusa", "dialogWindowSizes", {
+    name: "Saved Dialog Window Sizes",
+    scope: "client",
+    config: false,
+    type: Object,
+    default: {}
+  });
+
   game.settings.register("altarion-aitusa", "worldSyncState", {
     name: "World Sync Fingerprint State",
     scope: "world",

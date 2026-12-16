@@ -8,7 +8,100 @@
 
 import { isIgnoredBackupActor } from "./sync-guard.js";
 
+const MODULE_ID = "altarion-aitusa";
+const DIALOG_SIZE_SETTING = "dialogWindowSizes";
 let _CoriaDialogV2Class = null;
+
+function getDialogSizeStorageKeys() {
+  const worldId = game?.world?.id || "default";
+  const userId = game?.user?.id || "anon";
+  return [
+    `coria_dialog_sizes_v1:${worldId}:${userId}`,
+    `coria_dialog_sizes_v1:global:${userId}`
+  ];
+}
+
+function mergeDialogSizeMap(target, incoming) {
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return;
+  for (const [key, entry] of Object.entries(incoming)) {
+    if (!entry || typeof entry !== "object") continue;
+    const width = Number(entry.width);
+    const height = Number(entry.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 200 || height < 160) continue;
+    const updatedAt = Number(entry.updatedAt || 0);
+    const prev = target[key];
+    const prevTs = Number(prev?.updatedAt || 0);
+    if (!prev || updatedAt >= prevTs) {
+      target[key] = { width: Math.round(width), height: Math.round(height), updatedAt };
+    }
+  }
+}
+
+function readAllSavedDialogSizes() {
+  const result = {};
+  try {
+    const keys = getDialogSizeStorageKeys().slice().reverse();
+    for (const storageKey of keys) {
+      const raw = globalThis.window?.localStorage?.getItem(storageKey);
+      if (!raw) continue;
+      mergeDialogSizeMap(result, JSON.parse(raw));
+    }
+  } catch (_e) {
+    // ignore storage errors
+  }
+
+  try {
+    if (game?.settings?.settings?.has(`${MODULE_ID}.${DIALOG_SIZE_SETTING}`)) {
+      mergeDialogSizeMap(result, game.settings.get(MODULE_ID, DIALOG_SIZE_SETTING));
+    }
+  } catch (_e) {
+    // ignore if settings not ready yet
+  }
+
+  return result;
+}
+
+export function readSavedDialogSize(sizeKey) {
+  if (typeof sizeKey !== "string" || !sizeKey.trim()) return null;
+  const entry = readAllSavedDialogSizes()[sizeKey.trim()];
+  if (!entry) return null;
+  return { width: entry.width, height: entry.height };
+}
+
+export function writeSavedDialogSize(sizeKey, size) {
+  const key = typeof sizeKey === "string" ? sizeKey.trim() : "";
+  if (!key || !size) return;
+  const width = Math.round(Number(size.width));
+  const height = Math.round(Number(size.height));
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 200 || height < 160) return;
+
+  const all = readAllSavedDialogSizes();
+  if (all[key] && all[key].width === width && all[key].height === height) return;
+  all[key] = { width, height, updatedAt: Date.now() };
+
+  try {
+    const serialized = JSON.stringify(all);
+    for (const storageKey of getDialogSizeStorageKeys()) {
+      globalThis.window?.localStorage?.setItem(storageKey, serialized);
+    }
+  } catch (_e) {
+    // ignore quota/private-mode errors
+  }
+
+  try {
+    if (game?.settings?.settings?.has(`${MODULE_ID}.${DIALOG_SIZE_SETTING}`)) {
+      game.settings.set(MODULE_ID, DIALOG_SIZE_SETTING, all).catch?.(() => {});
+    }
+  } catch (_e) {
+    // ignore
+  }
+}
+
+function clampDialogDimension(value, minVal, viewportSize) {
+  const pad = 24;
+  const maxVal = Math.max(minVal, Math.floor((Number(viewportSize) || 1080) - pad));
+  return Math.round(Math.min(Math.max(minVal, Number(value)), maxVal));
+}
 
 function extractIconClass(rawIcon) {
   if (!rawIcon || typeof rawIcon !== "string") return "";
@@ -30,6 +123,142 @@ function getCoriaDialogV2Class() {
       this._coriaRenderCb = typeof hooks.render === "function" ? hooks.render : null;
       this._coriaCloseCb = typeof hooks.close === "function" ? hooks.close : null;
       this._coriaCloseFired = false;
+      this._coriaPersistSizeKey =
+        v2Config?.window?.resizable && typeof hooks.persistSizeKey === "string" && hooks.persistSizeKey.trim()
+          ? hooks.persistSizeKey.trim()
+          : null;
+      this._coriaMinWidth = Number.isFinite(Number(hooks.minWidth)) ? Number(hooks.minWidth) : 320;
+      this._coriaMinHeight = Number.isFinite(Number(hooks.minHeight)) ? Number(hooks.minHeight) : 260;
+      this._coriaPersistReady = false;
+      this._coriaIsPointerResizing = false;
+      this._coriaSizeDirty = false;
+      this._coriaInitialSize = null;
+      this._coriaLastSize = null;
+      this._coriaResizeReleaseTimer = null;
+      this._coriaResizeCleanup = null;
+    }
+
+    _measureCoriaSize() {
+      const el = this.element;
+      if (this.minimized || el?.classList?.contains?.("minimized")) return null;
+      const rect = el && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+      const posW = Number(this.position?.width);
+      const posH = Number(this.position?.height);
+      const rectW = rect && rect.width > 0 ? rect.width : 0;
+      const rectH = rect && rect.height > 0 ? rect.height : 0;
+      const styleW = el?.style?.width && el.style.width.endsWith("px") ? parseFloat(el.style.width) : 0;
+      const styleH = el?.style?.height && el.style.height.endsWith("px") ? parseFloat(el.style.height) : 0;
+      const width = (Number.isFinite(posW) && posW > 0 ? posW : 0) || rectW || styleW;
+      const height = (Number.isFinite(posH) && posH > 0 ? posH : 0) || rectH || styleH;
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width < 200 || height < 160) return null;
+      return { width: Math.round(width), height: Math.round(height) };
+    }
+
+    _hasCoriaSizeChanged(measured) {
+      if (!measured) return false;
+      const init = this._coriaInitialSize;
+      if (!init) return false;
+      return Math.abs(measured.width - init.width) >= 2 || Math.abs(measured.height - init.height) >= 2;
+    }
+
+    _flushCoriaSavedSize() {
+      if (!this._coriaPersistSizeKey || !this._coriaSizeDirty) return;
+      const live = this._measureCoriaSize();
+      const chosen = live && (this._coriaIsPointerResizing || !this._coriaLastSize || this._hasCoriaSizeChanged(live))
+        ? live
+        : this._coriaLastSize;
+      if (!chosen) return;
+      const width = Math.max(this._coriaMinWidth, chosen.width);
+      const height = Math.max(this._coriaMinHeight, chosen.height);
+      this._coriaLastSize = { width, height };
+      this._coriaInitialSize = { width, height };
+      this._coriaSizeDirty = false;
+      writeSavedDialogSize(this._coriaPersistSizeKey, { width, height });
+    }
+
+    _cleanupCoriaResizeListeners() {
+      if (this._coriaResizeReleaseTimer) {
+        clearTimeout(this._coriaResizeReleaseTimer);
+        this._coriaResizeReleaseTimer = null;
+      }
+      if (typeof this._coriaResizeCleanup === "function") {
+        try {
+          this._coriaResizeCleanup();
+        } catch (_e) {}
+        this._coriaResizeCleanup = null;
+      }
+      this._coriaIsPointerResizing = false;
+    }
+
+    _bindCoriaResizePersistence(el) {
+      this._cleanupCoriaResizeListeners();
+      if (!this._coriaPersistSizeKey || !el) return;
+
+      const onPointerDown = (ev) => {
+        const target = ev.target instanceof Element ? ev.target : null;
+        if (!target || !target.closest(".window-resize-handle, [data-resize-handle]")) return;
+        this._coriaPersistReady = true;
+        this._coriaIsPointerResizing = true;
+        if (!this._coriaInitialSize) {
+          this._coriaInitialSize = this._measureCoriaSize();
+        }
+        if (this._coriaResizeReleaseTimer) {
+          clearTimeout(this._coriaResizeReleaseTimer);
+          this._coriaResizeReleaseTimer = null;
+        }
+      };
+
+      const onPointerUp = () => {
+        if (!this._coriaIsPointerResizing) return;
+        if (this._coriaResizeReleaseTimer) clearTimeout(this._coriaResizeReleaseTimer);
+        this._coriaResizeReleaseTimer = setTimeout(() => {
+          this._coriaResizeReleaseTimer = null;
+          const measured = this._measureCoriaSize();
+          if (measured && this._hasCoriaSizeChanged(measured)) {
+            this._coriaLastSize = measured;
+            this._coriaSizeDirty = true;
+          }
+          this._coriaIsPointerResizing = false;
+          this._flushCoriaSavedSize();
+        }, 120);
+      };
+
+      el.addEventListener("pointerdown", onPointerDown, true);
+      el.addEventListener("mousedown", onPointerDown, true);
+      window.addEventListener("pointerup", onPointerUp, true);
+      window.addEventListener("pointercancel", onPointerUp, true);
+      window.addEventListener("mouseup", onPointerUp, true);
+
+      this._coriaResizeCleanup = () => {
+        el.removeEventListener("pointerdown", onPointerDown, true);
+        el.removeEventListener("mousedown", onPointerDown, true);
+        window.removeEventListener("pointerup", onPointerUp, true);
+        window.removeEventListener("pointercancel", onPointerUp, true);
+        window.removeEventListener("mouseup", onPointerUp, true);
+      };
+
+      requestAnimationFrame(() => {
+        if (!this._coriaInitialSize) {
+          this._coriaInitialSize = this._measureCoriaSize();
+        }
+        this._coriaPersistReady = true;
+      });
+    }
+
+    setPosition(position) {
+      const resolved = super.setPosition(position);
+      if (this._coriaPersistSizeKey && this._coriaPersistReady && !this.minimized) {
+        const explicitW = position && position.width !== undefined && position.width !== "auto" && Number.isFinite(Number(position.width));
+        const explicitH = position && position.height !== undefined && position.height !== "auto" && Number.isFinite(Number(position.height));
+        if (this._coriaIsPointerResizing || explicitW || explicitH) {
+          const measured = this._measureCoriaSize();
+          if (measured && this._hasCoriaSizeChanged(measured)) {
+            this._coriaLastSize = measured;
+            this._coriaSizeDirty = true;
+          }
+        }
+      }
+      return resolved;
     }
 
     render(options = {}, _options = {}) {
@@ -66,6 +295,9 @@ function getCoriaDialogV2Class() {
             }
           } catch (_e) {}
         });
+        if (this._coriaPersistSizeKey) {
+          this._bindCoriaResizePersistence(el);
+        }
         if (this._coriaRenderCb) {
           try {
             this._coriaRenderCb(el);
@@ -76,7 +308,25 @@ function getCoriaDialogV2Class() {
       }
     }
 
+    async close(options = {}) {
+      if (this._coriaPersistSizeKey) {
+        const measured = this._measureCoriaSize();
+        if (measured && (this._coriaIsPointerResizing || this._coriaSizeDirty)) {
+          if (this._hasCoriaSizeChanged(measured)) {
+            this._coriaLastSize = measured;
+            this._coriaSizeDirty = true;
+          }
+        }
+        this._flushCoriaSavedSize();
+      }
+      return super.close(options);
+    }
+
     _onClose(options) {
+      if (this._coriaPersistSizeKey) {
+        this._flushCoriaSavedSize();
+        this._cleanupCoriaResizeListeners();
+      }
       super._onClose(options);
       if (this._coriaCloseCb && !this._coriaCloseFired) {
         this._coriaCloseFired = true;
@@ -145,8 +395,33 @@ export function createV2Dialog(data = {}, options = {}) {
   }
 
   const position = {};
-  if (options.width !== undefined && options.width !== null) position.width = options.width;
-  if (options.height !== undefined && options.height !== null) position.height = options.height;
+  const persistSizeKey =
+    options.resizable && typeof options.persistSizeKey === "string" && options.persistSizeKey.trim()
+      ? options.persistSizeKey.trim()
+      : null;
+  const minWidth = Number.isFinite(Number(options.minWidth)) ? Number(options.minWidth) : 320;
+  const minHeight = Number.isFinite(Number(options.minHeight)) ? Number(options.minHeight) : 260;
+  const vw = globalThis.window?.innerWidth || 1920;
+  const vh = globalThis.window?.innerHeight || 1080;
+  const savedSize = persistSizeKey ? readSavedDialogSize(persistSizeKey) : null;
+
+  if (savedSize) {
+    position.width = clampDialogDimension(savedSize.width, minWidth, vw);
+    position.height = clampDialogDimension(savedSize.height, minHeight, vh);
+  } else {
+    if (options.width !== undefined && options.width !== null) {
+      position.width =
+        typeof options.width === "number" && Number.isFinite(options.width)
+          ? clampDialogDimension(options.width, Math.min(minWidth, options.width), vw)
+          : options.width;
+    }
+    if (options.height !== undefined && options.height !== null) {
+      position.height =
+        typeof options.height === "number" && Number.isFinite(options.height)
+          ? clampDialogDimension(options.height, Math.min(minHeight, options.height), vh)
+          : options.height;
+    }
+  }
 
   const classes = Array.isArray(options.classes) ? [...options.classes] : [];
 
@@ -168,11 +443,12 @@ export function createV2Dialog(data = {}, options = {}) {
 
   return new DialogV2Cls(v2Config, {
     render: data.render,
-    close: data.close
+    close: data.close,
+    persistSizeKey,
+    minWidth,
+    minHeight
   });
 }
-
-const MODULE_ID = "altarion-aitusa";
 
 /**
  * Complete set of 5e Wizard spell names (lowercase) + Altarion's custom Wizard spells (`abjuration bulwark`,
