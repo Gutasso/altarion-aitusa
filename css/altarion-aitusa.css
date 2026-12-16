@@ -2978,6 +2978,12 @@
   color: #0f172a !important;
   font-weight: 700 !important;
   font-size: 0.78rem;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  box-sizing: border-box;
+  line-height: 1.35;
   text-shadow: none !important;
   -webkit-text-stroke: 0 !important;
 }
@@ -6760,6 +6766,32 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 .coria-shadow-chat-card .coria-shadow-chat-body {
   color: #E2D6EE !important;
+}
+
+.altarion-aitusa-ward-chat-tag.coria-shadow-chat-card .coria-summon-roll-breakdown,
+.coria-shadow-chat-card .coria-summon-roll-breakdown {
+  margin-top: 6px;
+  color: #E2D6EE !important;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.altarion-aitusa-ward-chat-tag.coria-shadow-chat-card .coria-summon-roll-breakdown i,
+.coria-shadow-chat-card .coria-summon-roll-breakdown i {
+  color: #CBB7DF !important;
+}
+
+.altarion-aitusa-ward-chat-tag.coria-shadow-chat-card .coria-summon-roll-breakdown code,
+.coria-shadow-chat-card .coria-summon-roll-breakdown code {
+  padding: 2px 6px;
+  background: rgba(75, 43, 102, 0.35) !important;
+  border: 1px solid rgba(156, 120, 189, 0.48) !important;
+  color: #F4EEFA !important;
+}
+
+.altarion-aitusa-ward-chat-tag.coria-shadow-chat-card .coria-summon-roll-breakdown .coria-summon-dmg-val,
+.coria-shadow-chat-card .coria-summon-roll-breakdown .coria-summon-dmg-val {
+  color: #F8F4FC !important;
 }
 
 .coria-shadow-chat-card .coria-min-card-btn-primary {
