@@ -943,10 +943,15 @@ Hooks.on("createChatMessage", async (message) => {
         speakerActor.system?.attributes?.spell?.dc ||
         8 + Number(speakerActor.system?.abilities?.int?.mod ?? 3) + Number(speakerActor.system?.attributes?.prof ?? 2);
 
-      await message.update({
+      const wardUpdate = {
         "flags.altarion-aitusa.ancestralWardActive": true,
         "flags.altarion-aitusa.ancestralWardDc": spellDc
-      });
+      };
+      if (game.user?.isGM || message.isOwner || message.isAuthor) {
+        await message.update(wardUpdate);
+      } else {
+        await AltarionAutomationManager.safeUpdateChatMessage?.(message, wardUpdate);
+      }
     }
   } catch (err) {
     console.warn("[Altarion & Aitusa] Error checking Ancestral Weapon chat message:", err);

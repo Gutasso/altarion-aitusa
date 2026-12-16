@@ -147,7 +147,7 @@ export class DragonScalingManager {
    * (Feature descriptions and activities are scaled directly via PlutoniumDataBridge.)
    */
   static async scaleAitusa(actor) {
-    if (!actor) return;
+    if (!actor || !actor.isOwner) return;
 
     const dragonClass = actor.items.find(
       i => i.type === "class" && (i.system.identifier === "dragon" || i.name.toLowerCase() === "dragon")
@@ -192,7 +192,7 @@ export class DragonScalingManager {
    * Apply trait scaling (Force Resistance at lvl 1+, Force Immunity at lvl 11+ via Draconic Body) to Altarion actor.
    */
   static async scaleAltarion(actor, riderLevel = null) {
-    if (!actor) return;
+    if (!actor || !actor.isOwner) return;
 
     if (riderLevel === null) {
       const drClass = actor.items.find(

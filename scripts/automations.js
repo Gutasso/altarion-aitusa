@@ -75,6 +75,7 @@ export class AltarionAutomationManager {
     this.registerEssenceHarvestEchoesGM();
     this.registerKyrionDarkVitalityHooks();
     this.registerConcentrationPopupWrapper();
+    this.registerDnd5eEffectApplyRelay();
 
     console.log("[Altarion & Aitusa] AltarionAutomationManager initialized.");
   }
@@ -1826,6 +1827,172 @@ export class AltarionAutomationManager {
     return result;
   }
 
+  /**
+   * Collect active attack-roll bonuses (and one-shot advantage sources) on a caster and summon
+   * so Kyrion's Shadows, Spiritual Weapon, and Tentacle of the Deeps inherit effects like
+   * Bless (+1d4), Bane (-1d4), Silvery Barbs advantage, Fated Step, and generic attack-bonus buffs
+   * without ever double-counting or leaking caster weapon/equipment enchantments onto summons.
+   */
+  static collectInheritedCasterAttackBonuses({
+    caster = null,
+    summonActor = null,
+    isMelee = true,
+    isSpell = false,
+    includeSummonOwn = true
+  } = {}) {
+    const result = {
+      exprs: [],
+      labels: [],
+      casterFlatNumericSum: 0,
+      advantageSources: []
+    };
+    const seenKeys = new Set();
+    const atkKey = `system.bonuses.${isMelee ? (isSpell ? "msak" : "mwak") : isSpell ? "rsak" : "rwak"}.attack`;
+
+    const hasBlessOnCaster = Boolean(caster && this.hasStatus(caster, "bless"));
+    const hasBlessOnSummon = Boolean(includeSummonOwn && summonActor && this.hasStatus(summonActor, "bless"));
+    if (hasBlessOnCaster || hasBlessOnSummon) {
+      result.exprs.push("+ 1d4");
+      result.labels.push("Bless (+1d4)");
+      seenKeys.add("status:bless");
+    }
+
+    const hasBaneOnCaster = Boolean(caster && this.hasStatus(caster, "bane"));
+    const hasBaneOnSummon = Boolean(includeSummonOwn && summonActor && this.hasStatus(summonActor, "bane"));
+    if (hasBaneOnCaster || hasBaneOnSummon) {
+      result.exprs.push("- 1d4");
+      result.labels.push("Bane (-1d4)");
+      seenKeys.add("status:bane");
+    }
+
+    if (includeSummonOwn && summonActor && this.hasStatus(summonActor, "silvery-barbs-advantage")) {
+      result.advantageSources.push({ actor: summonActor, statusId: "silvery-barbs-advantage", label: "Silvery Barbs" });
+    } else if (caster && this.hasStatus(caster, "silvery-barbs-advantage")) {
+      result.advantageSources.push({ actor: caster, statusId: "silvery-barbs-advantage", label: "Silvery Barbs" });
+    }
+    if (caster && this.isAltarion(caster) && this.hasStatus(caster, "fated-step")) {
+      result.advantageSources.push({ actor: caster, statusId: "fated-step", label: "Fated Step" });
+    }
+
+    const skipStatusIds = new Set(["bless", "bane", "hex", "hexblades-curse", "spirit-shroud", "resonant-strength"]);
+    const scanActorEffects = (srcActor, { isCasterSource = true, diceOnly = false } = {}) => {
+      if (!srcActor?.effects) return;
+      const rollData = srcActor.getRollData?.() || {};
+      for (const eff of srcActor.effects) {
+        if (!eff || eff.disabled || eff.isSuppressed) continue;
+        const fl = eff.flags?.["altarion-aitusa"] || {};
+        if (fl.statusId && skipStatusIds.has(fl.statusId)) continue;
+        if (fl.isBlessEffect || fl.isBaneEffect) continue;
+        if (eff.statuses && Array.from(eff.statuses).some(s => skipStatusIds.has(s))) continue;
+        const nameLow = String(eff.name || "").trim().toLowerCase();
+        if (nameLow === "bless" || nameLow.startsWith("bless (") || nameLow === "bane" || nameLow.startsWith("bane (")) {
+          continue;
+        }
+        if (isCasterSource && eff.origin && typeof fromUuidSync === "function") {
+          try {
+            const srcDoc = fromUuidSync(eff.origin);
+            if (srcDoc?.documentName === "Item" && (srcDoc.type === "weapon" || srcDoc.type === "equipment")) {
+              continue;
+            }
+          } catch (_e) {}
+        }
+        for (const ch of eff.changes || []) {
+          if (ch?.key !== atkKey) continue;
+          const rawVal = String(ch.value || "").trim();
+          if (!rawVal || rawVal === "0" || rawVal === "+0" || rawVal === "-0") continue;
+          const isNeg = rawVal.startsWith("-");
+          const unsigned = rawVal.replace(/^[+-]\s*/, "");
+          const replaced = Roll.replaceFormulaData(unsigned, rollData, { missing: "0", warn: false }).trim();
+          if (!replaced || replaced === "0") continue;
+          if (diceOnly && !/d\d+/i.test(replaced)) continue;
+          try {
+            if (!Roll.validate(replaced)) continue;
+          } catch (_e) {
+            continue;
+          }
+          const signed = isNeg ? `- ${replaced}` : `+ ${replaced}`;
+          const dedupeKey = `${fl.statusId || nameLow}:${signed.replace(/\s+/g, "").toLowerCase()}`;
+          if (seenKeys.has(dedupeKey)) continue;
+          seenKeys.add(dedupeKey);
+
+          result.exprs.push(signed);
+          const effLabel = String(eff.name || "Bônus").trim();
+          result.labels.push(`${effLabel} (${signed.replace(/\s+/g, "")})`);
+          if (isCasterSource && /^\d+(?:\.\d+)?$/.test(replaced)) {
+            result.casterFlatNumericSum += isNeg ? -Number(replaced) : Number(replaced);
+          }
+        }
+      }
+    };
+
+    scanActorEffects(caster, { isCasterSource: true, diceOnly: false });
+    if (includeSummonOwn && summonActor && summonActor.uuid !== caster?.uuid) {
+      // Only pull dice-based bonuses from summonActor itself since dnd5e's activity.labels.toHit already bakes in flat bonuses
+      scanActorEffects(summonActor, { isCasterSource: false, diceOnly: true });
+    }
+
+    return result;
+  }
+
+  /**
+   * Build and evaluate a summon attack D20Roll while properly passing `advantage` / `disadvantage` /
+   * `advantageMode` options so dnd5e 5.x's `D20Die#applyAdvantage()` does NOT reset `2d20kh`/`2d20kl` back to `1d20`.
+   */
+  static async rollSummonD20Attack({
+    effectiveRollMode = "normal",
+    critThreshold = 20,
+    modSign = "+ 0",
+    bonusExprs = [],
+    sitExpr = "",
+    cleanSit = "",
+    rollData = {},
+    label = "Ataque"
+  } = {}) {
+    const D20Cls = CONFIG.Dice?.D20Roll || null;
+    const advModeEnum = D20Cls?.ADV_MODE || { ADVANTAGE: 1, NORMAL: 0, DISADVANTAGE: -1 };
+    const isAdv = effectiveRollMode === "advantage";
+    const isDis = effectiveRollMode === "disadvantage";
+    const advantageMode = isAdv ? advModeEnum.ADVANTAGE : isDis ? advModeEnum.DISADVANTAGE : advModeEnum.NORMAL;
+    const d20Options = {
+      criticalSuccess: critThreshold,
+      advantage: isAdv,
+      disadvantage: isDis,
+      advantageMode
+    };
+    const plainD20Expr = isAdv ? "2d20kh" : isDis ? "2d20kl" : "1d20";
+    const extras = (Array.isArray(bonusExprs) ? bonusExprs : []).filter(Boolean);
+    const buildFormula = (useD20Cls, includeSit) =>
+      [useD20Cls ? "1d20" : plainD20Expr, modSign, ...extras, includeSit ? sitExpr : ""].filter(Boolean).join(" ");
+
+    const evalWithSit = async (includeSit) => {
+      if (D20Cls) {
+        try {
+          const r = new D20Cls(buildFormula(true, includeSit), rollData, d20Options);
+          await r.evaluate();
+          return r;
+        } catch (_d20Err) {
+          // Fall through to standard Roll
+        }
+      }
+      const r = new Roll(buildFormula(false, includeSit), rollData);
+      await r.evaluate();
+      return r;
+    };
+
+    try {
+      const roll = await evalWithSit(true);
+      return { roll, usedSitExpr: sitExpr };
+    } catch (_err) {
+      if (cleanSit) {
+        ui.notifications?.warn?.(
+          `[${label}] Bônus situacional inválido ("${cleanSit}") — rolando sem o bônus situacional.`
+        );
+      }
+      const roll = await evalWithSit(false);
+      return { roll, usedSitExpr: "" };
+    }
+  }
+
   static getEffectiveSpellSlotLevel(actor, item, usageConfig = null, message = null, activity = null) {
     const baseLevel = Math.max(0, Number(item?.system?.level ?? 0));
     if (activity?.consumption?.spellSlot === false) return baseLevel;
@@ -2434,6 +2601,159 @@ export class AltarionAutomationManager {
     return nextLock.then(() => result);
   }
 
+  static canUserUpdateMessage(message) {
+    return Boolean(
+      message &&
+        typeof message.update === "function" &&
+        (game.user?.isGM || message.isOwner || message.isAuthor || message.canUserModify?.(game.user, "update"))
+    );
+  }
+
+  /**
+   * Update a ChatMessage safely: directly when the current user has permission, or relayed to the active GM
+   * via socket for module-owned `content` / `rolls` / `flags.altarion-aitusa.*` updates (never throwing Permission Denied).
+   */
+  static async safeUpdateChatMessage(message, updateData, { allowGmRelay = true, _fromSocket = false } = {}) {
+    if (!message || !updateData || typeof updateData !== "object") return null;
+    if (this.canUserUpdateMessage(message)) {
+      try {
+        return await message.update(updateData);
+      } catch (err) {
+        console.warn("[Altarion & Aitusa] safeUpdateChatMessage failed:", err);
+        return null;
+      }
+    }
+    if (allowGmRelay && !_fromSocket && !game.user?.isGM && game.users?.activeGM && game.socket && message.id) {
+      game.socket.emit("module.altarion-aitusa", {
+        type: "coriaRelayUpdateChatMessage",
+        params: { messageId: message.id, updateData }
+      });
+    }
+    return null;
+  }
+
+  static async relayApplyTempHp(targetActor, amount) {
+    const amt = Math.max(0, Math.floor(Number(amount || 0)));
+    if (!targetActor || amt <= 0) return false;
+    if (targetActor.isOwner) {
+      if (typeof targetActor.applyTempHP === "function") {
+        await targetActor.applyTempHP(amt);
+      } else if (amt > Number(targetActor.system?.attributes?.hp?.temp ?? 0)) {
+        await targetActor.update(
+          { "system.attributes.hp.temp": amt },
+          { altarionBypassWard: true, coriaDamageReactionInternal: true, coriaDarkVitalityBypass: true }
+        );
+      }
+      return true;
+    }
+    if (!game.user?.isGM && game.users?.activeGM && game.socket) {
+      game.socket.emit("module.altarion-aitusa", {
+        type: "coriaApplyTempHp",
+        params: { targetUuid: targetActor.uuid, targetActorId: targetActor.id, amount: amt }
+      });
+      return true;
+    }
+    return false;
+  }
+
+  static async relayApplyDamage(targetActor, damages, options = {}) {
+    if (!targetActor || !Array.isArray(damages) || damages.length === 0) return false;
+    if (targetActor.isOwner) {
+      if (typeof targetActor.applyDamage === "function") {
+        await targetActor.applyDamage(damages, options);
+        return true;
+      }
+      return false;
+    }
+    if (!game.user?.isGM && game.users?.activeGM && game.socket) {
+      game.socket.emit("module.altarion-aitusa", {
+        type: "coriaRelayApplyDamage",
+        params: { targetUuid: targetActor.uuid, targetActorId: targetActor.id, damages, options }
+      });
+      return true;
+    }
+    return false;
+  }
+
+  static async relayRestoreActorVitals(targetActor, updateData, options = {}) {
+    if (!targetActor || !updateData || typeof updateData !== "object") return false;
+    if (targetActor.isOwner) {
+      await targetActor.update(updateData, options);
+      return true;
+    }
+    if (!game.user?.isGM && game.users?.activeGM && game.socket) {
+      game.socket.emit("module.altarion-aitusa", {
+        type: "coriaRelayRestoreActorVitals",
+        params: { targetUuid: targetActor.uuid, targetActorId: targetActor.id, updateData, options }
+      });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Wrap dnd5e's native `<effect-application>` chat-card Apply Effect handler so when a non-GM player
+   * clicks "Apply Effect" from their own spell/feature card onto an ally or enemy token they don't own
+   * (e.g. Silvery Barbs on Kyrion, Hold Person on a Goblin), the active GM applies it cleanly with full
+   * `dependentOn` / `origin` / `spellLevel` tracking instead of showing a Permission Denied error.
+   */
+  static registerDnd5eEffectApplyRelay() {
+    const wrap = () => {
+      const Cls =
+        (typeof customElements !== "undefined" ? customElements.get("effect-application") : null) ||
+        globalThis.dnd5e?.applications?.components?.EffectApplicationElement ||
+        null;
+      const proto = Cls?.prototype;
+      if (!proto || proto._coriaEffectApplyRelayWrapped || typeof proto._applyEffectToActor !== "function") return;
+      proto._coriaEffectApplyRelayWrapped = true;
+
+      const origApply = proto._applyEffectToActor;
+      proto._applyEffectToActor = async function (effect, actor) {
+        if (game.user?.isGM || !actor) {
+          return origApply.call(this, effect, actor);
+        }
+        const msg = this.chatMessage;
+        const assocActor = msg?.getAssociatedActor?.() || null;
+        const concentration = assocActor?.effects?.get?.(msg?.system?.concentration) || null;
+        const needsRelay = !actor.isOwner || Boolean(concentration && !concentration.isOwner);
+        if (!needsRelay) {
+          return origApply.call(this, effect, actor);
+        }
+        const ownsSource = Boolean(
+          msg?.isAuthor ||
+            assocActor?.isOwner ||
+            effect?.isOwner ||
+            msg?.getAssociatedItem?.()?.isOwner
+        );
+        if (!ownsSource) {
+          return origApply.call(this, effect, actor);
+        }
+        if (game.users?.activeGM && game.socket) {
+          game.socket.emit("module.altarion-aitusa", {
+            type: "coriaRelayDnd5eChatEffect",
+            params: {
+              messageId: msg?.id || "",
+              effectId: effect?.id || "",
+              effectUuid: effect?.uuid || "",
+              targetActorUuid: actor.uuid || "",
+              targetActorId: actor.id || "",
+              requestedBy: game.user?.name || ""
+            }
+          });
+          ui.notifications?.info?.(`[${effect?.name || "Efeito"}] Aplicado em ${actor.name}!`);
+          return null;
+        }
+        ui.notifications?.warn?.(
+          `Não foi possível aplicar "${effect?.name || "Efeito"}" em ${actor.name} porque o Mestre não está conectado.`
+        );
+        return null;
+      };
+    };
+
+    wrap();
+    Hooks.once("ready", wrap);
+  }
+
   /**
    * Safely delete one or more ActiveEffects from an Actor inside the per-actor lock,
    * re-verifying that every ID still exists on `actor.effects` right before sending the DB request
@@ -2443,11 +2763,21 @@ export class AltarionAutomationManager {
     if (!actor || !Array.isArray(ids) || ids.length === 0) return [];
     const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
     if (uniqueIds.length === 0) return [];
+    const { allowGmRelay = false, _fromSocket = false, ...deleteOpts } = options || {};
+    if (!actor.isOwner) {
+      if (allowGmRelay && !_fromSocket && !game.user?.isGM && game.users?.activeGM && game.socket && actor.uuid) {
+        game.socket.emit("module.altarion-aitusa", {
+          type: "coriaRelayDeleteActorEffects",
+          params: { actorUuid: actor.uuid, actorId: actor.id, ids: uniqueIds, options: deleteOpts }
+        });
+      }
+      return [];
+    }
     return this._withActorEffectLock(actor, async () => {
       const stillExistingIds = uniqueIds.filter(id => Boolean(actor.effects?.has?.(id)));
       if (stillExistingIds.length === 0) return [];
       try {
-        return await actor.deleteEmbeddedDocuments("ActiveEffect", stillExistingIds, options);
+        return await actor.deleteEmbeddedDocuments("ActiveEffect", stillExistingIds, deleteOpts);
       } catch (err) {
         const msg = String(err?.message || err || "");
         if (msg.includes("does not exist")) return [];
@@ -2456,8 +2786,17 @@ export class AltarionAutomationManager {
     });
   }
 
-  static async applyOrUpdateStatusEffect(actor, config) {
+  static async applyOrUpdateStatusEffect(actor, config, { allowGmRelay = false, _fromSocket = false } = {}) {
     if (!actor) return null;
+    if (!actor.isOwner) {
+      if (allowGmRelay && !_fromSocket && !game.user?.isGM && game.users?.activeGM && game.socket && actor.uuid) {
+        game.socket.emit("module.altarion-aitusa", {
+          type: "coriaRelayApplyStatusEffect",
+          params: { actorUuid: actor.uuid, actorId: actor.id, config }
+        });
+      }
+      return null;
+    }
     return this._withActorEffectLock(actor, () => this._applyOrUpdateStatusEffectImpl(actor, config));
   }
 
@@ -2585,12 +2924,22 @@ export class AltarionAutomationManager {
   }
 
   static async removeStatusEffect(actor, statusId, options = {}) {
-    if (!actor) return;
+    if (!actor || !statusId) return;
+    const { allowGmRelay = false, _fromSocket = false, ...restOpts } = options || {};
+    if (!actor.isOwner) {
+      if (allowGmRelay && !_fromSocket && !game.user?.isGM && game.users?.activeGM && game.socket && actor.uuid) {
+        game.socket.emit("module.altarion-aitusa", {
+          type: "coriaRelayRemoveStatusEffect",
+          params: { actorUuid: actor.uuid, actorId: actor.id, statusId, options: restOpts }
+        });
+      }
+      return;
+    }
     const ids = actor.effects
       .filter(e => this.doesEffectMatchStatusFamily(e, statusId))
       .map(e => e.id);
     if (ids.length > 0) {
-      await this.safeDeleteActorEffects(actor, ids, options);
+      await this.safeDeleteActorEffects(actor, ids, restOpts);
     }
   }
 
@@ -2743,9 +3092,11 @@ export class AltarionAutomationManager {
             effData.disabled = false;
             effData.transfer = false;
             effData.origin = item.uuid;
-            await targetActor.createEmbeddedDocuments("ActiveEffect", [effData], {
-              altarionLinkedMirror: true
-            });
+            if (targetActor.isOwner) {
+              await targetActor.createEmbeddedDocuments("ActiveEffect", [effData], {
+                altarionLinkedMirror: true
+              });
+            }
           }
         }
       }
@@ -2814,7 +3165,7 @@ export class AltarionAutomationManager {
         durationRounds,
         durationTurns,
         extraFlags: { isLinkedSpellEffect: true, spellId: item.id }
-      });
+      }, { allowGmRelay: true });
     }
   }
 
@@ -3457,7 +3808,7 @@ export class AltarionAutomationManager {
     Hooks.on("dnd5e.postUseActivity", async (activity, usageConfig, results) => {
       const item = activity?.item;
       const actor = item?.actor;
-      if (!item || !actor) return;
+      if (!item || !actor || !actor.isOwner) return;
 
       const itemNameLower = item.name?.trim().toLowerCase().replace(/’/g, "'");
       const spellDc =
@@ -3572,19 +3923,12 @@ export class AltarionAutomationManager {
               })
               .map(e => e.id);
             if (legacyAgathysEffIds.length > 0) {
-              await targetActor.deleteEmbeddedDocuments("ActiveEffect", legacyAgathysEffIds);
+              await this.safeDeleteActorEffects(targetActor, legacyAgathysEffIds, { allowGmRelay: true });
             }
           }
 
           // Apply 5 * Slot Level Temporary Hit Points immediately upon casting!
-          if (typeof targetActor.applyTempHP === "function") {
-            await targetActor.applyTempHP(tempHpAmount);
-          } else {
-            const curTemp = Number(targetActor.system?.attributes?.hp?.temp ?? 0);
-            if (tempHpAmount > curTemp) {
-              await targetActor.update({ "system.attributes.hp.temp": tempHpAmount }, { altarionBypassWard: true });
-            }
-          }
+          await this.relayApplyTempHp(targetActor, tempHpAmount);
 
           const effectDisplayName = isShadowArmor
             ? `Shadow Armor (${tempHpAmount} Necrotic Retaliation)`
@@ -3620,7 +3964,7 @@ export class AltarionAutomationManager {
               isLinkedCast: isLinked,
               awaitingInitialTempHpRoll: false
             }
-          });
+          }, { allowGmRelay: true });
         }
 
         const cardHtml = `
@@ -3688,7 +4032,7 @@ export class AltarionAutomationManager {
               durationHours,
               casterId: actor.id
             }
-          });
+          }, { allowGmRelay: true });
         }
 
         ui.notifications.info(
@@ -3697,9 +4041,9 @@ export class AltarionAutomationManager {
       }
 
       // 0b-2. Kyrion Shadow Extraction: Tag usage message so interactive Shadow Storage buttons appear in chat
-      if (this.isKyrion(actor) && itemNameLower === "shadow extraction" && results?.message?.update) {
+      if (this.isKyrion(actor) && itemNameLower === "shadow extraction" && results?.message) {
         try {
-          await results.message.update({
+          await this.safeUpdateChatMessage(results.message, {
             "flags.altarion-aitusa.kyrionShadowExtraction": {
               actorId: actor.id
             }
@@ -3941,7 +4285,7 @@ export class AltarionAutomationManager {
               intMod,
               riderLevel
             }
-          });
+          }, { allowGmRelay: true });
         }
       }
 
@@ -4007,7 +4351,7 @@ export class AltarionAutomationManager {
               durationRounds: 1,
               durationTurns: 1,
               expiresAtEndOfTurnOf: actor.id
-            });
+            }, { allowGmRelay: true });
           }
           if (targets.length > 0) {
             ui.notifications.info(
@@ -4049,7 +4393,7 @@ export class AltarionAutomationManager {
               durationRounds: 1,
               durationTurns: 1,
               expiresAtEndOfTurnOf: actor.id
-            });
+            }, { allowGmRelay: true });
           }
           ui.notifications.info(
             `[Transmuter's Echo] Granted +2 AC to ${recipients.map(r => r.name).join(" and ")}!`
@@ -4094,7 +4438,7 @@ export class AltarionAutomationManager {
           config.rolls[0].options ??= {};
           config.rolls[0].options.advantage = true;
         }
-        this.removeStatusEffect(actor, "silvery-barbs-advantage");
+        this.removeStatusEffect(actor, "silvery-barbs-advantage", { allowGmRelay: true });
         ui.notifications.info(`[Silvery Barbs] Advantage applied to ${actor.name}'s attack roll!`);
       }
 
@@ -4103,13 +4447,38 @@ export class AltarionAutomationManager {
           config.rolls[0].options ??= {};
           config.rolls[0].options.advantage = true;
         }
-        this.removeStatusEffect(actor, "fated-step");
+        this.removeStatusEffect(actor, "fated-step", { allowGmRelay: true });
         ui.notifications.info(`[Fated Step] Advantage applied to ${actor.name}'s attack roll!`);
+      }
+
+      // Inherit active attack-roll bonuses from owning caster when rolling a summon attack directly from its sheet
+      const atkSummonOwner = this.resolveSummonOwnerActor(actor);
+      if (atkSummonOwner && config.rolls?.[0]) {
+        const rawAtkType = String(
+          activity?.getActionType?.() || activity?.item?.system?.actionType || "mwak"
+        ).toLowerCase();
+        const isRangedSheet = rawAtkType === "rwak" || rawAtkType === "rsak" || activity?.attack?.type?.value === "ranged";
+        const isSpellSheet = rawAtkType === "msak" || rawAtkType === "rsak" || activity?.attack?.type?.classification === "spell";
+        const inhAtk = this.collectInheritedCasterAttackBonuses({
+          caster: atkSummonOwner,
+          summonActor: actor,
+          isMelee: !isRangedSheet,
+          isSpell: isSpellSheet,
+          includeSummonOwn: false
+        });
+        if (inhAtk.exprs.length > 0) {
+          config.rolls[0].parts ??= [];
+          for (const expr of inhAtk.exprs) {
+            if (expr === "+ 1d4" && this.hasStatus(actor, "bless")) continue;
+            if (expr === "- 1d4" && this.hasStatus(actor, "bane")) continue;
+            config.rolls[0].parts.push(expr.replace(/^\+\s*/, ""));
+          }
+        }
       }
 
       if (this.isAltarion(actor) && this.hasStatus(actor, "invisible")) {
         const eff = actor.effects.find(e => e.flags?.["altarion-aitusa"]?.isVeiledStepInvisibility);
-        if (eff) setTimeout(() => eff.delete(), 250);
+        if (eff && actor.isOwner) setTimeout(() => { if (actor.effects?.has?.(eff.id)) eff.delete(); }, 250);
       }
 
       // Blur: Force Disadvantage on attack rolls targeting a creature with active Blur status
@@ -4205,7 +4574,7 @@ export class AltarionAutomationManager {
           config.rolls[0].options ??= {};
           config.rolls[0].options.advantage = true;
         }
-        this.removeStatusEffect(actor, "silvery-barbs-advantage");
+        this.removeStatusEffect(actor, "silvery-barbs-advantage", { allowGmRelay: true });
         ui.notifications.info(`[Silvery Barbs] Advantage applied to ${actor.name}'s ability check!`);
       }
 
@@ -4214,7 +4583,7 @@ export class AltarionAutomationManager {
           config.rolls[0].options ??= {};
           config.rolls[0].options.advantage = true;
         }
-        this.removeStatusEffect(actor, "fated-step");
+        this.removeStatusEffect(actor, "fated-step", { allowGmRelay: true });
         ui.notifications.info(`[Fated Step] Advantage applied to ${actor.name}'s ability check!`);
       }
     });
@@ -4233,7 +4602,7 @@ export class AltarionAutomationManager {
           config.rolls[0].options ??= {};
           config.rolls[0].options.advantage = true;
         }
-        this.removeStatusEffect(actor, "silvery-barbs-advantage");
+        this.removeStatusEffect(actor, "silvery-barbs-advantage", { allowGmRelay: true });
         ui.notifications.info(`[Silvery Barbs] Advantage applied to ${actor.name}'s saving throw!`);
       }
 
@@ -4243,7 +4612,7 @@ export class AltarionAutomationManager {
           config.rolls[0].options ??= {};
           config.rolls[0].options.disadvantage = true;
         }
-        this.removeStatusEffect(actor, "weakening-step");
+        this.removeStatusEffect(actor, "weakening-step", { allowGmRelay: true });
         ui.notifications.info(`[Weakening Step] Disadvantage applied to ${actor.name}'s saving throw!`);
       }
 
@@ -4253,7 +4622,7 @@ export class AltarionAutomationManager {
           config.rolls[0].options ??= {};
           config.rolls[0].options.advantage = true;
         }
-        this.removeStatusEffect(actor, "fated-step");
+        this.removeStatusEffect(actor, "fated-step", { allowGmRelay: true });
         ui.notifications.info(`[Fated Step] Advantage applied to ${actor.name}'s saving throw!`);
       }
 
@@ -4448,7 +4817,7 @@ export class AltarionAutomationManager {
       // E. Remove Veiled Step invisibility if Altarion makes a damage roll
       if (this.isAltarion(actor) && this.hasStatus(actor, "invisible")) {
         const eff = actor.effects.find(e => e.flags?.["altarion-aitusa"]?.isVeiledStepInvisibility);
-        if (eff) setTimeout(() => eff.delete(), 250);
+        if (eff && actor.isOwner) setTimeout(() => { if (actor.effects?.has?.(eff.id)) eff.delete(); }, 250);
       }
 
       // E2. Kyrion Hexblade's Curse: Auto-enable +PB bonus damage on fast-forward & dialog damage rolls (including Kyrion's summoned shadows)
@@ -4674,7 +5043,7 @@ export class AltarionAutomationManager {
         const activity = subject;
         const item = activity?.item;
         const actor = activity?.actor || item?.actor;
-        if (!item || !actor || !rolls?.length) return;
+        if (!item || !actor || !actor.isOwner || !rolls?.length) return;
 
         const itemNameLower = item.name?.trim().toLowerCase().replace(/’/g, "'");
         const total = rolls.reduce((sum, r) => sum + Number(r.total || 0), 0);
@@ -4729,21 +5098,14 @@ export class AltarionAutomationManager {
 
           for (const targetActor of recipients) {
             const armEff = this.getRetaliatoryArmorEffect(targetActor);
-            if (armEff?.flags?.["altarion-aitusa"]?.awaitingInitialTempHpRoll) {
+            if (armEff?.flags?.["altarion-aitusa"]?.awaitingInitialTempHpRoll && targetActor.isOwner) {
               try {
                 await armEff.update({ "flags.altarion-aitusa.awaitingInitialTempHpRoll": false });
               } catch (_e) {
                 // ignore
               }
             }
-            if (typeof targetActor.applyTempHP === "function") {
-              await targetActor.applyTempHP(total);
-            } else {
-              const curTemp = Number(targetActor.system?.attributes?.hp?.temp ?? 0);
-              if (total > curTemp) {
-                await targetActor.update({ "system.attributes.hp.temp": total });
-              }
-            }
+            await this.relayApplyTempHp(targetActor, total);
           }
           ui.notifications.info(
             `[${item.name}] Automatically applied ${total} Temporary Hit Points to ${recipients.map(r => r.name).join(", ")}!`
@@ -4757,7 +5119,9 @@ export class AltarionAutomationManager {
             const maxHp = Number(
               targetActor.system?.attributes?.hp?.effectiveMax || targetActor.system?.attributes?.hp?.max || 1
             );
-            await targetActor.update({ "system.attributes.hp.value": Math.min(maxHp, curHp + total) });
+            await this.relayRestoreActorVitals(targetActor, {
+              "system.attributes.hp.value": Math.min(maxHp, curHp + total)
+            });
           }
           ui.notifications.info(
             `[${item.name} — Linked Casting] Restored ${total} Hit Points to ${recipientActors.map(r => r.name).join(" and ")}!`
@@ -4830,7 +5194,7 @@ export class AltarionAutomationManager {
         if (!originMatches && !nameMatches) return;
 
         const partner = this.isAltarion(parentActor) ? this.getAitusaActor() : this.getAltarionActor();
-        if (!partner) return;
+        if (!partner || !partner.isOwner) return;
 
         const alreadyOnPartner = partner.effects.some(
           e => !e.disabled && (e.name === effect.name || (effect.origin && e.origin === effect.origin))
@@ -5017,7 +5381,7 @@ export class AltarionAutomationManager {
       if (this.isAitusa(actor) && changed?.system?.abilities?.int) {
         const altarion = this.getAltarionActor();
         const intMod = Math.max(1, Number(actor.system?.abilities?.int?.mod ?? 3));
-        if (altarion && altarion.system?.resources?.secondary?.max !== intMod) {
+        if (altarion?.isOwner && altarion.system?.resources?.secondary?.max !== intMod) {
           await altarion.update({ "system.resources.secondary.max": intMod });
         }
       }
@@ -5152,7 +5516,7 @@ export class AltarionAutomationManager {
           // Case 1: Aitusa took damage while Ancestral Tether is active -> Reduce Altarion's HP by the same amount!
           if (this.isAitusa(actor) && this.hasStatus(actor, "ancestral-tether")) {
             const altarion = this.getAltarionActor();
-            if (altarion && this.hasStatus(altarion, "ancestral-tether")) {
+            if (altarion?.isOwner && this.hasStatus(altarion, "ancestral-tether")) {
               const altOldHp = Number(altarion.system?.attributes?.hp?.value ?? 0);
               const altNewHp = Math.max(0, altOldHp - hpDamageTaken);
               await altarion.update(
@@ -5195,23 +5559,36 @@ export class AltarionAutomationManager {
           if (wbEff) {
             const casterId = wbEff.flags?.["altarion-aitusa"]?.casterActorId;
             const casterActor = casterId ? game.actors?.get(casterId) : null;
-            if (casterActor && casterActor.id !== actor.id && casterActor.isOwner) {
-              const cTemp = Number(casterActor.system?.attributes?.hp?.temp ?? 0);
-              const cHp = Number(casterActor.system?.attributes?.hp?.value ?? 0);
-              const cTempLost = Math.min(cTemp, totalDamageTaken);
-              const cHpLost = Math.max(0, totalDamageTaken - cTempLost);
-              await casterActor.update(
-                {
-                  "system.attributes.hp.temp": Math.max(0, cTemp - cTempLost),
-                  "system.attributes.hp.value": Math.max(0, cHp - cHpLost)
-                },
-                { wardingBondTransfer: true, altarionTetherTransfer: true }
-              );
-              await this.postWardingBondDamageChatCard({
-                caster: casterActor,
-                target: actor,
-                damageTaken: totalDamageTaken
-              });
+            if (casterActor && casterActor.id !== actor.id) {
+              if (casterActor.isOwner) {
+                const cTemp = Number(casterActor.system?.attributes?.hp?.temp ?? 0);
+                const cHp = Number(casterActor.system?.attributes?.hp?.value ?? 0);
+                const cTempLost = Math.min(cTemp, totalDamageTaken);
+                const cHpLost = Math.max(0, totalDamageTaken - cTempLost);
+                await casterActor.update(
+                  {
+                    "system.attributes.hp.temp": Math.max(0, cTemp - cTempLost),
+                    "system.attributes.hp.value": Math.max(0, cHp - cHpLost)
+                  },
+                  { wardingBondTransfer: true, altarionTetherTransfer: true }
+                );
+                await this.postWardingBondDamageChatCard({
+                  caster: casterActor,
+                  target: actor,
+                  damageTaken: totalDamageTaken
+                });
+              } else if (!game.user?.isGM && game.socket && game.users?.activeGM) {
+                game.socket.emit("module.altarion-aitusa", {
+                  type: "coriaRelayWardingBondTransfer",
+                  params: {
+                    casterUuid: casterActor.uuid,
+                    casterActorId: casterActor.id,
+                    targetUuid: actor.uuid,
+                    targetActorId: actor.id,
+                    damageTaken: totalDamageTaken
+                  }
+                });
+              }
             }
           }
         }
@@ -5255,18 +5632,11 @@ export class AltarionAutomationManager {
         if (!options?.wardingBondCleanup) {
           if (flags.isWardingBondTargetEffect || statuses.has?.("warding-bond") || flags.statusId === "warding-bond") {
             const casterActor = flags.casterActorId ? game.actors?.get(flags.casterActorId) : null;
-            if (casterActor?.isOwner) {
-              const partnerIds = casterActor.effects
-                .filter(
-                  e =>
-                    e.flags?.["altarion-aitusa"]?.isWardingBondCasterEffect ||
-                    e.statuses?.has?.("warding-bond-caster") ||
-                    e.flags?.["altarion-aitusa"]?.statusId === "warding-bond-caster"
-                )
-                .map(e => e.id);
-              if (partnerIds.length > 0) {
-                await this.safeDeleteActorEffects(casterActor, partnerIds, { wardingBondCleanup: true });
-              }
+            if (casterActor) {
+              await this.removeStatusEffect(casterActor, "warding-bond-caster", {
+                wardingBondCleanup: true,
+                allowGmRelay: true
+              });
             }
           } else if (
             flags.isWardingBondCasterEffect ||
@@ -5274,18 +5644,11 @@ export class AltarionAutomationManager {
             flags.statusId === "warding-bond-caster"
           ) {
             const targetActor = flags.targetActorId ? game.actors?.get(flags.targetActorId) : null;
-            if (targetActor?.isOwner) {
-              const partnerIds = targetActor.effects
-                .filter(
-                  e =>
-                    e.flags?.["altarion-aitusa"]?.isWardingBondTargetEffect ||
-                    e.statuses?.has?.("warding-bond") ||
-                    e.flags?.["altarion-aitusa"]?.statusId === "warding-bond"
-                )
-                .map(e => e.id);
-              if (partnerIds.length > 0) {
-                await this.safeDeleteActorEffects(targetActor, partnerIds, { wardingBondCleanup: true });
-              }
+            if (targetActor) {
+              await this.removeStatusEffect(targetActor, "warding-bond", {
+                wardingBondCleanup: true,
+                allowGmRelay: true
+              });
             }
           }
         }
@@ -7826,7 +8189,7 @@ export class AltarionAutomationManager {
         casterName: actor.name,
         targetActorId: targetActor.id
       }
-    });
+    }, { allowGmRelay: true });
 
     await this.applyOrUpdateStatusEffect(actor, {
       statusId: "warding-bond-caster",
@@ -7902,12 +8265,8 @@ export class AltarionAutomationManager {
 
       const distFt = this.getTokenDistanceFt(casterTok, targetTok, positionOverrides);
       if (distFt !== null && distFt > 60) {
-        if (actor.isOwner) {
-          await this.removeStatusEffect(actor, "warding-bond");
-        }
-        if (casterActor.isOwner) {
-          await this.removeStatusEffect(casterActor, "warding-bond-caster");
-        }
+        await this.removeStatusEffect(actor, "warding-bond", { allowGmRelay: true });
+        await this.removeStatusEffect(casterActor, "warding-bond-caster", { allowGmRelay: true });
         const content = `
           <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
             <div class="altarion-ward-header">
@@ -9208,19 +9567,15 @@ export class AltarionAutomationManager {
     }
     if (!rollResult || typeof rollResult.total !== "number") return;
 
-    if (createdRollMsg?.update && !createdRollMsg.flags?.["altarion-aitusa"]?.linkedSaveCard) {
-      try {
-        await createdRollMsg.update({
-          "flags.altarion-aitusa.linkedSaveCard": {
-            cardMessageId: cardMessage.id,
-            targetKey,
-            cardType: cardState.cardType,
-            saveDc: spellDc
-          }
-        });
-      } catch (_e) {
-        // ignore
-      }
+    if (createdRollMsg && !createdRollMsg.flags?.["altarion-aitusa"]?.linkedSaveCard) {
+      await this.safeUpdateChatMessage(createdRollMsg, {
+        "flags.altarion-aitusa.linkedSaveCard": {
+          cardMessageId: cardMessage.id,
+          targetKey,
+          cardType: cardState.cardType,
+          saveDc: spellDc
+        }
+      });
     }
 
     const d20Term =
@@ -9340,7 +9695,7 @@ export class AltarionAutomationManager {
       }
     }
 
-    await cardMessage.update({
+    await this.safeUpdateChatMessage(cardMessage, {
       content: this.buildInteractiveSaveCardHtml(cardState, cardMessage.id),
       "flags.altarion-aitusa.interactiveSaveCard": cardState,
       ...(customDamageUpdate ? { "flags.altarion-aitusa.coriaCustomDamage": customDamageUpdate } : {})
@@ -9487,7 +9842,7 @@ export class AltarionAutomationManager {
       }
 
       // Sync The Moon's Frightened condition when a reroll/intervention flips the Wisdom Save outcome!
-      if (isResonantMoon && targetActor?.isOwner) {
+      if (isResonantMoon && targetActor) {
         if (!newSuccess) {
           const casterName = cardState.casterName || "Parva";
           await this.applyOrUpdateStatusEffect(targetActor, {
@@ -9504,9 +9859,9 @@ export class AltarionAutomationManager {
               isResonantMoonFrightened: true,
               casterActorId: cardState.casterActorId || ""
             }
-          });
+          }, { allowGmRelay: true });
         } else {
-          await this.removeStatusEffect(targetActor, "resonant-moon-frightened");
+          await this.removeStatusEffect(targetActor, "resonant-moon-frightened", { allowGmRelay: true });
         }
       }
 
@@ -9530,7 +9885,7 @@ export class AltarionAutomationManager {
         damageLayers: newDamageLayers
       };
     } else if (cardState.cardType === "ancestral-marking" || cardState.cardType === "ancestral-marking-eot") {
-      if (targetActor?.isOwner) {
+      if (targetActor) {
         if (!newSuccess) {
           await this.applyOrUpdateStatusEffect(targetActor, {
             statusId: "ancestral-marking",
@@ -9543,14 +9898,14 @@ export class AltarionAutomationManager {
               casterActorId: cardState.casterActorId,
               saveDc: spellDc
             }
-          });
+          }, { allowGmRelay: true });
         } else {
-          await this.removeStatusEffect(targetActor, "ancestral-marking");
+          await this.removeStatusEffect(targetActor, "ancestral-marking", { allowGmRelay: true });
         }
       }
     }
 
-    await cardMessage.update({
+    await this.safeUpdateChatMessage(cardMessage, {
       content: this.buildInteractiveSaveCardHtml(cardState, cardMessage.id),
       "flags.altarion-aitusa.interactiveSaveCard": cardState,
       ...(customDamageUpdate ? { "flags.altarion-aitusa.coriaCustomDamage": customDamageUpdate } : {})
@@ -9599,14 +9954,10 @@ export class AltarionAutomationManager {
     const prevTempHp = Number(defender.system?.attributes?.hp?.temp ?? 0);
 
     // 1. Apply the rolled Temporary HP to the protected creature
-    if (typeof defender.applyTempHP === "function") {
-      await defender.applyTempHP(rolledTempHp);
-    } else if (rolledTempHp > prevTempHp) {
-      await defender.update({ "system.attributes.hp.temp": rolledTempHp }, { altarionBypassWard: true });
-    }
+    await this.relayApplyTempHp(defender, rolledTempHp);
 
     // 2. Remove the Ancestral Shielding status effect now that an attack hit
-    await this.removeStatusEffect(defender, "ancestral-shielding");
+    await this.removeStatusEffect(defender, "ancestral-shielding", { allowGmRelay: true });
 
     // 3. Post chat card with Undo / Re-apply buttons (which also re-apply / remove the Ancestral Shielding status effect)
     const shieldCardContent = `
@@ -10308,19 +10659,21 @@ export class AltarionAutomationManager {
           const defId = shUndoBtn.getAttribute("data-defender-id") || "";
           const prevTemp = Math.max(0, Number(shUndoBtn.getAttribute("data-prev-temp") || 0));
           const defActor = await this.resolveActorFromUuidOrId(defUuid, defId);
-          if (!defActor || !defActor.isOwner) {
-            ui.notifications.warn("[Ancestral Shielding] Only the owner or GM can undo Temporary HP.");
-            return;
-          }
-
           const altarion =
             (shUndoBtn.getAttribute("data-caster-id") && game.actors?.get(shUndoBtn.getAttribute("data-caster-id"))) ||
             this.getAltarionActor();
+          const canOperateShield = Boolean(
+            defActor && (game.user?.isGM || defActor.isOwner || (altarion?.isOwner && game.users?.activeGM))
+          );
+          if (!canOperateShield) {
+            ui.notifications.warn("[Ancestral Shielding] Apenas o Mestre ou o dono da ficha pode desfazer.");
+            return;
+          }
           const intMod = Number(shUndoBtn.getAttribute("data-int-mod") ?? altarion?.system?.abilities?.int?.mod ?? 3);
           const acBonus = Math.max(1, Number(shUndoBtn.getAttribute("data-ac-bonus") || Math.ceil(intMod / 2)));
           const riderLevel = Number(shUndoBtn.getAttribute("data-rider-level") || this.getRiderLevel(altarion) || 4);
 
-          await defActor.update({ "system.attributes.hp.temp": prevTemp }, { altarionBypassWard: true });
+          await this.relayRestoreActorVitals(defActor, { "system.attributes.hp.temp": prevTemp }, { altarionBypassWard: true });
           await this.applyOrUpdateStatusEffect(defActor, {
             statusId: "ancestral-shielding",
             name: `Ancestral Shielding (+${acBonus} AC)`,
@@ -10344,7 +10697,7 @@ export class AltarionAutomationManager {
               intMod,
               riderLevel
             }
-          });
+          }, { allowGmRelay: true });
 
           shUndoBtn.disabled = true;
           shUndoBtn.innerHTML = `<i class="fas fa-check"></i> Undone (+${acBonus} AC Restored)`;
@@ -10369,16 +10722,15 @@ export class AltarionAutomationManager {
           const rolledTemp = Math.max(1, Number(shReapplyBtn.getAttribute("data-rolled-temp") || 1));
           const acBonus = Math.max(1, Number(shReapplyBtn.getAttribute("data-ac-bonus") || 2));
           const defActor = await this.resolveActorFromUuidOrId(defUuid, defId);
-          if (!defActor || !defActor.isOwner) {
-            ui.notifications.warn("[Ancestral Shielding] Only the owner or GM can re-apply Temporary HP.");
+          const altarionRe =
+            (shReapplyBtn.getAttribute("data-caster-id") && game.actors?.get(shReapplyBtn.getAttribute("data-caster-id"))) ||
+            this.getAltarionActor();
+          if (!defActor || (!game.user?.isGM && !defActor.isOwner && !(altarionRe?.isOwner && game.users?.activeGM))) {
+            ui.notifications.warn("[Ancestral Shielding] Apenas o Mestre ou o dono da ficha pode reaplicar.");
             return;
           }
-          if (typeof defActor.applyTempHP === "function") {
-            await defActor.applyTempHP(rolledTemp);
-          } else {
-            await defActor.update({ "system.attributes.hp.temp": rolledTemp }, { altarionBypassWard: true });
-          }
-          await this.removeStatusEffect(defActor, "ancestral-shielding");
+          await this.relayApplyTempHp(defActor, rolledTemp);
+          await this.removeStatusEffect(defActor, "ancestral-shielding", { allowGmRelay: true });
 
           const row = shReapplyBtn.closest(".altarion-arcane-armor-btn-row") || rootEl;
           const undoBtn = row.querySelector(".altarion-shielding-undo-btn");
@@ -11032,6 +11384,117 @@ export class AltarionAutomationManager {
                 requestedBy: p.requestedBy || "",
                 requestedByUserId: p.requestedByUserId || ""
               });
+            }
+          } else if (payload?.type === "coriaRelayApplyStatusEffect") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId(p.actorUuid, p.actorId);
+            if (targetActor?.isOwner && p.config) {
+              await this.applyOrUpdateStatusEffect(targetActor, p.config, { _fromSocket: true });
+            }
+          } else if (payload?.type === "coriaRelayRemoveStatusEffect") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId(p.actorUuid, p.actorId);
+            if (targetActor?.isOwner && p.statusId) {
+              await this.removeStatusEffect(targetActor, p.statusId, { ...(p.options || {}), _fromSocket: true });
+            }
+          } else if (payload?.type === "coriaRelayDeleteActorEffects") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId(p.actorUuid, p.actorId);
+            if (targetActor?.isOwner && Array.isArray(p.ids) && p.ids.length > 0) {
+              await this.safeDeleteActorEffects(targetActor, p.ids, { ...(p.options || {}), _fromSocket: true });
+            }
+          } else if (payload?.type === "coriaRelayUpdateChatMessage") {
+            const p = payload.params || {};
+            const msg = p.messageId ? game.messages?.get(p.messageId) : null;
+            if (msg && p.updateData && typeof p.updateData === "object") {
+              const safeEntries = Object.entries(p.updateData).filter(
+                ([k]) => k === "content" || k === "rolls" || k === "flags.altarion-aitusa" || k.startsWith("flags.altarion-aitusa.")
+              );
+              if (safeEntries.length > 0) {
+                await msg.update(Object.fromEntries(safeEntries));
+              }
+            }
+          } else if (payload?.type === "coriaRelayApplyDamage") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId(p.targetUuid, p.targetActorId);
+            if (targetActor?.isOwner && Array.isArray(p.damages) && p.damages.length > 0) {
+              if (typeof targetActor.applyDamage === "function") {
+                await targetActor.applyDamage(p.damages, p.options || {});
+              }
+            }
+          } else if (payload?.type === "coriaRelayRestoreActorVitals") {
+            const p = payload.params || {};
+            const targetActor = await this.resolveActorFromUuidOrId(p.targetUuid, p.targetActorId);
+            if (targetActor?.isOwner && p.updateData && typeof p.updateData === "object") {
+              const allowed = new Set([
+                "system.attributes.hp.value",
+                "system.attributes.hp.temp",
+                "system.attributes.hp.tempmax",
+                "system.resources.tertiary.value"
+              ]);
+              const safeEntries = Object.entries(p.updateData).filter(([k]) => allowed.has(k));
+              if (safeEntries.length > 0) {
+                await targetActor.update(Object.fromEntries(safeEntries), p.options || {});
+              }
+            }
+          } else if (payload?.type === "coriaRelayWardingBondTransfer") {
+            const p = payload.params || {};
+            const dmg = Math.max(0, Number(p.damageTaken || 0));
+            const casterActor = await this.resolveActorFromUuidOrId(p.casterUuid, p.casterActorId);
+            const targetActor = await this.resolveActorFromUuidOrId(p.targetUuid, p.targetActorId);
+            if (casterActor?.isOwner && targetActor && dmg > 0 && casterActor.id !== targetActor.id) {
+              const cTemp = Number(casterActor.system?.attributes?.hp?.temp ?? 0);
+              const cHp = Number(casterActor.system?.attributes?.hp?.value ?? 0);
+              const cTempLost = Math.min(cTemp, dmg);
+              const cHpLost = Math.max(0, dmg - cTempLost);
+              await casterActor.update(
+                {
+                  "system.attributes.hp.temp": Math.max(0, cTemp - cTempLost),
+                  "system.attributes.hp.value": Math.max(0, cHp - cHpLost)
+                },
+                { wardingBondTransfer: true, altarionTetherTransfer: true }
+              );
+              await this.postWardingBondDamageChatCard({ caster: casterActor, target: targetActor, damageTaken: dmg });
+            }
+          } else if (payload?.type === "coriaRelayDnd5eChatEffect") {
+            const p = payload.params || {};
+            const msg = p.messageId ? game.messages?.get(p.messageId) : null;
+            const targetActor = await this.resolveActorFromUuidOrId(p.targetActorUuid, p.targetActorId);
+            if (targetActor?.isOwner) {
+              let effect = p.effectId ? msg?.getAssociatedItem?.()?.effects?.get?.(p.effectId) : null;
+              if (!effect && p.effectUuid) {
+                try {
+                  effect = (await fromUuid(p.effectUuid)) || null;
+                } catch (_e) {}
+              }
+              if (effect) {
+                const concentration = msg?.getAssociatedActor?.()?.effects?.get?.(msg?.system?.concentration) || null;
+                const origin = concentration ?? effect;
+                const effectFlags = {
+                  flags: {
+                    dnd5e: {
+                      dependentOn: origin.uuid,
+                      scaling: msg?.system?.scaling,
+                      spellLevel: msg?.system?.spellLevel
+                    }
+                  }
+                };
+                const existingEffect = targetActor.effects?.find(e => e.origin === origin.uuid);
+                if (existingEffect) {
+                  const initDur =
+                    typeof effect.constructor?.getInitialDuration === "function"
+                      ? effect.constructor.getInitialDuration()
+                      : {};
+                  await existingEffect.update(foundry.utils.mergeObject({ ...initDur, disabled: false }, effectFlags));
+                } else {
+                  const effectData = foundry.utils.mergeObject(
+                    { ...effect.toObject(), disabled: false, transfer: false, origin: origin.uuid },
+                    effectFlags
+                  );
+                  delete effectData._id;
+                  await ActiveEffect.implementation.create(effectData, { parent: targetActor });
+                }
+              }
             }
           } else if (payload?.type === "coriaSpawnSummonToken") {
             await this._gmSpawnSummonedTokenPayload(payload.params || {});
@@ -11720,10 +12183,31 @@ export class AltarionAutomationManager {
     }
     const abilLabel = abilKey === "int" ? "INT" : abilKey === "wis" ? "WIS" : "CHA";
     const abilMod = Number(caster.system?.abilities?.[abilKey]?.mod ?? 3);
-    const msakBonus =
-      Number(caster.system?.bonuses?.msak?.attack || caster.system?.bonuses?.rsak?.attack || 0) || 0;
+    const inheritedAtkPreview = this.collectInheritedCasterAttackBonuses({
+      caster,
+      summonActor: summonToken?.actor || null,
+      isMelee: true,
+      isSpell: true
+    });
+    const rawSpellBonusStr = String(
+      caster.system?.bonuses?.msak?.attack ?? caster.system?.bonuses?.rsak?.attack ?? ""
+    ).trim();
+    const isRawSpellBonusNumeric = /^[+-]?\d+(?:\.\d+)?$/.test(rawSpellBonusStr);
+    const msakBonus = isRawSpellBonusNumeric
+      ? Number(rawSpellBonusStr) - Number(inheritedAtkPreview.casterFlatNumericSum || 0)
+      : 0;
     const spellAttackMod = abilMod + prof + msakBonus;
     const spellAttackModStr = spellAttackMod >= 0 ? `+${spellAttackMod}` : `${spellAttackMod}`;
+    const previewBonusTags = [
+      ...inheritedAtkPreview.labels,
+      ...inheritedAtkPreview.advantageSources.map(s => `${s.label} (Vantagem)`)
+    ];
+    const inheritedAtkBannerHtml =
+      previewBonusTags.length > 0
+        ? `<div class="coria-summon-sub" style="font-size: 0.74rem; color: #86efac; margin-top: 3px;">
+             <i class="fas fa-sparkles"></i> Bônus ativos de ${foundry.utils.escapeHTML(caster.name)}: <strong>${foundry.utils.escapeHTML(previewBonusTags.join(", "))}</strong>
+           </div>`
+        : "";
 
     const initialSlotLvl = isSpiritualWeapon ? Math.max(2, Number(summonData.slotLevel || 2)) : 1;
     const warlockCls = caster.items?.find(i => i.type === "class" && i.system?.identifier === "warlock");
@@ -11863,6 +12347,7 @@ export class AltarionAutomationManager {
                        </div>`
                     : ""
                 }
+                ${inheritedAtkBannerHtml}
               </div>
             </div>
 
@@ -12028,25 +12513,32 @@ export class AltarionAutomationManager {
       }
     }
 
-    // Apply Blur Disadvantage automatically on summon spell attacks unless caster ignores Blur
-    let effectiveRollMode = rollMode;
-    if (
-      effectiveRollMode === "normal" &&
-      this.hasStatus(targetCand.actor, "blur") &&
-      !this.getActorBlurImmunityReason(caster)
-    ) {
-      effectiveRollMode = "disadvantage";
+    // Collect inherited caster attack bonuses & one-shot advantage sources (Bless, Bane, Silvery Barbs, etc.)
+    const inheritedAtk = this.collectInheritedCasterAttackBonuses({
+      caster,
+      summonActor: summonToken?.actor || null,
+      isMelee: true,
+      isSpell: true
+    });
+
+    // Resolve Advantage / Disadvantage (including Blur & Silvery Barbs / Fated Step)
+    let hasAdv = rollMode === "advantage";
+    let hasDis = rollMode === "disadvantage";
+    if (this.hasStatus(targetCand.actor, "blur") && !this.getActorBlurImmunityReason(caster)) {
+      hasDis = true;
       ui.notifications?.info?.(
         `[Blur] ${targetCand.actor.name} está borrado (Blur) — Desvantagem aplicada ao ataque de ${tokenName}!`
       );
     }
-
-    const d20Expr =
-      effectiveRollMode === "advantage"
-        ? "2d20kh"
-        : effectiveRollMode === "disadvantage"
-          ? "2d20kl"
-          : "1d20";
+    if (!hasAdv && inheritedAtk.advantageSources.length > 0) {
+      const advSrc = inheritedAtk.advantageSources[0];
+      hasAdv = true;
+      await this.removeStatusEffect(advSrc.actor, advSrc.statusId, { allowGmRelay: true });
+      ui.notifications?.info?.(
+        `[${advSrc.label}] Vantagem aplicada ao ataque de ${tokenName}!`
+      );
+    }
+    const effectiveRollMode = hasAdv && !hasDis ? "advantage" : hasDis && !hasAdv ? "disadvantage" : "normal";
     const modSign = spellAttackMod >= 0 ? `+ ${spellAttackMod}` : `- ${Math.abs(spellAttackMod)}`;
 
     let sitExpr = "";
@@ -12054,7 +12546,6 @@ export class AltarionAutomationManager {
     if (cleanSit) {
       sitExpr = /^[+-]/.test(cleanSit) ? cleanSit : `+ ${cleanSit}`;
     }
-    const blessExpr = this.hasStatus(caster, "bless") ? "+ 1d4" : "";
 
     const inherited = this.collectInheritedCasterDamageBonuses({
       caster,
@@ -12067,25 +12558,18 @@ export class AltarionAutomationManager {
     });
     const critThreshold = inherited.critThreshold;
 
-    const baseFormula = `${d20Expr} ${modSign}`;
-    const fullFormula = [baseFormula, blessExpr, sitExpr].filter(Boolean).join(" ");
-    const FormulaClass = CONFIG.Dice?.D20Roll || Roll;
-    let atkRoll = null;
-    try {
-      atkRoll = await new FormulaClass(fullFormula, caster.getRollData?.() || {}, {
-        criticalSuccess: critThreshold
-      }).evaluate();
-    } catch (_e) {
-      try {
-        atkRoll = await new Roll(fullFormula, caster.getRollData?.() || {}).evaluate();
-      } catch (_e2) {
-        ui.notifications?.warn?.(
-          `[${tokenName}] Bônus situacional inválido ("${cleanSit}") — rolando sem o bônus situacional.`
-        );
-        atkRoll = await new FormulaClass(baseFormula, {}, { criticalSuccess: critThreshold }).evaluate();
-        sitExpr = "";
-      }
-    }
+    const rollRes = await this.rollSummonD20Attack({
+      effectiveRollMode,
+      critThreshold,
+      modSign,
+      bonusExprs: inheritedAtk.exprs,
+      sitExpr,
+      cleanSit,
+      rollData: caster.getRollData?.() || {},
+      label: tokenName
+    });
+    const atkRoll = rollRes.roll;
+    sitExpr = rollRes.usedSitExpr;
 
     const d20Term =
       atkRoll.terms?.find(t => t?.faces === 20) ||
@@ -12151,12 +12635,12 @@ export class AltarionAutomationManager {
       flavor: `<strong>${foundry.utils.escapeHTML(tokenName)} — Melee Spell Attack</strong> vs <strong>${foundry.utils.escapeHTML(
         targetCand.name
       )}</strong>${
-        rollMode === "advantage"
-          ? " (Advantage)"
-          : rollMode === "disadvantage"
-            ? " (Disadvantage)"
+        effectiveRollMode === "advantage"
+          ? " (Vantagem)"
+          : effectiveRollMode === "disadvantage"
+            ? " (Desvantagem)"
             : ""
-      }${sitExpr ? ` <em>[Bonus: ${foundry.utils.escapeHTML(sitExpr)}]</em>` : ""}`,
+      }${inheritedAtk.labels.length ? ` <em>[${foundry.utils.escapeHTML(inheritedAtk.labels.join(", "))}]</em>` : ""}${sitExpr ? ` <em>[Bônus: ${foundry.utils.escapeHTML(sitExpr)}]</em>` : ""}`,
       flags: {
         dnd5e: {
           roll: {
@@ -13802,11 +14286,23 @@ export class AltarionAutomationManager {
         const nextThreshold = remainingCopies >= 3 ? 6 : remainingCopies === 2 ? 8 : 11;
         const copyLabel = remainingCopies === 1 ? "1 Cópia" : `${remainingCopies} Cópias`;
         try {
-          await miEff.update({
-            name: `Mirror Image (${copyLabel})`,
-            description: `<p><strong>Mirror Image (${copyLabel} ativa${remainingCopies === 1 ? "" : "s"}):</strong> Quando uma criatura atacar você, rola-se automaticamente <strong>1d20</strong>. Com <strong>${copyLabel}</strong>, um resultado <strong>${nextThreshold}+</strong> redireciona o ataque para uma cópia (<strong>CA ${dupAc}</strong> = 10 ${dexModStr} DES). Se o ataque acertar a cópia, ela é destruída.</p>`,
-            "flags.altarion-aitusa.copies": remainingCopies
-          });
+          if (defender.isOwner) {
+            await miEff.update({
+              name: `Mirror Image (${copyLabel})`,
+              description: `<p><strong>Mirror Image (${copyLabel} ativa${remainingCopies === 1 ? "" : "s"}):</strong> Quando uma criatura atacar você, rola-se automaticamente <strong>1d20</strong>. Com <strong>${copyLabel}</strong>, um resultado <strong>${nextThreshold}+</strong> redireciona o ataque para uma cópia (<strong>CA ${dupAc}</strong> = 10 ${dexModStr} DES). Se o ataque acertar a cópia, ela é destruída.</p>`,
+              "flags.altarion-aitusa.copies": remainingCopies
+            });
+          } else {
+            await this.applyOrUpdateStatusEffect(defender, {
+              statusId: "mirror-image",
+              name: `Mirror Image (${copyLabel})`,
+              img: miEff.img,
+              description: `<p><strong>Mirror Image (${copyLabel} ativa${remainingCopies === 1 ? "" : "s"}):</strong> Quando uma criatura atacar você, rola-se automaticamente <strong>1d20</strong>. Com <strong>${copyLabel}</strong>, um resultado <strong>${nextThreshold}+</strong> redireciona o ataque para uma cópia (<strong>CA ${dupAc}</strong> = 10 ${dexModStr} DES). Se o ataque acertar a cópia, ela é destruída.</p>`,
+              durationSeconds: 60,
+              durationRounds: 10,
+              extraFlags: { ...(miEff.flags?.["altarion-aitusa"] || {}), isMirrorImageEffect: true, copies: remainingCopies }
+            }, { allowGmRelay: true });
+          }
         } catch (_e) {
           // ignore
         }
@@ -13826,7 +14322,7 @@ export class AltarionAutomationManager {
           }
         });
       } else {
-        await this.safeDeleteActorEffects(defender, [miEff.id]);
+        await this.safeDeleteActorEffects(defender, [miEff.id], { allowGmRelay: true });
 
         await this.sendMinimalistFeatureCard(defender, {
           icon: "fa-clone",
@@ -15063,7 +15559,7 @@ export class AltarionAutomationManager {
               upgradePayload[`system.activities.-=${oldId}`] = null;
             }
           }
-          await item.update(upgradePayload);
+          if (item.isOwner) await item.update(upgradePayload);
         }
       }
     } catch (_e) {
@@ -15439,7 +15935,7 @@ export class AltarionAutomationManager {
 
     // 1. Remove the status effect immediately so the spell ends upon detonation
     try {
-      await this.safeDeleteActorEffects(targetActor, [effect.id]);
+      await this.safeDeleteActorEffects(targetActor, [effect.id], { allowGmRelay: true });
     } catch (_e) {}
 
     // 2. Roll movement damage automatically (+ Dice So Nice 3D roll)

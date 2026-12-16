@@ -249,7 +249,7 @@ export class CoriaResonantArcana {
             const sourceName = btn.getAttribute("data-source-name") || "the caster";
             const AM = globalThis.AltarionAutomationManager;
             const targetActor = await AM?.resolveActorFromUuidOrId?.(targetUuid, targetActorId);
-            if (!targetActor || !targetActor.isOwner) {
+            if (!targetActor || (!game.user?.isGM && !targetActor.isOwner && !game.users?.activeGM)) {
               ui.notifications?.warn?.("Apenas o Mestre ou o dono da criatura pode aplicar este efeito.");
               return;
             }
@@ -476,7 +476,7 @@ export class CoriaResonantArcana {
         isHierophantIllusionImmunity: true,
         illusionSourceName: sourceName
       }
-    });
+    }, { allowGmRelay: true });
   }
 
   static async executeHierophantReaction({
@@ -580,7 +580,7 @@ export class CoriaResonantArcana {
     let fallbackBtnHtml = "";
 
     if (succeeded) {
-      if (targetActor?.isOwner) {
+      if (targetActor && (targetActor.isOwner || game.users?.activeGM)) {
         await this.applyHierophantIllusionImmunity(targetActor, spellSource || "the spellcaster");
         immunityLine = `<br>&bull; <strong class="coria-hl-success">Save Succeeded!</strong> Applied <strong>1-minute Illusion Immunity</strong> against illusions created by <strong>${foundry.utils.escapeHTML(spellSource)}</strong>!`;
       } else {

@@ -281,6 +281,23 @@ export class CoriaRollLedger {
     return next;
   }
 
+  static async _safeUpdateMessage(msg, updateData) {
+    if (!msg || !updateData) return null;
+    const AM = globalThis.AltarionAutomationManager;
+    if (typeof AM?.safeUpdateChatMessage === "function") {
+      return AM.safeUpdateChatMessage(msg, updateData);
+    }
+    if (!game.user?.isGM && !msg.isOwner && !msg.isAuthor && !msg.canUserModify?.(game.user, "update")) {
+      return null;
+    }
+    try {
+      return await msg.update(updateData);
+    } catch (err) {
+      console.warn("[CoriaRollLedger] Could not update ChatMessage:", err);
+      return null;
+    }
+  }
+
   static async _applyRollInterventionImpl(params = {}) {
     const {
       rollMessageId = "",
@@ -309,13 +326,36 @@ export class CoriaRollLedger {
       }
     }
 
-    // If a non-GM player triggered an intervention on a roll message or actor they don't own, delegate to active GM via socket
+    const linkedCardInfo = rollMessage?.flags?.[MODULE_ID]?.linkedSaveCard || {};
+    const resolvedCardMsgId = cardMessageId || linkedCardInfo.cardMessageId || "";
+    const resolvedTargetKey = targetKey || linkedCardInfo.targetKey || "";
+
+    // If a non-GM player triggered an intervention on a roll message, linked card, or actor they don't own, delegate to active GM via socket
     if (!_fromSocket && !game.user?.isGM && game.users?.activeGM && game.socket) {
-      const canModifyRollMsg = !rollMessage || Boolean(rollMessage.canUserModify?.(game.user, "update") || rollMessage.isAuthor);
+      const canModifyRollMsg = !rollMessage || Boolean(rollMessage.canUserModify?.(game.user, "update") || rollMessage.isAuthor || rollMessage.isOwner);
       const ledger = rollMessage?.flags?.[MODULE_ID]?.rollLedger;
-      const ledgerActor = ledger?.actorId ? game.actors?.get(ledger.actorId) : null;
+      const ledgerActor = ledger?.actorUuid
+        ? (fromUuidSync?.(ledger.actorUuid) || null)
+        : ledger?.actorId
+          ? game.actors?.get(ledger.actorId)
+          : null;
       const canModifyLedgerActor = !ledgerActor || Boolean(ledgerActor.isOwner);
-      if (!canModifyRollMsg || !canModifyLedgerActor) {
+      const cardMsg = resolvedCardMsgId ? game.messages?.get(resolvedCardMsgId) : null;
+      const canModifyCardMsg = !cardMsg || Boolean(cardMsg.canUserModify?.(game.user, "update") || cardMsg.isAuthor || cardMsg.isOwner);
+      const cardTarget = cardMsg && resolvedTargetKey ? cardMsg.flags?.[MODULE_ID]?.interactiveSaveCard?.targets?.[resolvedTargetKey] : null;
+      const cardTargetActor = cardTarget?.targetUuid
+        ? (fromUuidSync?.(cardTarget.targetUuid) || null)
+        : cardTarget?.targetActorId
+          ? game.actors?.get(cardTarget.targetActorId)
+          : null;
+      const canModifyCardTarget = !cardTargetActor || Boolean(cardTargetActor.isOwner);
+      const defenders = Array.isArray(ledger?.defenders) ? ledger.defenders : [];
+      const canModifyAllDefenders = defenders.every(d => {
+        const da = d?.defenderUuid ? (fromUuidSync?.(d.defenderUuid) || null) : d?.defenderActorId ? game.actors?.get(d.defenderActorId) : null;
+        return !da || Boolean(da.isOwner);
+      });
+      const isConc = ledger?.kind === "concentration-save";
+      if (!canModifyRollMsg || !canModifyLedgerActor || !canModifyCardMsg || !canModifyCardTarget || !canModifyAllDefenders || isConc) {
         game.socket.emit(`module.${MODULE_ID}`, {
           type: "coriaRollIntervention",
           params
@@ -347,9 +387,6 @@ export class CoriaRollLedger {
 
     // 2. If this roll is linked to an interactive save card (`Spirit Guardians` or `Ancestral Marking`),
     //    or if `cardMessageId` was explicitly provided, update that specific target row & its damage/status!
-    const linkedCardInfo = rollMessage?.flags?.[MODULE_ID]?.linkedSaveCard || {};
-    const resolvedCardMsgId = cardMessageId || linkedCardInfo.cardMessageId || "";
-    const resolvedTargetKey = targetKey || linkedCardInfo.targetKey || "";
 
     if (
       (resolvedCardMsgId || rollMessageId) &&
@@ -537,14 +574,10 @@ export class CoriaRollLedger {
       history: [...(Array.isArray(prevMod?.history) ? prevMod.history : []), historyEntry]
     };
 
-    try {
-      await rollMessage.update({
-        rolls: [rollData],
-        [`flags.${MODULE_ID}.rollModState`]: modState
-      });
-    } catch (err) {
-      console.warn("[CoriaRollLedger] Could not update original roll ChatMessage:", err);
-    }
+    await this._safeUpdateMessage(rollMessage, {
+      rolls: [rollData],
+      [`flags.${MODULE_ID}.rollModState`]: modState
+    });
 
     try {
       for (const el of document.querySelectorAll(`[data-message-id="${rollMessage.id}"]`)) {
@@ -918,8 +951,8 @@ export class CoriaRollLedger {
       if (created?.id) ledger.outcomeCardMsgId = created.id;
     }
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -1050,8 +1083,8 @@ export class CoriaRollLedger {
       if (created?.id) ledger.outcomeCardMsgId = created.id;
     }
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -1223,8 +1256,8 @@ export class CoriaRollLedger {
       if (created?.id) ledger.outcomeCardMsgId = created.id;
     }
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -1324,8 +1357,8 @@ export class CoriaRollLedger {
       if (created?.id) ledger.outcomeCardMsgId = created.id;
     }
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -1479,8 +1512,8 @@ export class CoriaRollLedger {
       if (created?.id) ledger.outcomeCardMsgId = created.id;
     }
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
 
     if (shouldExecuteSpellNow) {
@@ -1650,8 +1683,8 @@ export class CoriaRollLedger {
       }
     }
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -1686,8 +1719,8 @@ export class CoriaRollLedger {
       brokenCardMsgId: rollMessage.flags?.[MODULE_ID]?.rollLedger?.brokenCardMsgId || ""
     };
 
-    if (rollMessage.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -1712,8 +1745,8 @@ export class CoriaRollLedger {
     ledger.currentSuccess = nowSuccess;
 
     // Persist updated `currentSuccess` first so break/restore helpers see the authoritative outcome
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
 
     if (wasSuccess && !nowSuccess) {
@@ -1729,8 +1762,8 @@ export class CoriaRollLedger {
       });
       if (createdCard?.id) {
         ledger.brokenCardMsgId = createdCard.id;
-        if (rollMessage?.update) {
-          await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger.brokenCardMsgId`]: createdCard.id });
+        if (rollMessage) {
+          await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger.brokenCardMsgId`]: createdCard.id });
         }
       }
       ui.notifications.warn(
@@ -1783,8 +1816,8 @@ export class CoriaRollLedger {
       appliedDelta: delta
     };
 
-    if (rollMessage.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -1839,8 +1872,8 @@ export class CoriaRollLedger {
       }).`
     );
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -2035,8 +2068,8 @@ export class CoriaRollLedger {
       });
     }
 
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    if (rollMessage) {
+      await this._safeUpdateMessage(rollMessage, { [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 
@@ -4440,7 +4473,8 @@ export class CoriaRollLedger {
         const wardRestored = Math.max(0, Number(undoBtn.getAttribute("data-ward-restored") || 0));
 
         const victim = await AM.resolveActorFromUuidOrId(victimUuid, victimId);
-        if (!victim || !victim.isOwner) {
+        const altarionOwner = Boolean(AM.getAltarionActor?.()?.isOwner);
+        if (!victim || (!game.user?.isGM && !victim.isOwner && !(altarionOwner && game.users?.activeGM))) {
           ui.notifications.warn("[Altarion's Echoing Ward] Apenas o Mestre ou dono da ficha pode desfazer.");
           return;
         }
@@ -4457,7 +4491,7 @@ export class CoriaRollLedger {
           updateData["system.resources.tertiary.value"] = Math.max(0, curWard - wardRestored);
         }
 
-        await victim.update(updateData, {
+        await AM.relayRestoreActorVitals(victim, updateData, {
           altarionBypassWard: true,
           coriaDamageReactionInternal: true,
           coriaDarkVitalityBypass: true,
@@ -4492,7 +4526,8 @@ export class CoriaRollLedger {
         const wardRestored = Math.max(0, Number(reapplyBtn.getAttribute("data-ward-restored") || 0));
 
         const victim = await AM.resolveActorFromUuidOrId(victimUuid, victimId);
-        if (!victim || !victim.isOwner) {
+        const altarionOwnerRe = Boolean(AM.getAltarionActor?.()?.isOwner);
+        if (!victim || (!game.user?.isGM && !victim.isOwner && !(altarionOwnerRe && game.users?.activeGM))) {
           ui.notifications.warn("[Altarion's Echoing Ward] Apenas o Mestre ou dono da ficha pode reaplicar.");
           return;
         }
@@ -4515,21 +4550,14 @@ export class CoriaRollLedger {
             const maxWard = Number(wardState?.max ?? curWard + wardRestored);
             updateData["system.resources.tertiary.value"] = Math.min(maxWard, curWard + wardRestored);
           }
-          await victim.update(updateData, {
+          await AM.relayRestoreActorVitals(victim, updateData, {
             altarionBypassWard: true,
             coriaDamageReactionInternal: true,
             coriaDarkVitalityBypass: true,
             coriaLayeredUndo: true
           });
-        } else if (typeof victim.applyTempHP === "function") {
-          await victim.applyTempHP(rolledTemp);
         } else {
-          await victim.update(
-            {
-              "system.attributes.hp.temp": rolledTemp
-            },
-            { altarionBypassWard: true, coriaDamageReactionInternal: true }
-          );
+          await AM.relayApplyTempHp(victim, rolledTemp);
         }
 
         const row = reapplyBtn.closest(".altarion-arcane-armor-btn-row") || rootEl;

@@ -1748,6 +1748,12 @@ export class FlinnManager {
               const targetActor = targetTok?.actor || game.actors?.get(targetActorId);
               if (!targetActor) return;
 
+              if (!targetActor.isOwner && !game.users?.activeGM) {
+                ui.notifications?.warn?.(
+                  `[Silvery Barbs] Não foi possível aplicar a Vantagem em ${targetActor.name} sem o Mestre conectado.`
+                );
+                return;
+              }
               await AltarionAutomationManager.applyOrUpdateStatusEffect(targetActor, {
                 statusId: "silvery-barbs-advantage",
                 name: "Silvery Barbs (Advantage on Next Roll)",
@@ -1759,7 +1765,7 @@ export class FlinnManager {
                   isSilveryBarbsAdvantageEffect: true,
                   casterId: caster.id
                 }
-              });
+              }, { allowGmRelay: true });
 
               await AltarionAutomationManager.sendMinimalistFeatureCard(caster, {
                 icon: "fa-feather-alt",
@@ -2979,6 +2985,11 @@ export class FlinnManager {
       const legInfo = this.getLegendaryResistanceInfo(targetActor);
       if (!legInfo) {
         ui.notifications.warn(`${targetActor.name} has no Legendary Resistance uses remaining!`);
+        return;
+      }
+
+      if (!targetActor.isOwner) {
+        ui.notifications.warn("Apenas o Mestre ou o dono da criatura pode gastar Resistência Lendária.");
         return;
       }
 

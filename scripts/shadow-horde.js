@@ -2573,6 +2573,7 @@ export class CoriaShadowHorde {
             </div>
 
             <div id="coria-sh-attack-controls">
+              <div id="coria-sh-inherited-atk-banner" style="display:none; font-size:0.76rem; color:#86efac; margin-bottom:7px; padding:5px 8px; border-radius:6px; background:rgba(20,83,45,0.28); border:1px solid rgba(74,222,128,0.38); line-height:1.35;"></div>
               <div class="coria-sh-field-group">
                 <label class="coria-sh-field-label" for="coria-sh-sit-bonus">
                   Bônus Situacional no Ataque (opcional — ex.: +1d4, +2):
@@ -2678,6 +2679,7 @@ export class CoriaShadowHorde {
           const targetLabel = root.querySelector("#coria-sh-target-label");
           const targetList = root.querySelector("#coria-sh-target-list");
           const attackControls = root.querySelector("#coria-sh-attack-controls");
+          const inheritedBanner = root.querySelector("#coria-sh-inherited-atk-banner");
           const execBtn = root.querySelector('button[data-button="execute"], button[data-action="execute"]');
           if (execBtn) execBtn.classList.add("coria-sh-exec-btn");
 
@@ -2690,6 +2692,30 @@ export class CoriaShadowHorde {
 
             if (attackControls) attackControls.style.display = isAtk ? "" : "none";
             if (targetSection) targetSection.style.display = showTargets ? "" : "none";
+
+            if (inheritedBanner) {
+              if (isAtk && typeof AM?.collectInheritedCasterAttackBonuses === "function") {
+                const inhPrev = AM.collectInheritedCasterAttackBonuses({
+                  caster: kyrion,
+                  summonActor: shadowActor,
+                  isMelee: !opt.isRanged,
+                  isSpell: Boolean(opt.isSpell)
+                });
+                const tags = [
+                  ...(inhPrev.labels || []),
+                  ...(inhPrev.advantageSources || []).map(s => `${s.label} (Vantagem)`)
+                ];
+                if (tags.length > 0) {
+                  const ownerLabel = kyrion?.name ? `${kyrion.name} / Sombra` : "Sombra";
+                  inheritedBanner.innerHTML = `<i class="fas fa-sparkles"></i> Bônus de ataque ativos (${escapeHtml(ownerLabel)}): <strong>${escapeHtml(tags.join(", "))}</strong>`;
+                  inheritedBanner.style.display = "block";
+                } else {
+                  inheritedBanner.style.display = "none";
+                }
+              } else {
+                inheritedBanner.style.display = "none";
+              }
+            }
 
             if (showTargets && targetList) {
               const prevSelected = targetList.querySelector('input[name="coriaShadowTargetToken"]:checked')?.value;
@@ -2808,25 +2834,38 @@ export class CoriaShadowHorde {
       } catch (_e) {}
     }
 
-    // Apply Blur Disadvantage automatically unless shadow ignores Blur
-    let effectiveRollMode = rollMode;
-    if (
-      effectiveRollMode === "normal" &&
-      AM.hasStatus?.(targetCand.actor, "blur") &&
-      !AM.getActorBlurImmunityReason?.(shadowActor)
-    ) {
-      effectiveRollMode = "disadvantage";
+    const ownerKyrion = kyrion || this.getKyrionActor?.() || AM.resolveSummonOwnerActor?.(shadowActor) || null;
+    const isMeleeAtk = !option.isRanged;
+    const isSpellAtk = Boolean(option.isSpell);
+
+    // Collect inherited attack-roll bonuses & one-shot advantage sources from Kyrion and the shadow (Bless, Bane, Silvery Barbs, etc.)
+    const inheritedAtk =
+      AM.collectInheritedCasterAttackBonuses?.({
+        caster: ownerKyrion,
+        summonActor: shadowActor,
+        isMelee: isMeleeAtk,
+        isSpell: isSpellAtk
+      }) || { exprs: [], labels: [], advantageSources: [] };
+
+    // Resolve Advantage / Disadvantage (including Blur & Silvery Barbs / Fated Step)
+    let hasAdv = rollMode === "advantage";
+    let hasDis = rollMode === "disadvantage";
+    if (AM.hasStatus?.(targetCand.actor, "blur") && !AM.getActorBlurImmunityReason?.(shadowActor)) {
+      hasDis = true;
       ui.notifications?.info?.(
         `[Blur] ${targetCand.actor.name} está borrado (Blur) — Desvantagem aplicada ao ataque de ${tokenName}!`
       );
     }
+    if (!hasAdv && inheritedAtk.advantageSources.length > 0) {
+      const advSrc = inheritedAtk.advantageSources[0];
+      hasAdv = true;
+      await AM.removeStatusEffect?.(advSrc.actor, advSrc.statusId, { allowGmRelay: true });
+      ui.notifications?.info?.(
+        `[${advSrc.label}] Vantagem aplicada ao ataque de ${tokenName}!`
+      );
+    }
+    const effectiveRollMode = hasAdv && !hasDis ? "advantage" : hasDis && !hasAdv ? "disadvantage" : "normal";
 
-    const d20Expr =
-      effectiveRollMode === "advantage"
-        ? "2d20kh"
-        : effectiveRollMode === "disadvantage"
-          ? "2d20kl"
-          : "1d20";
     const atkBonus = Number(option.attackBonus || 0);
     const modSign = atkBonus >= 0 ? `+ ${atkBonus}` : `- ${Math.abs(atkBonus)}`;
 
@@ -2835,11 +2874,7 @@ export class CoriaShadowHorde {
     if (cleanSit) {
       sitExpr = /^[+-]/.test(cleanSit) ? cleanSit : `+ ${cleanSit}`;
     }
-    const blessExpr = AM.hasStatus?.(shadowActor, "bless") ? "+ 1d4" : "";
 
-    const baseFormula = `${d20Expr} ${modSign}`;
-    const fullFormula = [baseFormula, blessExpr, sitExpr].filter(Boolean).join(" ");
-    const FormulaClass = CONFIG.Dice?.D20Roll || Roll;
     const rollData = shadowActor.getRollData?.() || {};
 
     const primaryDmg = option.damageParts?.[0] || {
@@ -2847,11 +2882,9 @@ export class CoriaShadowHorde {
       type: "necrotic",
       typeLabel: "Necrotic"
     };
-    const isMeleeAtk = !option.isRanged;
-    const isSpellAtk = Boolean(option.isSpell);
     const inherited =
       AM.collectInheritedCasterDamageBonuses?.({
-        caster: kyrion,
+        caster: ownerKyrion,
         summonActor: shadowActor,
         summonToken: shadowToken,
         targetActor: targetCand.actor,
@@ -2862,24 +2895,18 @@ export class CoriaShadowHorde {
       }) || { critThreshold: 20, critReasons: [], bonusParts: [], labels: [] };
     const effectiveCritThreshold = Math.min(Number(option.critThreshold || 20), Number(inherited.critThreshold || 20));
 
-    let atkRoll = null;
-    try {
-      atkRoll = await new FormulaClass(fullFormula, rollData, {
-        criticalSuccess: effectiveCritThreshold
-      }).evaluate();
-    } catch (_e) {
-      try {
-        atkRoll = await new Roll(fullFormula, rollData).evaluate();
-      } catch (_e2) {
-        ui.notifications?.warn?.(
-          `[${displayLabel}] Bônus situacional inválido ("${cleanSit}") — rolando sem o bônus situacional.`
-        );
-        atkRoll = await new FormulaClass(baseFormula, rollData, {
-          criticalSuccess: effectiveCritThreshold
-        }).evaluate();
-        sitExpr = "";
-      }
-    }
+    const rollRes = await AM.rollSummonD20Attack({
+      effectiveRollMode,
+      critThreshold: effectiveCritThreshold,
+      modSign,
+      bonusExprs: inheritedAtk.exprs,
+      sitExpr,
+      cleanSit,
+      rollData,
+      label: displayLabel
+    });
+    const atkRoll = rollRes.roll;
+    sitExpr = rollRes.usedSitExpr;
 
     const d20Term =
       atkRoll.terms?.find(t => t?.faces === 20) ||
@@ -2958,7 +2985,7 @@ export class CoriaShadowHorde {
           : effectiveRollMode === "disadvantage"
             ? " (Desvantagem)"
             : ""
-      }${sitExpr ? ` <em>[Bônus: ${escapeHtml(sitExpr)}]</em>` : ""}`,
+      }${inheritedAtk.labels.length ? ` <em>[${escapeHtml(inheritedAtk.labels.join(", "))}]</em>` : ""}${sitExpr ? ` <em>[Bônus: ${escapeHtml(sitExpr)}]</em>` : ""}`,
       flags: {
         dnd5e: {
           roll: {

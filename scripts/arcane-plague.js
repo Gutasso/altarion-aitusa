@@ -413,10 +413,16 @@ export class ArcanePlagueManager {
       flags || {},
       { inplace: false }
     );
-    return existingMsg.update({
+    const AM = globalThis.AltarionAutomationManager;
+    const updatePayload = {
       content,
       [`flags.${MODULE_ID}`]: mergedFlags
-    });
+    };
+    if (typeof AM?.safeUpdateChatMessage === "function") {
+      return AM.safeUpdateChatMessage(existingMsg, updatePayload);
+    }
+    if (!game.user?.isGM && !existingMsg.isOwner && !existingMsg.isAuthor) return null;
+    return existingMsg.update(updatePayload);
   }
 
   /* -------------------------------------------- */
@@ -564,7 +570,7 @@ export class ArcanePlagueManager {
     Hooks.on("dnd5e.postUseActivity", async (activity, usageConfig, results) => {
       const item = activity?.item;
       const actor = item?.actor;
-      if (!item || !actor) return;
+      if (!item || !actor || !actor.isOwner) return;
 
       // Aviso se alguém tentar usar Restauração Menor / Maior ou Cura para curar a Praga num alvo infectado
       const itemLower = String(item.name || "").trim().toLowerCase();
@@ -1866,7 +1872,14 @@ export class ArcanePlagueManager {
           for (const tok of recipientTokens) {
             const tActor = tok?.actor;
             if (!tActor) continue;
-            if (typeof tActor.applyDamage === "function") {
+            const AM = globalThis.AltarionAutomationManager;
+            if (!tActor.isOwner && !game.users?.activeGM) {
+              ui.notifications.warn(`[${bladeName}] Sem permissão para aplicar dano em ${tok.name || tActor.name} sem o Mestre conectado.`);
+              continue;
+            }
+            if (typeof AM?.relayApplyDamage === "function") {
+              await AM.relayApplyDamage(tActor, [{ value: amount, type: dmgType }]);
+            } else if (typeof tActor.applyDamage === "function") {
               await tActor.applyDamage([{ value: amount, type: dmgType }]);
             } else {
               await this.applyDirectForceDamage(tActor, amount);
