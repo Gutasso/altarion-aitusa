@@ -232,6 +232,7 @@ export class CoriaChatTabs {
       modFlags.isPortentBlindRoll ||
       modFlags.isD20ReactionCard ||
       modFlags.isPathsOfDestinyCard ||
+      modFlags.isConcentrationBrokenCard ||
       modFlags.linkedSaveCard
     ) {
       return "combat";

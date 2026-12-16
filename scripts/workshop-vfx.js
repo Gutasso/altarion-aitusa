@@ -566,6 +566,7 @@ export class CoriaWorkshopVfx {
   static _summonLayer = null;
   static _summonRigs = new Map(); // tokenId -> { token, summonType, signature, container, triggerAttack, updateConfig, stop }
   static _activeLoops = new Map(); // key -> Array<handle>
+  static _activeLoopPayloads = new Map(); // key -> sanitized loop-only payload for Undo/restore
   static _pendingVfxTimers = new Set();
   static _recentTriggers = new Map(); // dedupe key -> timestamp
   static _recentActivityByActor = new Map(); // actorId -> { item, activity, ts }
@@ -2584,6 +2585,37 @@ export class CoriaWorkshopVfx {
       this.stopLoopsByKey(loopKey);
     }
 
+    // Remember sanitized loop-only / custom-aura payloads so Concentration Undo can cleanly restart them
+    const persistKey =
+      loopKey || (payload.actorId && (payload.itemSlug || payload.itemName)
+        ? `${payload.actorId}:${payload.itemSlug || normalizeKey(payload.itemName || "")}`
+        : "");
+    if (persistKey && (anyLoop || payload.aura?.enabled)) {
+      const loopClips = hasClipsArr ? payload.clips.filter(c => Boolean(c?.loop && c?.animationId)) : null;
+      const stored = {
+        sceneId: payload.sceneId || canvas.scene?.id || "",
+        loopGroupKey: persistKey,
+        actorId: payload.actorId || "",
+        targetTokenId: payload.targetTokenId || "",
+        targetActorId: payload.targetActorId || "",
+        itemSlug: payload.itemSlug || normalizeKey(payload.itemName || ""),
+        itemName: payload.itemName || "",
+        variantKey: payload.variantKey || "default",
+        clips: hasClipsArr ? foundry.utils.deepClone(loopClips) : null,
+        trail: !hasClipsArr && payload.trail?.loop ? foundry.utils.deepClone(payload.trail) : null,
+        area: !hasClipsArr && payload.area?.loop ? foundry.utils.deepClone(payload.area) : null,
+        aura: payload.aura?.enabled ? foundry.utils.deepClone(payload.aura) : null,
+        from: payload.from ? { x: Number(payload.from.x || 0), y: Number(payload.from.y || 0) } : null,
+        to: payload.to ? { x: Number(payload.to.x || 0), y: Number(payload.to.y || 0) } : null,
+        fromSize: payload.fromSize || null,
+        toSize: payload.toSize || null,
+        fromRotationDeg: Number(payload.fromRotationDeg || 0) || 0
+      };
+      if ((Array.isArray(stored.clips) && stored.clips.length > 0) || stored.trail || stored.area || stored.aura) {
+        this._activeLoopPayloads.set(persistKey, stored);
+      }
+    }
+
     const fromSize = payload.fromSize || this._getTokenSizePx(null, payload.from);
     const toSize = payload.toSize || this._getTokenSizePx(null, payload.to);
     const fromRotationDeg = Number(payload.fromRotationDeg || 0) || 0;
@@ -2672,9 +2704,11 @@ export class CoriaWorkshopVfx {
   static stopLoopsByKey(loopGroupKey) {
     if (!loopGroupKey) return;
     const handles = this._activeLoops.get(loopGroupKey);
-    if (!handles) return;
-    for (const h of Array.from(handles)) h.stop();
-    this._activeLoops.delete(loopGroupKey);
+    if (handles) {
+      for (const h of Array.from(handles)) h.stop();
+      this._activeLoops.delete(loopGroupKey);
+    }
+    this._activeLoopPayloads.delete(loopGroupKey);
   }
 
   static _doesEffectSlugMatchItem(itemSlug, normEff) {
@@ -2944,6 +2978,26 @@ export class CoriaWorkshopVfx {
     if (actorId && normEff && typeof globalThis.CoriaAuraEngine?.unregisterAura === "function") {
       globalThis.CoriaAuraEngine.unregisterAura({ id: actorId }, `workshop-${normEff}`);
     }
+    for (const [pKey, p] of Array.from(this._activeLoopPayloads.entries())) {
+      const pCaster = p?.actorId || "";
+      const pTargetActor = p?.targetActorId || "";
+      const pTargetTok = p?.targetTokenId || "";
+      const pSlug = p?.itemSlug || "";
+      const isCasterMatch = Boolean(actorId && pCaster === actorId);
+      const isTargetMatch = Boolean(
+        (tokenId && pTargetTok && pTargetTok === tokenId) ||
+          (!tokenId && actorId && pTargetActor && pTargetActor === actorId)
+      );
+      const isPerTarget = Array.isArray(p?.clips)
+        ? p.clips.some(c => Boolean(c?.followTarget || c?.applyToAffectedTokens))
+        : false;
+      const ownerMatches = isPerTarget
+        ? isTargetMatch || (effectiveCasterWide && isCasterMatch)
+        : isCasterMatch || isTargetMatch;
+      if (ownerMatches && this._doesEffectSlugMatchItem(pSlug, normEff)) {
+        this._activeLoopPayloads.delete(pKey);
+      }
+    }
   }
 
   static stopLoopsForDeletedToken(tokenDoc) {
@@ -2954,6 +3008,96 @@ export class CoriaWorkshopVfx {
         if (h.targetTokenId === tokenId) {
           h.stop();
         }
+      }
+    }
+    for (const [pKey, p] of Array.from(this._activeLoopPayloads.entries())) {
+      if (p?.targetTokenId === tokenId) {
+        this._activeLoopPayloads.delete(pKey);
+      }
+    }
+  }
+
+  /**
+   * Capture active persistent loop/aura VFX payloads belonging to `actorId` for any of `effectNames`
+   * so they can be cleanly restarted if Concentration is restored via Undo.
+   */
+  static captureActiveLoopsForActor(actorId, effectNames = []) {
+    if (!actorId) return [];
+    const slugs = Array.isArray(effectNames)
+      ? effectNames.map(n => normalizeKey(String(n || "").replace(/^concentrating:\s*/i, ""))).filter(Boolean)
+      : [];
+    if (slugs.length === 0) return [];
+    const out = [];
+    for (const p of this._activeLoopPayloads.values()) {
+      if (!p || p.actorId !== actorId) continue;
+      const pSlug = p.itemSlug || normalizeKey(p.itemName || "");
+      if (!slugs.some(s => this._doesEffectSlugMatchItem(pSlug, s))) continue;
+      // Only include if either the loop still has live handles or it carries a custom Workshop aura
+      const hasLive = (this._activeLoops.get(p.loopGroupKey)?.length || 0) > 0;
+      const hasAura = Boolean(p.aura?.enabled);
+      if (!hasLive && !hasAura) continue;
+      out.push(foundry.utils.deepClone(p));
+    }
+    return out;
+  }
+
+  /**
+   * Re-start previously captured loop/aura VFX payloads (refreshing token coordinates from the Scene
+   * in case tokens moved between break and Undo, and skipping loops already restarted by createActiveEffect).
+   */
+  static restoreCapturedLoops(payloads = []) {
+    if (!Array.isArray(payloads) || payloads.length === 0) return;
+    const now = Date.now();
+    for (const raw of payloads) {
+      if (!raw || !raw.loopGroupKey) continue;
+      const existingHandles = this._activeLoops.get(raw.loopGroupKey);
+      if (existingHandles && existingHandles.length > 0 && !raw.aura?.enabled) continue;
+      if (
+        raw.targetTokenId &&
+        this._recentEffectTokenTriggers &&
+        now - (this._recentEffectTokenTriggers.get(raw.loopGroupKey) || 0) < 1500 &&
+        !raw.aura?.enabled
+      ) {
+        continue;
+      }
+      const p = foundry.utils.deepClone(raw);
+      // Drop any non-loop clips as a safety guard so Undo never replays one-shot cast bursts
+      if (Array.isArray(p.clips)) {
+        p.clips = p.clips.filter(c => Boolean(c?.loop && c?.animationId));
+      }
+      const hasAnyLoop = Array.isArray(p.clips) ? p.clips.length > 0 : Boolean(p.trail?.loop || p.area?.loop);
+      if (!hasAnyLoop && !p.aura?.enabled) continue;
+
+      const sc = (p.sceneId ? game.scenes?.get(p.sceneId) : null) || canvas?.scene || game.scenes?.active;
+      const gridSize = Number(sc?.grid?.size || canvas?.scene?.grid?.size || 100);
+      const docCenter = tokDoc => {
+        if (!tokDoc) return null;
+        if (tokDoc.object?.center) return { x: tokDoc.object.center.x, y: tokDoc.object.center.y };
+        return {
+          x: Number(tokDoc.x || 0) + (Number(tokDoc.width || 1) * gridSize) / 2,
+          y: Number(tokDoc.y || 0) + (Number(tokDoc.height || 1) * gridSize) / 2
+        };
+      };
+      if (sc && p.actorId) {
+        const casterTok = Array.from(sc.tokens || []).find(t => t.actor?.id === p.actorId || t.actorId === p.actorId);
+        const cPos = docCenter(casterTok);
+        if (cPos) p.from = cPos;
+      }
+      if (sc && p.targetTokenId) {
+        const tTok = sc.tokens?.get(p.targetTokenId);
+        const tPos = docCenter(tTok);
+        if (tPos) p.to = tPos;
+      } else if (sc && p.targetActorId) {
+        const tTok = Array.from(sc.tokens || []).find(t => t.actor?.id === p.targetActorId || t.actorId === p.targetActorId);
+        const tPos = docCenter(tTok);
+        if (tPos) p.to = tPos;
+      }
+
+      if (canvas?.ready && (!p.sceneId || canvas.scene?.id === p.sceneId)) {
+        this.playPayloadLocally(p);
+      }
+      if (game.socket) {
+        game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: p });
       }
     }
   }
@@ -4363,6 +4507,7 @@ export class CoriaWorkshopVfx {
         for (const h of handles) h.stop();
       }
       this._activeLoops.clear();
+      this._activeLoopPayloads.clear();
       for (const holder of Array.from(this._belowVfxHolders || [])) {
         try {
           if (holder.parent) holder.parent.removeChild(holder);

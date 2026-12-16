@@ -154,6 +154,14 @@ export class CoriaRollLedger {
 
   static _snapshotActorConcentration(actor) {
     if (!actor) return;
+    const AM = globalThis.AltarionAutomationManager;
+    if (typeof AM?.captureConcentrationSnapshot === "function") {
+      const fullSnap = AM.captureConcentrationSnapshot(actor);
+      if (fullSnap && Array.isArray(fullSnap.concEffects) && fullSnap.concEffects.length > 0) {
+        this._concSnapshotsByActor.set(actor.uuid || actor.id, fullSnap);
+        return;
+      }
+    }
     const concEffects = [];
     const dependentEffects = [];
     for (const eff of actor.effects || []) {
@@ -1651,11 +1659,14 @@ export class CoriaRollLedger {
   /*  7. Concentration & Death Saving Throws      */
   /* -------------------------------------------- */
 
-  static async registerConcentrationSaveLedger(rollMessage, actor, dc) {
+  static async registerConcentrationSaveLedger(rollMessage, actor, dc, snapshotOverride = null) {
     if (!rollMessage || !actor) return;
     const stats = this.extractD20Stats(rollMessage);
     const snapKey = actor.uuid || actor.id;
-    let snap = this._concSnapshotsByActor.get(snapKey);
+    let snap =
+      snapshotOverride && Array.isArray(snapshotOverride.concEffects) && snapshotOverride.concEffects.length > 0
+        ? snapshotOverride
+        : this._concSnapshotsByActor.get(snapKey);
     if (!snap || Date.now() - (snap.timestamp || 0) > 30000) {
       this._snapshotActorConcentration(actor);
       snap = this._concSnapshotsByActor.get(snapKey);
@@ -1671,7 +1682,8 @@ export class CoriaRollLedger {
       currentNat: stats.nat,
       currentTotal: stats.total,
       currentSuccess: stats.total >= Number(dc || 10),
-      concSnapshot: snap || null
+      concSnapshot: snap || null,
+      brokenCardMsgId: rollMessage.flags?.[MODULE_ID]?.rollLedger?.brokenCardMsgId || ""
     };
 
     if (rollMessage.update) {
@@ -1699,43 +1711,58 @@ export class CoriaRollLedger {
     ledger.currentNat = nat;
     ledger.currentSuccess = nowSuccess;
 
+    // Persist updated `currentSuccess` first so break/restore helpers see the authoritative outcome
+    if (rollMessage?.update) {
+      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
+    }
+
     if (wasSuccess && !nowSuccess) {
-      // Concentration save turned from Success -> Failure: end concentration!
-      if (typeof actor.endConcentration === "function") {
-        await actor.endConcentration();
-      } else {
-        const concIds = actor.effects
-          .filter(e => String(e.name || "").toLowerCase().startsWith("concentrating") || e.statuses?.has?.("concentrating"))
-          .map(e => e.id);
-        if (concIds.length > 0) await AM.safeDeleteActorEffects(actor, concIds);
+      // Concentration save turned from Success -> Failure: break concentration with full snapshot & Undo card!
+      const createdCard = await AM.requestBreakConcentrationFromFailedCheck({
+        actor,
+        dc,
+        rollTotal: total,
+        rollNat: nat,
+        rollMessageId: rollMessage?.id || "",
+        sourceLabel: sourceLabel || "Intervenção",
+        clientSnapshot: ledger.concSnapshot || null
+      });
+      if (createdCard?.id) {
+        ledger.brokenCardMsgId = createdCard.id;
+        if (rollMessage?.update) {
+          await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger.brokenCardMsgId`]: createdCard.id });
+        }
       }
       ui.notifications.warn(
         `[Concentration — ${sourceLabel}] ${actor.name} failed the Concentration save (${total} vs DC ${dc}) and lost concentration!`
       );
     } else if (!wasSuccess && nowSuccess && ledger.concSnapshot) {
-      // Concentration save turned from Failure -> Success: restore snapshotted concentration & aura effects!
-      const toRestore = [
-        ...(ledger.concSnapshot.concEffects || []),
-        ...(ledger.concSnapshot.dependentEffects || [])
-      ];
-      for (const effData of toRestore) {
-        const cleanData = foundry.utils.deepClone(effData);
-        delete cleanData._id;
-        const alreadyPresent = actor.effects.some(e => e.name === cleanData.name);
-        if (!alreadyPresent) {
-          await actor.createEmbeddedDocuments("ActiveEffect", [cleanData]);
+      // Concentration save turned from Failure -> Success: restore full concentration snapshot & update any Undo card!
+      const brokenMsg = ledger.brokenCardMsgId ? game.messages?.get(ledger.brokenCardMsgId) : null;
+      const brokenCard = brokenMsg?.flags?.[MODULE_ID]?.concentrationBrokenCard;
+      if (brokenMsg && brokenCard && !brokenCard.restored) {
+        if (!game.user?.isGM && game.users?.activeGM && game.socket) {
+          game.socket.emit(`module.${MODULE_ID}`, {
+            type: "coriaRestoreConcentration",
+            params: {
+              messageId: brokenMsg.id,
+              requestedBy: sourceLabel || game.user?.name || "Reação",
+              requestedByUserId: game.user?.id || ""
+            }
+          });
+        } else {
+          await AM.restoreConcentrationFromCardMessage(brokenMsg, {
+            requestedBy: sourceLabel || game.user?.name || "Reação",
+            requestedByUserId: game.user?.id || "",
+            skipIfAlreadyRestored: true
+          });
         }
-      }
-      if (typeof globalThis.CoriaAuraEngine?.syncAllSceneAuras === "function") {
-        globalThis.CoriaAuraEngine.syncAllSceneAuras();
+      } else {
+        await AM.restoreConcentrationSnapshot(ledger.concSnapshot, { fallbackActor: actor });
       }
       ui.notifications.info(
         `[Concentration — ${sourceLabel}] ${actor.name} succeeded on the Concentration save (${total} vs DC ${dc}) — Concentration restored!`
       );
-    }
-
-    if (rollMessage?.update) {
-      await rollMessage.update({ [`flags.${MODULE_ID}.rollLedger`]: ledger });
     }
   }
 

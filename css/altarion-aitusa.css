@@ -6931,6 +6931,175 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 /* ==========================================================================
+   Concentration Broken / Restored Combat Log Card
+   ========================================================================== */
+.coria-conc-broken-card {
+  border-color: rgba(239, 68, 68, 0.55) !important;
+  border-left: 3px solid #ef4444 !important;
+  background: linear-gradient(160deg, rgba(42, 14, 22, 0.95) 0%, rgba(15, 23, 42, 0.97) 100%) !important;
+  color: #f1f5f9;
+  padding: 8px 10px;
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.coria-conc-broken-card.is-restored {
+  border-color: rgba(34, 197, 94, 0.55) !important;
+  border-left-color: #22c55e !important;
+  background: linear-gradient(160deg, rgba(12, 38, 28, 0.95) 0%, rgba(15, 23, 42, 0.97) 100%) !important;
+}
+
+.coria-conc-broken-card .altarion-ward-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 12.5px;
+  color: #fca5a5 !important;
+  margin-bottom: 0;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(248, 113, 113, 0.25);
+}
+
+.coria-conc-broken-card.is-restored .altarion-ward-header {
+  color: #86efac !important;
+  border-bottom-color: rgba(74, 222, 128, 0.25);
+}
+
+.coria-conc-broken-roll {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.65);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fee2e2;
+  white-space: nowrap;
+}
+
+.coria-conc-broken-card.is-restored .coria-conc-broken-roll {
+  background: rgba(20, 83, 45, 0.6);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #dcfce7;
+}
+
+.coria-conc-broken-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coria-conc-broken-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  flex-shrink: 0;
+}
+
+.coria-conc-broken-card.is-restored .coria-conc-broken-avatar {
+  border-color: rgba(74, 222, 128, 0.5);
+}
+
+.coria-conc-broken-text {
+  font-size: 12px;
+  line-height: 1.38;
+  color: #f1f5f9;
+}
+
+.coria-conc-broken-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 11px;
+}
+
+.coria-conc-broken-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.coria-conc-broken-lbl {
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-right: 2px;
+}
+
+.coria-conc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(51, 65, 85, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+}
+
+.coria-conc-pill.is-immune {
+  background: rgba(30, 58, 138, 0.55);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #bfdbfe;
+}
+
+.coria-conc-pill.is-muted {
+  opacity: 0.78;
+  font-style: italic;
+}
+
+.coria-conc-broken-note {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+
+.coria-conc-broken-note.is-warn {
+  color: #fde68a;
+}
+
+.coria-conc-broken-card .coria-conc-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  min-height: 30px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.9), rgba(113, 63, 18, 0.95));
+  color: #fefce8;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.coria-conc-broken-card .coria-conc-undo-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(202, 138, 4, 0.95), rgba(133, 77, 14, 1));
+  border-color: #facc15;
+}
+
+.coria-conc-broken-card .coria-conc-undo-btn.is-done,
+.coria-conc-broken-card .coria-conc-undo-btn:disabled {
+  background: rgba(20, 83, 45, 0.45);
+  border-color: rgba(74, 222, 128, 0.4);
+  color: #bbf7d0;
+  opacity: 0.9;
+  cursor: default;
+}
+
+/* ==========================================================================
    Schema-Driven Custom Window Theme Picker & Header Palette Button
    ========================================================================== */
 .coria-dialog .window-header button.coria-wt-hdr-btn {
