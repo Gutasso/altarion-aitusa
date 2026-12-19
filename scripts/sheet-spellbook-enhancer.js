@@ -1,0 +1,2052 @@
+/**
+ * CoriaSheetEnhancer — Spellbook & Features Sheet Overhaul, Innate Casting Prompt,
+ * Parva Sorcery Points Converter & Altarion Ancestral Attacks Recharge.
+ *
+ * Strictly contained inside `altarion-aitusa` (zero modifications to Tidy5e or dnd5e).
+ */
+
+import { createV2Dialog, CoriaHeaderColorManager } from "./dialog-v2.js";
+import { SecondaryClassManager } from "./secondary-class.js";
+
+const MODULE_ID = "altarion-aitusa";
+const SCALE_SETTING = "spellbookScale";
+const SCALE_MIN = 0.7;
+const SCALE_MAX = 1.5;
+const SCALE_STEP = 0.1;
+
+/** Official 5e PHB Flexible Casting table: Creating Spell Slots (1st–5th level only). */
+export const SORCERY_POINTS_SLOT_COSTS = Object.freeze({
+  1: 2,
+  2: 3,
+  3: 5,
+  4: 6,
+  5: 7
+});
+
+const ALTARION_HOMEBREW_KEYS = new Set([
+  "essence-harvest",
+  "abjurers-echo",
+  "conjurers-echo",
+  "diviners-echo",
+  "enchanters-echo",
+  "evokers-echo",
+  "illusionists-echo",
+  "necromancers-echo",
+  "transmuters-echo"
+]);
+
+const ALTARION_IVARIAN_RACE_FEATS = new Set([
+  "keen senses",
+  "fey ancestry",
+  "arcane knowledge",
+  "ancestral trance",
+  "ivarian high magic",
+  "arcane step"
+]);
+
+const KYRION_SHADOW_PATRON_FEATS = new Set([
+  "dark vitality",
+  "shadow essence",
+  "shadow extraction",
+  "shadow summoning"
+]);
+
+function escapeHtml(str) {
+  if (globalThis.foundry?.utils?.escapeHTML) {
+    return globalThis.foundry.utils.escapeHTML(String(str ?? ""));
+  }
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function slugifyTag(text) {
+  return String(text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "default";
+}
+
+function getCharacterFirstName(actor) {
+  const charKey = CoriaHeaderColorManager.getCharacterKey(actor);
+  if (charKey === "altarion") return "Altarion";
+  if (charKey === "aitusa") return "Aitusa";
+  if (charKey === "flinn") return "Flinn";
+  if (charKey === "kyrion") return "Kyrion";
+  if (charKey === "parva") return "Parva";
+  return String(actor?.name || "Personagem").trim().split(/\s+/)[0] || "Personagem";
+}
+
+function getSpellLevelLabel(level) {
+  const lvl = Math.max(0, Math.min(9, Number(level) || 0));
+  if (lvl === 0) return "Cantrip";
+  const fromConfig = globalThis.CONFIG?.DND5E?.spellLevels?.[lvl];
+  if (fromConfig) return String(fromConfig);
+  const ordinals = ["Cantrip", "1st Level", "2nd Level", "3rd Level", "4th Level", "5th Level", "6th Level", "7th Level", "8th Level", "9th Level"];
+  return ordinals[lvl] || `${lvl}th Level`;
+}
+
+function getOrdinalLevelPt(level) {
+  const n = Number(level) || 0;
+  return n === 0 ? "Truque" : `${n}º Nível`;
+}
+
+function getShortOrdinalPt(level) {
+  const n = Number(level) || 0;
+  return `${n}º`;
+}
+
+function getTotalCharacterLevel(actor) {
+  const detLvl = Number(actor?.system?.details?.level ?? 0);
+  if (Number.isFinite(detLvl) && detLvl > 0) return detLvl;
+  let maxPrim = 0;
+  for (const i of actor?.items || []) {
+    if (i.type !== "class") continue;
+    if (SecondaryClassManager.isSecondaryClass(i, actor)) continue;
+    maxPrim += Number(i.system?.levels || 0);
+  }
+  return maxPrim || 1;
+}
+
+function getDefaultRaceColor(raceName) {
+  const low = String(raceName || "").toLowerCase();
+  if (low.includes("ivarian") || low.includes("elf")) {
+    return { mode: "solid", color1: "#10b981", color2: "#34d399" };
+  }
+  if (low.includes("aasimar")) {
+    return { mode: "solid", color1: "#eab308", color2: "#fde047" };
+  }
+  if (low.includes("halfling")) {
+    return { mode: "solid", color1: "#22c55e", color2: "#86efac" };
+  }
+  if (low.includes("tiefling")) {
+    return { mode: "solid", color1: "#ef4444", color2: "#f97316" };
+  }
+  if (low.includes("reborn")) {
+    return { mode: "solid", color1: "#94a3b8", color2: "#cbd5e1" };
+  }
+  if (low.includes("human")) {
+    return { mode: "solid", color1: "#0ea5e9", color2: "#38bdf8" };
+  }
+  if (low.includes("dragon")) {
+    return { mode: "solid", color1: "#10b981", color2: "#059669" };
+  }
+  return { mode: "solid", color1: "#10b981", color2: "#34d399" };
+}
+
+function getDefaultHomebrewColor(actor) {
+  const charKey = CoriaHeaderColorManager.getCharacterKey(actor);
+  if (charKey === "flinn") return { mode: "gradient", color1: "#38bdf8", color2: "#facc15" };
+  if (charKey === "altarion") return { mode: "gradient", color1: "#3b82f6", color2: "#c084fc" };
+  if (charKey === "kyrion") return { mode: "solid", color1: "#7c3aed", color2: "#a855f7" };
+  if (charKey === "parva") return { mode: "gradient", color1: "#0ea5e9", color2: "#a855f7" };
+  return { mode: "solid", color1: "#8b5cf6", color2: "#c084fc" };
+}
+
+function buildPaletteVars(cfg) {
+  const mode = cfg?.mode === "gradient" ? "gradient" : "solid";
+  const c1 = cfg?.color1 || "#14b8a6";
+  const c2 = mode === "gradient" ? cfg?.color2 || c1 : c1;
+  const rgb1 = CoriaHeaderColorManager.hexToRgb(c1);
+  const rgb2 = CoriaHeaderColorManager.hexToRgb(c2);
+  const text1 = CoriaHeaderColorManager.brightenHex(c1, 0.58);
+  const rowBg = `linear-gradient(90deg, rgba(${rgb1.r}, ${rgb1.g}, ${rgb1.b}, 0.30) 0%, rgba(${rgb2.r}, ${rgb2.g}, ${rgb2.b}, 0.14) 55%, rgba(${rgb2.r}, ${rgb2.g}, ${rgb2.b}, 0.04) 100%)`;
+  const pillBg = `linear-gradient(135deg, rgba(${rgb1.r}, ${rgb1.g}, ${rgb1.b}, 0.44) 0%, rgba(${rgb2.r}, ${rgb2.g}, ${rgb2.b}, 0.30) 100%), rgba(10, 14, 24, 0.86)`;
+  return { mode, c1, c2, text1, rowBg, pillBg, sig: `${mode}|${c1}|${c2}` };
+}
+
+function resolveColorConfig(actor, colorKey, defaultCfg) {
+  const savedMap = CoriaHeaderColorManager.getSavedIndicatorColors(actor);
+  if (savedMap && savedMap[colorKey]) {
+    return { ...defaultCfg, ...savedMap[colorKey] };
+  }
+  return { ...defaultCfg };
+}
+
+export class CoriaSheetEnhancer {
+  static _initialized = false;
+
+  static init() {
+    if (this._initialized) return;
+    this._initialized = true;
+    globalThis.CoriaSheetEnhancer = this;
+
+    // 1. Tidy5e Quadrone sheet context hook: consolidate Spellbook level sections (no slot trackers)
+    //    and organize Features tab sections cleanly (Arcanum, Arcane Simulacrum, Shadow Patron, Ivarian High Elf, Feat Features).
+    Hooks.on("tidy5e-sheet.prepareSheetContext", (actor, app, context) => {
+      try {
+        this.onPrepareTidySheetContext(actor, app, context);
+      } catch (err) {
+        console.warn("[Altarion & Aitusa] Error in tidy5e-sheet.prepareSheetContext:", err);
+      }
+    });
+
+    // 2. Universal Innate Spellcasting vs Spell Slot cast prompt for ALL innate spells
+    Hooks.on("dnd5e.preUseActivity", (activity, usageConfig, dialogConfig, messageConfig) => {
+      try {
+        return this.onPreUseActivity(activity, usageConfig, dialogConfig, messageConfig);
+      } catch (err) {
+        console.warn("[Altarion & Aitusa] Error in CoriaSheetEnhancer.onPreUseActivity:", err);
+      }
+    });
+
+    // 3. Fallback sheet decoration hook for any PC sheet not already triggered by main.js / OtherPlayersBase.js
+    for (const hookName of ["renderTidy5eCharacterSheet", "renderActorSheetV2", "tidy5e-sheet.selectTab"]) {
+      Hooks.on(hookName, (sheet, html) => {
+        const actor = sheet?.actor || sheet?.document;
+        if (!actor || actor.type !== "character") return;
+        const charKey = CoriaHeaderColorManager.getCharacterKey(actor);
+        if (charKey !== "other") return; // Campaign PCs run via main.js / OtherPlayersBase.js guarded observers
+        const rootEl = html instanceof HTMLElement ? html : html?.[0] || sheet?.element;
+        if (!rootEl) return;
+        requestAnimationFrame(() => {
+          if (rootEl.isConnected) this.decorateSheet(actor, rootEl);
+        });
+      });
+    }
+
+    console.log("[Altarion & Aitusa] CoriaSheetEnhancer initialized.");
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Spellbook Scale Persistence                                               */
+  /* -------------------------------------------------------------------------- */
+
+  static _getScaleStorageKey() {
+    const userId = globalThis.game?.user?.id || "anon";
+    return `coria_spellbook_scale_v1:${userId}`;
+  }
+
+  static getSpellbookScale() {
+    let val = null;
+    try {
+      const raw = globalThis.window?.localStorage?.getItem(this._getScaleStorageKey());
+      if (raw !== null && raw !== undefined && raw !== "") {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) val = parsed;
+      }
+    } catch (_e) {
+      // ignore
+    }
+    try {
+      if (globalThis.game?.settings?.settings?.has(`${MODULE_ID}.${SCALE_SETTING}`)) {
+        const sVal = Number(globalThis.game.settings.get(MODULE_ID, SCALE_SETTING));
+        if (Number.isFinite(sVal) && sVal > 0 && val === null) val = sVal;
+      }
+    } catch (_e) {
+      // ignore
+    }
+    const clamped = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, val ?? 1.0)) * 100) / 100;
+    return clamped;
+  }
+
+  static setSpellbookScale(nextScale) {
+    const clamped = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, Number(nextScale) || 1.0)) * 100) / 100;
+    try {
+      globalThis.window?.localStorage?.setItem(this._getScaleStorageKey(), String(clamped));
+    } catch (_e) {
+      // ignore
+    }
+    try {
+      if (globalThis.game?.settings?.settings?.has(`${MODULE_ID}.${SCALE_SETTING}`)) {
+        globalThis.game.settings.set(MODULE_ID, SCALE_SETTING, clamped).catch?.(() => {});
+      }
+    } catch (_e) {
+      // ignore
+    }
+    return clamped;
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Innate Spellcasting Detection & Cast Choice Dialog                        */
+  /* -------------------------------------------------------------------------- */
+
+  static getInnateSpellInfo(actor, spellItem) {
+    if (!actor || !spellItem || spellItem.type !== "spell") return null;
+    const level = Number(spellItem.system?.level ?? 0);
+    if (level <= 0) return null; // Cantrips never spend spell slots
+
+    const flags = spellItem.flags?.[MODULE_ID] || {};
+    const method = String(spellItem.system?.method || spellItem.system?.preparation?.mode || "spell").toLowerCase();
+    const normName = String(spellItem.name || "").trim().toLowerCase().replace(/’/g, "'");
+    const activities = Array.from(spellItem.system?.activities?.values?.() || Object.values(spellItem.system?.activities || {}));
+
+    const freeActivities = activities.filter(act => {
+      if (!act) return false;
+      if (act.consumption?.spellSlot !== false) return false;
+      const actName = String(act.name || "");
+      const hasFreeLabel = /innate|free.*rest|1\/.*rest|no spell slot|sem slot/i.test(actName);
+      const hasActUses = Number(act.uses?.max || 0) > 0;
+      const hasItemUses = Number(spellItem.system?.uses?.max || 0) > 0;
+      return hasFreeLabel || hasActUses || (hasItemUses && /cast/i.test(actName));
+    });
+    const slotActivities = activities.filter(act => act && act.consumption?.spellSlot !== false);
+    const hasDualActivities = freeActivities.length > 0 && slotActivities.length > 0;
+
+    // 1. Explicit dual-activity innate spell (Abjuration Bulwark, Paths of Destiny, Shadow Hands, Shadow Blade, etc.)
+    if (hasDualActivities) {
+      const freeAct = freeActivities[0];
+      const actMax = Number(freeAct.uses?.max || 0);
+      const itemMax = Number(spellItem.system?.uses?.max || 0);
+      const max = actMax > 0 ? actMax : Math.max(1, itemMax || 1);
+      const spent = actMax > 0 ? Number(freeAct.uses?.spent || 0) : Number(spellItem.system?.uses?.spent || 0);
+      const remaining = Math.max(0, max - spent);
+      return {
+        isInnate: true,
+        hasDualActivities: true,
+        remaining,
+        max,
+        spent,
+        usesTargetItem: spellItem,
+        sourceLabel: "Innate Spellcasting"
+      };
+    }
+
+    // Helper: detect known granting features on the actor
+    const findFeat = (nameLow) =>
+      actor.items?.find(i => i.type === "feat" && String(i.name || "").trim().toLowerCase() === nameLow) || null;
+
+    // 2. Method === "innate" or explicit flag (e.g., Parva's Inflict Wounds / Invisibility from Shadow Touched;
+    //    Flinn's Cure Wounds / Lesser Restoration from Healing Touch; any player-configured innate spell)
+    if (method === "innate" || flags.isInnateSpell === true) {
+      const rawMax = Number(spellItem.system?.uses?.max);
+      const hasConfiguredMax = Number.isFinite(rawMax) && rawMax > 0;
+      const max = hasConfiguredMax ? rawMax : 1;
+      const spent = Math.max(0, Number(spellItem.system?.uses?.spent ?? 0));
+      const remaining = Math.max(0, max - spent);
+
+      let sourceLabel = "Innate Spellcasting";
+      if ((normName === "inflict wounds" || normName === "invisibility") && findFeat("shadow touched")) {
+        sourceLabel = "Shadow Touched";
+      } else if ((normName === "cure wounds" || normName === "lesser restoration") && findFeat("healing touch")) {
+        sourceLabel = "Healing Touch";
+      } else if ((normName === "detect magic" || normName === "see invisibility") && findFeat("ivarian high magic")) {
+        sourceLabel = "Ivarian High Magic";
+      }
+
+      return {
+        isInnate: true,
+        hasDualActivities: false,
+        remaining,
+        max,
+        spent,
+        needsUsesInit: !hasConfiguredMax,
+        usesTargetItem: spellItem,
+        sourceLabel
+      };
+    }
+
+    // 3. Racial feature innate grants when spell method is still "spell":
+    //    - Altarion's Ivarian High Magic (Lvl 3+: Detect Magic; Lvl 5+: See Invisibility; shared 1/LR use on Ivarian High Magic feat)
+    const ihmFeat = findFeat("ivarian high magic");
+    if (ihmFeat) {
+      const charLvl = getTotalCharacterLevel(actor);
+      const matchesIhm =
+        (normName === "detect magic" && charLvl >= 3) ||
+        (normName === "see invisibility" && charLvl >= 5);
+      if (matchesIhm) {
+        const rawMax = Number(ihmFeat.system?.uses?.max);
+        const hasConfiguredMax = Number.isFinite(rawMax) && rawMax > 0;
+        const max = hasConfiguredMax ? rawMax : 1;
+        const spent = Math.max(0, Number(ihmFeat.system?.uses?.spent ?? 0));
+        return {
+          isInnate: true,
+          hasDualActivities: false,
+          remaining: Math.max(0, max - spent),
+          max,
+          spent,
+          needsUsesInit: !hasConfiguredMax,
+          usesTargetItem: ihmFeat,
+          sourceLabel: "Ivarian High Magic"
+        };
+      }
+    }
+
+    //    - Halfling Mark of Healing: Healing Touch (Cure Wounds 1/LR; Lvl 3+: Lesser Restoration 1/LR)
+    const htFeat = findFeat("healing touch");
+    if (htFeat) {
+      const charLvl = getTotalCharacterLevel(actor);
+      const matchesHt =
+        normName === "cure wounds" || (normName === "lesser restoration" && charLvl >= 3);
+      if (matchesHt) {
+        const rawMax = Number(spellItem.system?.uses?.max);
+        const hasConfiguredMax = Number.isFinite(rawMax) && rawMax > 0;
+        const max = hasConfiguredMax ? rawMax : 1;
+        const spent = Math.max(0, Number(spellItem.system?.uses?.spent ?? 0));
+        return {
+          isInnate: true,
+          hasDualActivities: false,
+          remaining: Math.max(0, max - spent),
+          max,
+          spent,
+          needsUsesInit: !hasConfiguredMax,
+          usesTargetItem: spellItem,
+          sourceLabel: "Healing Touch"
+        };
+      }
+    }
+
+    //    - Shadow Touched feat (Invisibility 1/LR even if method was changed to "spell")
+    if (normName === "invisibility" && findFeat("shadow touched")) {
+      const rawMax = Number(spellItem.system?.uses?.max);
+      const hasConfiguredMax = Number.isFinite(rawMax) && rawMax > 0;
+      const max = hasConfiguredMax ? rawMax : 1;
+      const spent = Math.max(0, Number(spellItem.system?.uses?.spent ?? 0));
+      return {
+        isInnate: true,
+        hasDualActivities: false,
+        remaining: Math.max(0, max - spent),
+        max,
+        spent,
+        needsUsesInit: !hasConfiguredMax,
+        usesTargetItem: spellItem,
+        sourceLabel: "Shadow Touched"
+      };
+    }
+
+    return null;
+  }
+
+  static getAvailableSpellSlots(actor, { minLevel = 1, maxLevel = 9, includePact = true } = {}) {
+    const spells = actor?.system?.spells || {};
+    const options = [];
+    for (let lvl = Math.max(1, minLevel); lvl <= Math.min(9, maxLevel); lvl++) {
+      const key = `spell${lvl}`;
+      const entry = spells[key];
+      const max = Number(entry?.override ?? entry?.max ?? 0);
+      const val = Number(entry?.value ?? 0);
+      if (val > 0) {
+        options.push({
+          key,
+          level: lvl,
+          value: val,
+          max: Math.max(max, val),
+          isPact: false,
+          label: `${getOrdinalLevelPt(lvl)} (${val}/${Math.max(max, val)} disponíveis)`
+        });
+      }
+    }
+    if (includePact) {
+      const pact = spells.pact;
+      const pactLvl = Number(pact?.level ?? 0);
+      const pactMax = Number(pact?.override ?? pact?.max ?? 0);
+      const pactVal = Number(pact?.value ?? 0);
+      if (pactVal > 0 && pactLvl >= minLevel && pactLvl <= maxLevel) {
+        options.push({
+          key: "pact",
+          level: pactLvl,
+          value: pactVal,
+          max: Math.max(pactMax, pactVal),
+          isPact: true,
+          label: `Pact Magic — ${getOrdinalLevelPt(pactLvl)} (${pactVal}/${Math.max(pactMax, pactVal)} disponíveis)`
+        });
+      }
+    }
+    return options;
+  }
+
+  static onPreUseActivity(activity, usageConfig, dialogConfig, messageConfig) {
+    if (!activity || usageConfig?._coriaInnateChoiceResolved) return;
+    const item = activity.item;
+    const actor = item?.actor;
+    if (!item || !actor || item.type !== "spell") return;
+    if (!actor.isOwner && !globalThis.game?.user?.isGM) return;
+
+    const spellLevel = Number(item.system?.level ?? 0);
+    if (spellLevel <= 0) return;
+
+    const info = this.getInnateSpellInfo(actor, item);
+    if (!info || !info.isInnate || info.hasDualActivities) return;
+
+    // Skip non-casting secondary rider activities (e.g. Heroism temp-HP trigger) if another activity consumes a slot
+    const activities = Array.from(item.system?.activities?.values?.() || Object.values(item.system?.activities || {}));
+    if (activities.length > 1 && activity.consumption?.spellSlot === false) {
+      const hasOtherSlotAct = activities.some(a => a && a.id !== activity.id && a.consumption?.spellSlot !== false);
+      if (hasOtherSlotAct) return;
+    }
+
+    // Intercept and present the Innate Spellcasting vs Spell Slot choice dialog!
+    this.openInnateVsSlotCastDialog(actor, item, activity, info, usageConfig, messageConfig);
+    return false;
+  }
+
+  static openInnateVsSlotCastDialog(actor, spellItem, activity, info, origUsageConfig = {}, origMessageConfig = {}) {
+    const spellLevel = Math.max(1, Number(spellItem.system?.level ?? 1));
+    const slots = this.getAvailableSpellSlots(actor, { minLevel: spellLevel, maxLevel: 9, includePact: true });
+    const canUseInnate = info.remaining > 0;
+    const canUseSlot = slots.length > 0;
+
+    if (!canUseInnate && !canUseSlot) {
+      globalThis.ui?.notifications?.warn?.(
+        `${actor.name} não possui usos restantes de Innate Spellcasting nem espaços de magia de ${getOrdinalLevelPt(spellLevel)} ou superior para conjurar ${spellItem.name}!`
+      );
+      return;
+    }
+
+    const defaultMode = canUseInnate ? "innate" : "slot";
+    const slotOptionsHtml = slots.length
+      ? slots
+          .map(s => {
+            const upcastNote = s.level > spellLevel ? ` [Upcast ${getOrdinalLevelPt(s.level)}]` : "";
+            return `<option value="${escapeHtml(s.key)}" data-level="${s.level}">${escapeHtml(s.label)}${escapeHtml(upcastNote)}</option>`;
+          })
+          .join("")
+      : `<option value="">Nenhum espaço de magia disponível</option>`;
+
+    const content = `
+      <div class="coria-arcane-box coria-innate-choice-box" style="text-align:left; padding:12px 14px;">
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid rgba(148,163,184,0.25);">
+          <img src="${escapeHtml(spellItem.img || "icons/magic/symbols/star-rising-purple.webp")}" style="width:40px; height:40px; border-radius:6px; object-fit:cover; border:1px solid rgba(45,212,191,0.55); flex-shrink:0;" />
+          <div>
+            <div style="font-size:1rem; font-weight:800; color:#f8fafc;">${escapeHtml(spellItem.name)}</div>
+            <div style="font-size:0.78rem; color:#94a3b8;">
+              Magia de ${escapeHtml(getOrdinalLevelPt(spellLevel))} &bull; <strong style="color:#5eead4;">${escapeHtml(info.sourceLabel)}</strong>
+            </div>
+          </div>
+        </div>
+
+        <p style="font-size:0.82rem; color:#cbd5e1; margin:0 0 10px 0;">
+          Escolha como deseja conjurar esta magia:
+        </p>
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <label class="coria-innate-option-card ${!canUseInnate ? "is-disabled" : ""}" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border-radius:8px; background:rgba(15,23,42,0.82); border:1px solid ${canUseInnate ? "rgba(45,212,191,0.55)" : "rgba(100,116,139,0.3)"}; cursor:${canUseInnate ? "pointer" : "not-allowed"}; opacity:${canUseInnate ? "1" : "0.55"};">
+            <input type="radio" name="coriaInnateCastMode" value="innate" ${defaultMode === "innate" ? "checked" : ""} ${!canUseInnate ? "disabled" : ""} style="margin-top:3px;" />
+            <div style="flex:1;">
+              <div style="font-weight:800; color:#5eead4; font-size:0.88rem;">
+                <i class="fas fa-sparkles"></i> Usar Innate Spellcasting (Sem Spell Slot)
+              </div>
+              <div style="font-size:0.77rem; color:#cbd5e1; margin-top:2px;">
+                Usos restantes: <strong>${info.remaining} / ${info.max}</strong> (recupera em Descanso Longo) &bull; Nível base (${escapeHtml(getOrdinalLevelPt(spellLevel))}).
+              </div>
+            </div>
+          </label>
+
+          <label class="coria-innate-option-card ${!canUseSlot ? "is-disabled" : ""}" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border-radius:8px; background:rgba(15,23,42,0.82); border:1px solid ${canUseSlot ? "rgba(168,85,247,0.55)" : "rgba(100,116,139,0.3)"}; cursor:${canUseSlot ? "pointer" : "not-allowed"}; opacity:${canUseSlot ? "1" : "0.55"};">
+            <input type="radio" name="coriaInnateCastMode" value="slot" ${defaultMode === "slot" ? "checked" : ""} ${!canUseSlot ? "disabled" : ""} style="margin-top:3px;" />
+            <div style="flex:1;">
+              <div style="font-weight:800; color:#c4b5fd; font-size:0.88rem;">
+                <i class="fas fa-hat-wizard"></i> Usar Espaço de Magia (Spell Slot)
+              </div>
+              <div style="font-size:0.77rem; color:#cbd5e1; margin-top:2px;">
+                Consome 1 espaço de magia (permite upcast) e preserva seu uso de Innate Spellcasting.
+              </div>
+              <div class="coria-innate-slot-select-wrap" style="margin-top:8px;">
+                <select id="coria-innate-slot-select" ${!canUseSlot ? "disabled" : ""} style="width:100%; padding:5px 8px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid rgba(168,85,247,0.55); font-size:0.82rem;">
+                  ${slotOptionsHtml}
+                </select>
+              </div>
+            </div>
+          </label>
+        </div>
+      </div>
+    `;
+
+    const d = createV2Dialog(
+      {
+        title: `${spellItem.name} — Innate Spellcasting ou Spell Slot`,
+        content,
+        buttons: {
+          cast: {
+            icon: '<i class="fas fa-magic"></i>',
+            label: "Conjurar",
+            callback: async (html) => {
+              const root = html instanceof HTMLElement ? html : html?.[0];
+              const chosenMode = root?.querySelector('input[name="coriaInnateCastMode"]:checked')?.value || defaultMode;
+
+              // Resolve the live activity directly on the persisted item so cloned temporary items don't drift
+              const liveItem = actor.items.get(spellItem.id) || spellItem;
+              const liveActivity = liveItem.system?.activities?.get?.(activity.id) || activity;
+
+              const baseUsage = {};
+              if (origUsageConfig?.event) baseUsage.event = origUsageConfig.event;
+              if (origUsageConfig?.create !== undefined) baseUsage.create = foundry.utils.deepClone(origUsageConfig.create);
+              if (origUsageConfig?.concentration !== undefined) {
+                baseUsage.concentration = foundry.utils.deepClone(origUsageConfig.concentration);
+              }
+
+              const baseMsgData = foundry.utils.deepClone(origMessageConfig?.data || {});
+              const nextMsgConfig = {
+                ...(origMessageConfig || {}),
+                data: baseMsgData
+              };
+
+              if (chosenMode === "innate") {
+                const targetUsesItem = actor.items.get(info.usesTargetItem?.id) || info.usesTargetItem || liveItem;
+                const latestMax = info.needsUsesInit ? info.max : Math.max(1, Number(targetUsesItem.system?.uses?.max || info.max));
+                const latestSpent = Math.max(0, Number(targetUsesItem.system?.uses?.spent ?? 0));
+                if (latestSpent >= latestMax) {
+                  globalThis.ui?.notifications?.warn?.(
+                    `${actor.name} não possui mais usos de Innate Spellcasting disponíveis para ${spellItem.name}!`
+                  );
+                  return;
+                }
+                const usesPatch = { "system.uses.spent": Math.min(latestMax, latestSpent + 1) };
+                if (info.needsUsesInit || !targetUsesItem.system?.uses?.max) {
+                  usesPatch["system.uses.max"] = String(latestMax);
+                  if (!Array.isArray(targetUsesItem.system?.uses?.recovery) || targetUsesItem.system.uses.recovery.length === 0) {
+                    usesPatch["system.uses.recovery"] = [{ period: "lr", type: "recoverAll" }];
+                  }
+                }
+                await targetUsesItem.update(usesPatch);
+
+                foundry.utils.setProperty(nextMsgConfig.data, `flags.${MODULE_ID}.castViaInnate`, true);
+                foundry.utils.setProperty(nextMsgConfig.data, `flags.${MODULE_ID}.castSlotLevel`, spellLevel);
+
+                await liveActivity.use(
+                  {
+                    ...baseUsage,
+                    _coriaInnateChoiceResolved: true,
+                    scaling: false,
+                    spell: { slot: null },
+                    consume: false
+                  },
+                  { configure: false },
+                  nextMsgConfig
+                );
+                return;
+              }
+
+              // Cast using selected Spell Slot / Pact Magic Slot
+              const selEl = root?.querySelector("#coria-innate-slot-select");
+              const slotKey = selEl?.value || slots[0]?.key;
+              const slotEntry = actor.system?.spells?.[slotKey];
+              const curVal = Number(slotEntry?.value ?? 0);
+              if (!slotKey || curVal <= 0) {
+                globalThis.ui?.notifications?.warn?.(`Espaço de magia selecionado não está mais disponível!`);
+                return;
+              }
+              const slotLevel =
+                slotKey === "pact"
+                  ? Number(slotEntry?.level ?? spellLevel)
+                  : Number(slotKey.replace("spell", "")) || spellLevel;
+              const scaling = Math.max(0, slotLevel - spellLevel);
+
+              await actor.update({ [`system.spells.${slotKey}.value`]: Math.max(0, curVal - 1) });
+
+              foundry.utils.setProperty(nextMsgConfig.data, `flags.${MODULE_ID}.castViaInnate`, false);
+              foundry.utils.setProperty(nextMsgConfig.data, `flags.${MODULE_ID}.castSlotLevel`, slotLevel);
+              foundry.utils.setProperty(nextMsgConfig.data, `flags.${MODULE_ID}.castSlotKey`, slotKey);
+              foundry.utils.setProperty(nextMsgConfig.data, "flags.dnd5e.use.spellLevel", slotLevel);
+
+              await liveActivity.use(
+                {
+                  ...baseUsage,
+                  _coriaInnateChoiceResolved: true,
+                  scaling,
+                  spell: { slot: slotKey },
+                  consume: false
+                },
+                { configure: false },
+                nextMsgConfig
+              );
+            }
+          },
+          cancel: {
+            icon: '<i class="fas fa-times"></i>',
+            label: "Cancelar"
+          }
+        },
+        default: "cast",
+        render: (html) => {
+          const root = html instanceof HTMLElement ? html : html?.[0];
+          if (!root) return;
+          root.querySelector('button[data-button="cast"], button[data-action="cast"]')?.classList.add("btn-arcane");
+          const sel = root.querySelector("#coria-innate-slot-select");
+          if (sel) {
+            sel.addEventListener("focus", () => {
+              const slotRadio = root.querySelector('input[name="coriaInnateCastMode"][value="slot"]');
+              if (slotRadio && !slotRadio.disabled) slotRadio.checked = true;
+            });
+          }
+        }
+      },
+      { classes: ["coria-dialog", "coria-innate-choice-dialog"], width: 450 }
+    );
+    d.render(true);
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Feature Classification (Homebrew / Feat / Race / Class)                   */
+  /* -------------------------------------------------------------------------- */
+
+  static resolveRaceName(actor, feat) {
+    const flags = feat?.flags?.[MODULE_ID] || {};
+    const advRaw = feat?.flags?.dnd5e?.advancementOrigin || feat?.flags?.dnd5e?.advancementRoot || "";
+    const [originId] = String(advRaw).split(".");
+    if (originId) {
+      const originItem = actor?.items?.get?.(originId);
+      if (originItem?.type === "race" && originItem.name) {
+        return originItem.name.trim();
+      }
+    }
+
+    const req = String(feat?.system?.requirements || "").trim();
+    if (req) {
+      // Match against actor's race items first for canonical casing
+      for (const r of actor?.items || []) {
+        if (r.type === "race" && r.name && req.toLowerCase().startsWith(r.name.trim().toLowerCase())) {
+          return r.name.trim();
+        }
+      }
+      const cleanReq = req.replace(/\s*\(.*?essence harvest.*?\)\s*/i, "").trim();
+      if (cleanReq) return cleanReq;
+    }
+
+    if (typeof flags.parentRaceKey === "string" && flags.parentRaceKey.startsWith("race:")) {
+      const parts = flags.parentRaceKey.split(":");
+      if (parts[1]) {
+        const raw = parts[1].trim();
+        for (const r of actor?.items || []) {
+          if (r.type === "race" && r.name?.trim().toLowerCase() === raw.toLowerCase()) {
+            return r.name.trim();
+          }
+        }
+        return raw.replace(/\b\w/g, c => c.toUpperCase());
+      }
+    }
+
+    const srcCustom = String(feat?.system?.source?.custom || "").trim();
+    if (srcCustom) return srcCustom;
+
+    const firstRace = actor?.items?.find(i => i.type === "race");
+    return firstRace?.name?.trim() || "Raça";
+  }
+
+  static classifyFeatureOrigin(actor, feat) {
+    if (!actor || !feat || feat.type !== "feat") return null;
+
+    const charKey = CoriaHeaderColorManager.getCharacterKey(actor);
+    const firstName = getCharacterFirstName(actor);
+    const flags = feat.flags?.[MODULE_ID] || {};
+    const nameLow = String(feat.name || "").trim().toLowerCase().replace(/’/g, "'");
+    const typeVal = String(feat.system?.type?.value || "").toLowerCase();
+    const reqLow = String(feat.system?.requirements || "").toLowerCase();
+    const srcCustom = String(feat.system?.source?.custom || "").trim();
+    const srcCustomLow = srcCustom.toLowerCase();
+    const featKeyLow = String(flags.featureKey || "").toLowerCase();
+
+    // 1. HOMEBREW FEATURES (highest priority so Altarion Essence Harvest/Echoes & Flinn Intuitive Arcanum are separated cleanly!)
+    //    - Flinn: Intuitive Arcanum & any Flinn homebrew -> "Arcanum Features" (tag: "Flinn")
+    const isFlinnHomebrew =
+      charKey === "flinn" &&
+      (Boolean(flags.isIntuitiveArcanumFeature) ||
+        Boolean(flags.isFlinnHomebrew) ||
+        nameLow === "intuitive arcanum" ||
+        srcCustomLow.startsWith("flinn —") ||
+        srcCustomLow.startsWith("flinn -"));
+    if (isFlinnHomebrew) {
+      return {
+        category: "homebrew",
+        targetSectionTitle: "Arcanum Features",
+        tagLabel: "Flinn",
+        colorKey: "feat-homebrew",
+        pickerLabel: "Features Homebrew (Flinn)",
+        icon: "fa-sparkles",
+        title: "Feature Homebrew de Flinn (Arcanum) | Clique direito para personalizar a cor de realce",
+        defaultColor: getDefaultHomebrewColor(actor)
+      };
+    }
+
+    //    - Altarion: Essence Harvest & all Arcane Echoes -> "Arcane Simulacrum Features" (tag: "Altarion")
+    const isAltarionHomebrew =
+      charKey === "altarion" &&
+      (Boolean(flags.isArcaneEcho) ||
+        ALTARION_HOMEBREW_KEYS.has(String(flags.echoKey || "").toLowerCase()) ||
+        nameLow === "essence harvest" ||
+        /'s\s+echo\b/i.test(nameLow) ||
+        srcCustomLow.includes("essence harvest"));
+    if (isAltarionHomebrew) {
+      return {
+        category: "homebrew",
+        targetSectionTitle: "Arcane Simulacrum Features",
+        tagLabel: "Altarion",
+        colorKey: "feat-homebrew",
+        pickerLabel: "Features Homebrew (Altarion)",
+        icon: "fa-sparkles",
+        title: "Feature Homebrew de Altarion (Arcane Simulacrum) | Clique direito para personalizar a cor de realce",
+        defaultColor: getDefaultHomebrewColor(actor)
+      };
+    }
+
+    //    - Kyrion: Shadow Patron features -> "Shadow Patron Features" (tag: "Kyrion")
+    const isKyrionHomebrew =
+      charKey === "kyrion" &&
+      (Boolean(flags.isKyrionShadowFeature) ||
+        flags.originCategory === "shadow-patron" ||
+        KYRION_SHADOW_PATRON_FEATS.has(nameLow) ||
+        reqLow.includes("shadow patron") ||
+        srcCustomLow.includes("shadow patron"));
+    if (isKyrionHomebrew) {
+      return {
+        category: "homebrew",
+        targetSectionTitle: "Shadow Patron Features",
+        tagLabel: "Kyrion",
+        colorKey: "feat-homebrew",
+        pickerLabel: "Features Homebrew (Kyrion)",
+        icon: "fa-skull",
+        title: "Feature Homebrew de Kyrion (Shadow Patron) | Clique direito para personalizar a cor de realce",
+        defaultColor: getDefaultHomebrewColor(actor)
+      };
+    }
+
+    //    - Generic character homebrew flag (future-proofing for Parva or new characters)
+    if (flags.isCharacterHomebrew || flags.originCategory === "homebrew") {
+      return {
+        category: "homebrew",
+        targetSectionTitle: feat.flags?.["tidy5e-sheet"]?.section || `${firstName} Features`,
+        tagLabel: firstName,
+        colorKey: "feat-homebrew",
+        pickerLabel: `Features Homebrew (${firstName})`,
+        icon: "fa-sparkles",
+        title: `Feature Homebrew de ${firstName} | Clique direito para personalizar a cor de realce`,
+        defaultColor: getDefaultHomebrewColor(actor)
+      };
+    }
+
+    // 2. FEAT / TALENTO FEATURES -> "Feat Features" (tag: "Talento")
+    //    Note: Explicitly exclude racial traits like Halfling's "Lucky" (`type.value === "race"`)
+    const isTalentFeat =
+      typeVal === "feat" ||
+      (typeVal !== "race" && (flags.originCategory === "feat" || Boolean(flags.isOtherPlayerFeat) || featKeyLow.startsWith("feat:")));
+    if (isTalentFeat) {
+      return {
+        category: "feat",
+        targetSectionTitle: "Feat Features",
+        tagLabel: "Talento",
+        colorKey: "feat-talento",
+        pickerLabel: "Talentos (Feat Features)",
+        icon: "fa-award",
+        title: "Talento (Feat) | Clique direito para personalizar a cor de realce dos Talentos",
+        defaultColor: { mode: "solid", color1: "#f59e0b", color2: "#fbbf24" }
+      };
+    }
+
+    // 3. RACE FEATURES -> Stay under `<Race> Features` (tag: `<Race Name>`)
+    const isRaceFeature =
+      typeVal === "race" ||
+      flags.originCategory === "race" ||
+      Boolean(flags.isRacialFeature || flags.isOtherPlayerRacialTrait) ||
+      (charKey === "altarion" && ALTARION_IVARIAN_RACE_FEATS.has(nameLow));
+    if (isRaceFeature) {
+      const raceName =
+        charKey === "altarion" && ALTARION_IVARIAN_RACE_FEATS.has(nameLow)
+          ? "Ivarian High Elf"
+          : this.resolveRaceName(actor, feat);
+      const raceSlug = slugifyTag(raceName);
+      return {
+        category: "race",
+        targetSectionTitle: charKey === "altarion" && ALTARION_IVARIAN_RACE_FEATS.has(nameLow) ? "Ivarian High Elf Features" : null,
+        raceName,
+        tagLabel: raceName,
+        colorKey: `feat-race:${raceSlug}`,
+        pickerLabel: `Raça — ${raceName}`,
+        icon: "fa-dna",
+        title: `Feature Racial (${raceName}) | Clique direito para personalizar a cor de realce desta raça`,
+        defaultColor: getDefaultRaceColor(raceName)
+      };
+    }
+
+    // 4. CLASS / SUBCLASS FEATURES -> Highlight with Primary / Secondary class color
+    const isClassFeature =
+      typeVal === "class" ||
+      flags.originCategory === "class" ||
+      flags.originCategory === "subclass" ||
+      Boolean(flags.isPrimaryClassItem || flags.isSecondaryClassItem || flags.isCompanionItem);
+    if (isClassFeature) {
+      const tier = this.classifyFeatureClassTier(actor, feat);
+      return {
+        category: "class",
+        targetSectionTitle: null,
+        tier
+      };
+    }
+
+    return null;
+  }
+
+  static classifyFeatureClassTier(actor, feat) {
+    const flags = feat?.flags?.[MODULE_ID] || {};
+    if (flags.isSecondaryClassItem === true || flags.isSecondaryClass === true) return "secondary";
+    if (flags.isPrimaryClassItem === true || flags.isPrimaryClass === true || flags.isCompanionItem === true) return "primary";
+
+    // Inspect advancementOrigin item (class or subclass)
+    const advRaw = feat?.flags?.dnd5e?.advancementOrigin || feat?.flags?.dnd5e?.advancementRoot || "";
+    const [originId] = String(advRaw).split(".");
+    if (originId) {
+      const originItem = actor?.items?.get?.(originId);
+      if (originItem?.type === "class") {
+        return SecondaryClassManager.isSecondaryClass(originItem, actor) ? "secondary" : "primary";
+      }
+      if (originItem?.type === "subclass") {
+        const clsIdent = String(originItem.system?.classIdentifier || "").toLowerCase();
+        const parentCls = actor?.items?.find(
+          i => i.type === "class" && String(i.system?.identifier || i.name || "").toLowerCase() === clsIdent
+        );
+        if (parentCls) {
+          return SecondaryClassManager.isSecondaryClass(parentCls, actor) ? "secondary" : "primary";
+        }
+      }
+    }
+
+    // Fallback: inspect requirements text against actor's classes
+    const reqLow = String(feat?.system?.requirements || "").toLowerCase();
+    if (reqLow) {
+      for (const cls of actor?.items || []) {
+        if (cls.type !== "class") continue;
+        const cName = String(cls.name || "").toLowerCase();
+        const cId = String(cls.system?.identifier || "").toLowerCase();
+        if ((cName && reqLow.includes(cName)) || (cId && reqLow.includes(cId))) {
+          return SecondaryClassManager.isSecondaryClass(cls, actor) ? "secondary" : "primary";
+        }
+      }
+    }
+
+    return "primary";
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Tidy5e Quadrone Context Transformation (Spellbook + Features Sections)    */
+  /* -------------------------------------------------------------------------- */
+
+  static onPrepareTidySheetContext(actor, app, context) {
+    if (!actor || actor.type !== "character" || !context) return;
+
+    // A. Rework Spellbook sections: ONLY Cantrip + 1st..9th level, NO slot trackers in headers
+    if (Array.isArray(context.spellbook)) {
+      this.normalizeSpellbookSections(actor, context);
+    }
+
+    // B. Rework Features sections: Arcanum Features, Arcane Simulacrum Features, Shadow Patron Features,
+    //    Ivarian High Elf Features, Feat Features (replacing Other Features for talents)
+    if (Array.isArray(context.features)) {
+      this.normalizeFeatureSections(actor, context);
+    }
+  }
+
+  static normalizeSpellbookSections(actor, context) {
+    const existingSections = context.spellbook || [];
+    if (existingSections.length === 0) return;
+
+    const sectionByLevel = new Map();
+    const spellsByLevel = new Map();
+    const seenSpellIds = new Set();
+    let templateRowActions = [];
+    let templateSectionActions = [];
+
+    for (const sec of existingSections) {
+      if (!sec) continue;
+      if (templateRowActions.length === 0 && Array.isArray(sec.rowActions) && sec.rowActions.length > 0) {
+        templateRowActions = sec.rowActions;
+      }
+      if (templateSectionActions.length === 0 && Array.isArray(sec.sectionActions) && sec.sectionActions.length > 0) {
+        templateSectionActions = sec.sectionActions;
+      }
+
+      const keyMatch = /^spell(\d)$/.exec(String(sec.key || sec.slot || ""));
+      if (keyMatch) {
+        const lvl = Number(keyMatch[1]);
+        if (!sectionByLevel.has(lvl)) sectionByLevel.set(lvl, sec);
+      }
+
+      for (const sp of sec.items || []) {
+        if (!sp) continue;
+        const idKey = sp.id || sp.uuid || sp.name;
+        if (seenSpellIds.has(idKey)) continue;
+        seenSpellIds.add(idKey);
+        const lvl = Math.max(0, Math.min(9, Number(sp.system?.level ?? 0)));
+        if (!spellsByLevel.has(lvl)) spellsByLevel.set(lvl, []);
+        spellsByLevel.get(lvl).push(sp);
+      }
+    }
+
+    if (seenSpellIds.size === 0) {
+      context.spellbook = [];
+      return;
+    }
+
+    const filterHeaderActions = (actions) =>
+      (Array.isArray(actions) ? actions : []).filter(act => {
+        const lbl = String(act?.label || "");
+        const icon = String(act?.iconClass || "");
+        if (lbl === "DND5E.SpellSlotsConfig" || icon.includes("fa-cog")) return false;
+        return true;
+      });
+
+    const unified = [];
+    for (let lvl = 0; lvl <= 9; lvl++) {
+      const items = spellsByLevel.get(lvl);
+      if (!items || items.length === 0) continue;
+      const base = sectionByLevel.get(lvl) || {};
+      const cleanedActions = filterHeaderActions(
+        Array.isArray(base.sectionActions) && base.sectionActions.length > 0
+          ? base.sectionActions
+          : templateSectionActions
+      );
+      unified.push({
+        ...base,
+        type: base.type || "spellbook",
+        key: `spell${lvl}`,
+        slot: `spell${lvl}`,
+        id: "spell",
+        method: "spell",
+        label: getSpellLevelLabel(lvl),
+        order: lvl,
+        usesSlots: false,
+        uses: undefined,
+        slots: undefined,
+        canCreate: Boolean(actor.isOwner),
+        canPrepare: lvl > 0,
+        show: true,
+        items,
+        dataset: {
+          type: "spell",
+          "system.level": lvl,
+          "system.method": "spell"
+        },
+        rowActions: Array.isArray(base.rowActions) && base.rowActions.length > 0 ? base.rowActions : templateRowActions,
+        sectionActions: cleanedActions
+      });
+    }
+
+    context.spellbook = unified;
+  }
+
+  static normalizeFeatureSections(actor, context) {
+    const sections = context.features || [];
+    if (sections.length === 0) return;
+
+    const templateSec = sections.find(s => Array.isArray(s?.rowActions) && s.rowActions.length > 0) || sections[0] || {};
+    const templateRowActions = Array.isArray(templateSec.rowActions) ? templateSec.rowActions : [];
+    const templateSectionActions = Array.isArray(templateSec.sectionActions) ? templateSec.sectionActions : [];
+
+    // Helper: find an existing section matching a title/key (case-insensitive)
+    const findOrCreateCustomSection = (title) => {
+      const targetLow = title.trim().toLowerCase();
+      let existing = sections.find(
+        s =>
+          String(s?.key || "").trim().toLowerCase() === targetLow ||
+          String(s?.label || "").trim().toLowerCase() === targetLow
+      );
+      if (existing) {
+        existing.label = title;
+        return existing;
+      }
+      const created = {
+        type: templateSec.type || "feature",
+        key: title,
+        label: title,
+        items: [],
+        canCreate: Boolean(actor.isOwner),
+        show: true,
+        custom: {
+          section: title,
+          creationItemTypes: ["feat"]
+        },
+        dataset: {
+          type: "feat",
+          "flags.tidy5e-sheet.section": title
+        },
+        rowActions: templateRowActions,
+        sectionActions: templateSectionActions
+      };
+      sections.push(created);
+      return created;
+    };
+
+    // Collect items that must move to a specific canonical section
+    const moves = [];
+    for (const sec of sections) {
+      if (!sec || !Array.isArray(sec.items)) continue;
+      for (const feat of sec.items) {
+        if (!feat || feat.type !== "feat") continue;
+        const cls = this.classifyFeatureOrigin(actor, feat);
+        if (!cls?.targetSectionTitle) continue;
+        // If this is a race feature already inside its linked race origin section, keep it there regardless of locale
+        if (cls.category === "race" && String(sec.key || "").startsWith("tidy-feature-section-origin-")) {
+          const originId = String(sec.key).slice("tidy-feature-section-origin-".length);
+          const originItem = actor.items?.get?.(originId);
+          if (originItem?.type === "race") continue;
+        }
+        const curLabel = String(sec.label || sec.key || "").trim().toLowerCase();
+        const wantLabel = cls.targetSectionTitle.trim().toLowerCase();
+        if (curLabel !== wantLabel) {
+          moves.push({ feat, fromSection: sec, targetTitle: cls.targetSectionTitle });
+        }
+      }
+    }
+
+    for (const mv of moves) {
+      mv.fromSection.items = mv.fromSection.items.filter(i => i !== mv.feat && i?.id !== mv.feat.id);
+      const dest = findOrCreateCustomSection(mv.targetTitle);
+      if (!dest.items.some(i => i === mv.feat || i?.id === mv.feat.id)) {
+        dest.items.push(mv.feat);
+      }
+    }
+
+    // Remove empty sections (except when unlocked for editing)
+    const unlocked = Boolean(context.unlocked);
+    const filtered = sections.filter(s => unlocked || (Array.isArray(s?.items) && s.items.length > 0));
+
+    // Order cleanly: Class/Subclass sections -> Homebrew -> Race -> Feat Features -> Other Features
+    const getSectionBucketRank = (sec) => {
+      const key = String(sec?.key || "");
+      const lblLow = String(sec?.label || sec?.key || "").trim().toLowerCase();
+      if (key === "tidy-feature-section-others" || lblLow === "other features" || lblLow === "dnd5e.featuresother") {
+        return 50;
+      }
+      if (lblLow === "feat features") return 40;
+      if (
+        lblLow === "arcanum features" ||
+        lblLow === "arcane simulacrum features" ||
+        lblLow === "shadow patron features"
+      ) {
+        return 20;
+      }
+      // Check if section is an origin section tied to a race item
+      const originMatch = /^tidy-feature-section-origin-(.+)$/.exec(key);
+      if (originMatch) {
+        const originItem = actor.items?.get?.(originMatch[1]);
+        if (originItem?.type === "race") return 30;
+        if (originItem?.type === "class") {
+          return SecondaryClassManager.isSecondaryClass(originItem, actor) ? 12 : 10;
+        }
+        if (originItem?.type === "subclass") return 14;
+      }
+      if (lblLow.includes("high elf") || lblLow.includes("aasimar") || lblLow.includes("halfling") || lblLow.includes("tiefling") || lblLow.includes("reborn") || lblLow.includes("human")) {
+        return 30;
+      }
+      return 15;
+    };
+
+    const indexed = filtered.map((sec, idx) => ({ sec, idx, rank: getSectionBucketRank(sec) }));
+    indexed.sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+    context.features = indexed.map(x => x.sec);
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Parva Sorcery Points State & Converter Dialog                             */
+  /* -------------------------------------------------------------------------- */
+
+  static getSorceryPointsState(actor) {
+    if (!actor) return { eligible: false, current: 0, max: 0, spent: 0, fontItem: null, sorcererLevel: 0 };
+    const sorcCls = actor.items?.find(
+      i =>
+        i.type === "class" &&
+        (String(i.system?.identifier || "").toLowerCase() === "sorcerer" ||
+          String(i.name || "").trim().toLowerCase() === "sorcerer")
+    );
+    const sorcererLevel = Number(sorcCls?.system?.levels ?? 0);
+    const fontItem =
+      actor.items?.find(i => i.type === "feat" && String(i.name || "").trim().toLowerCase() === "font of magic") ||
+      null;
+
+    const rawMax = Number(fontItem?.system?.uses?.max);
+    const computedMax =
+      Number.isFinite(rawMax) && rawMax > 0
+        ? rawMax
+        : sorcererLevel >= 2
+          ? sorcererLevel
+          : 0;
+    const eligible = Boolean(fontItem || sorcererLevel >= 2);
+    const max = Math.max(0, computedMax);
+    const spent = Math.max(0, Number(fontItem?.system?.uses?.spent ?? 0));
+    const current = Math.max(0, Math.min(max, max - spent));
+    return { eligible, current, max, spent, fontItem, sorcererLevel };
+  }
+
+  static async setParvaSorceryPoints(actor, nextCurrent) {
+    const state = this.getSorceryPointsState(actor);
+    if (!state.fontItem || state.max <= 0) return false;
+    const clamped = Math.max(0, Math.min(state.max, Math.round(Number(nextCurrent) || 0)));
+    const nextSpent = Math.max(0, state.max - clamped);
+    const patch = { "system.uses.spent": nextSpent };
+    if (!state.fontItem.system?.uses?.max) {
+      patch["system.uses.max"] = "@classes.sorcerer.levels";
+    }
+    if (!Array.isArray(state.fontItem.system?.uses?.recovery) || state.fontItem.system.uses.recovery.length === 0) {
+      patch["system.uses.recovery"] = [{ period: "lr", type: "recoverAll" }];
+    }
+    await state.fontItem.update(patch);
+    return true;
+  }
+
+  static openParvaSorceryPointsConverterDialog(actor) {
+    if (!actor) return;
+    if (!actor.isOwner && !globalThis.game?.user?.isGM) {
+      globalThis.ui?.notifications?.warn?.(`Apenas o jogador de ${actor.name} ou o Mestre pode usar o Conversor de Sorcery Points.`);
+      return;
+    }
+
+    const spState = this.getSorceryPointsState(actor);
+    if (!spState.eligible || !spState.fontItem) {
+      globalThis.ui?.notifications?.warn?.(`${actor.name} precisa da feature Font of Magic (Feiticeiro Nível 2+) para converter Sorcery Points.`);
+      return;
+    }
+
+    const spells = actor.system?.spells || {};
+    const createSlotRows = [1, 2, 3, 4, 5].map(lvl => {
+      const cost = SORCERY_POINTS_SLOT_COSTS[lvl];
+      const entry = spells[`spell${lvl}`] || {};
+      const cur = Number(entry.value ?? 0);
+      const max = Number(entry.override ?? entry.max ?? 0);
+      const affordable = spState.current >= cost;
+      return { lvl, cost, cur, max, affordable };
+    });
+
+    const sacrificeSlots = this.getAvailableSpellSlots(actor, { minLevel: 1, maxLevel: 5, includePact: true });
+    const hasHighLevelSlots = [6, 7, 8, 9].some(lvl => Number(spells[`spell${lvl}`]?.value ?? 0) > 0) ||
+      (Number(spells.pact?.value ?? 0) > 0 && Number(spells.pact?.level ?? 0) >= 6);
+
+    const canSpToSlot = createSlotRows.some(r => r.affordable);
+    const canSlotToSp = sacrificeSlots.length > 0 && spState.current < spState.max;
+    const defaultMode = canSpToSlot ? "sp-to-slot" : sacrificeSlots.length > 0 ? "slot-to-sp" : "sp-to-slot";
+
+    const createSelectHtml = createSlotRows
+      .map(r => {
+        const stateHint = r.max > 0 ? `Atual: ${r.cur}/${r.max}` : `Atual: ${r.cur} (extra)`;
+        const disAttr = r.affordable ? "" : "disabled";
+        const insufTag = r.affordable ? "" : " — SP insuficiente";
+        return `<option value="${r.lvl}" ${disAttr}>${getOrdinalLevelPt(r.lvl)} — Custa ${r.cost} Sorcery Points (${stateHint})${insufTag}</option>`;
+      })
+      .join("");
+
+    const sacrificeSelectHtml = sacrificeSlots.length
+      ? sacrificeSlots
+          .map(s => {
+            const spGain = Math.min(s.level, Math.max(0, spState.max - spState.current));
+            const capNote = spGain < s.level ? ` (teto máx. ${spState.max} SP → +${spGain} efetivo)` : "";
+            return `<option value="${escapeHtml(s.key)}" data-level="${s.level}">${escapeHtml(s.label)} → +${s.level} SP${escapeHtml(capNote)}</option>`;
+          })
+          .join("")
+      : `<option value="">Nenhum Spell Slot de 1º a 5º nível disponível</option>`;
+
+    const content = `
+      <div class="coria-arcane-box coria-sp-converter-box" style="text-align:left; padding:12px 14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border-radius:8px; background:rgba(15,23,42,0.86); border:1px solid rgba(168,85,247,0.45); margin-bottom:12px;">
+          <div>
+            <div style="font-size:0.95rem; font-weight:800; color:#f8fafc;">
+              <i class="fas fa-fire-flame-curved" style="color:#c084fc;"></i> Font of Magic — ${escapeHtml(actor.name)}
+            </div>
+            <div style="font-size:0.75rem; color:#94a3b8;">Conversão válida apenas para espaços de 1º ao 5º nível.</div>
+          </div>
+          <div style="text-align:right; padding:4px 10px; border-radius:7px; background:rgba(88,28,135,0.45); border:1px solid rgba(192,132,252,0.55);">
+            <div style="font-size:0.66rem; text-transform:uppercase; letter-spacing:0.6px; color:#d8b4fe;">Sorcery Points</div>
+            <div style="font-size:1.15rem; font-weight:900; color:#f8fafc;">${spState.current} / ${spState.max}</div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; margin-bottom:12px;">
+          <label style="flex:1; display:flex; align-items:center; gap:7px; padding:8px 10px; border-radius:7px; background:rgba(15,23,42,0.82); border:1px solid rgba(56,189,248,0.48); cursor:pointer; font-size:0.81rem; font-weight:700; color:#e0f2fe;">
+            <input type="radio" name="coriaSpMode" value="sp-to-slot" ${defaultMode === "sp-to-slot" ? "checked" : ""} />
+            <span><i class="fas fa-arrow-right"></i> Sorcery Points &rarr; Spell Slot</span>
+          </label>
+          <label style="flex:1; display:flex; align-items:center; gap:7px; padding:8px 10px; border-radius:7px; background:rgba(15,23,42,0.82); border:1px solid rgba(192,132,252,0.48); cursor:pointer; font-size:0.81rem; font-weight:700; color:#f3e8ff;">
+            <input type="radio" name="coriaSpMode" value="slot-to-sp" ${defaultMode === "slot-to-sp" ? "checked" : ""} />
+            <span><i class="fas fa-arrow-left"></i> Spell Slot &rarr; Sorcery Points</span>
+          </label>
+        </div>
+
+        <div id="coria-sp-panel-create" style="display:${defaultMode === "sp-to-slot" ? "block" : "none"};">
+          <label style="display:block; font-size:0.8rem; font-weight:700; color:#bae6fd; margin-bottom:6px;">
+            Escolha o nível do Spell Slot para recuperar/criar:
+          </label>
+          <select id="coria-sp-create-select" style="width:100%; padding:6px 8px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid rgba(56,189,248,0.5); font-size:0.83rem; margin-bottom:10px;">
+            ${createSelectHtml}
+          </select>
+          <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; margin-bottom:10px; font-size:0.72rem; text-align:center;">
+            ${[1, 2, 3, 4, 5]
+              .map(
+                lvl => `<div style="padding:4px 3px; border-radius:5px; background:rgba(15,23,42,0.75); border:1px solid rgba(148,163,184,0.22); color:#cbd5e1;">
+                  <div style="font-weight:800; color:#7dd3fc;">${lvl}º Nv.</div>
+                  <div>${SORCERY_POINTS_SLOT_COSTS[lvl]} SP</div>
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div id="coria-sp-panel-sacrifice" style="display:${defaultMode === "slot-to-sp" ? "block" : "none"};">
+          <label style="display:block; font-size:0.8rem; font-weight:700; color:#e9d5ff; margin-bottom:6px;">
+            Escolha o Spell Slot (1º ao 5º nível) para gastar e recuperar Sorcery Points:
+          </label>
+          <select id="coria-sp-sacrifice-select" ${sacrificeSlots.length === 0 ? "disabled" : ""} style="width:100%; padding:6px 8px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid rgba(192,132,252,0.5); font-size:0.83rem; margin-bottom:8px;">
+            ${sacrificeSelectHtml}
+          </select>
+          <div style="font-size:0.74rem; color:#94a3b8; margin-bottom:8px;">
+            Pela regra original (<em>Font of Magic</em>), sacrificar um espaço de magia (incluindo Pact Magic de 1º ao 5º nível) recupera Sorcery Points iguais ao nível do espaço gasto (até o máximo de ${spState.max} SP).${hasHighLevelSlots ? " Espaços de 6º nível ou superior foram ocultados por não serem conversíveis." : ""}
+          </div>
+        </div>
+
+        <div id="coria-sp-preview" style="padding:9px 11px; border-radius:7px; background:rgba(7,10,18,0.88); border:1px solid rgba(148,163,184,0.28); font-size:0.82rem; color:#e2e8f0; line-height:1.45;"></div>
+      </div>
+    `;
+
+    const d = createV2Dialog(
+      {
+        title: `Conversor de Sorcery Points — ${actor.name}`,
+        content,
+        buttons: {
+          confirm: {
+            icon: '<i class="fas fa-check"></i>',
+            label: "Confirmar Conversão",
+            callback: async (html) => {
+              const root = html instanceof HTMLElement ? html : html?.[0];
+              const mode = root?.querySelector('input[name="coriaSpMode"]:checked')?.value || defaultMode;
+              const liveState = this.getSorceryPointsState(actor);
+
+              if (mode === "sp-to-slot") {
+                const lvl = Number(root?.querySelector("#coria-sp-create-select")?.value || 0);
+                const cost = SORCERY_POINTS_SLOT_COSTS[lvl];
+                if (!cost || lvl < 1 || lvl > 5) {
+                  globalThis.ui?.notifications?.warn?.("Apenas espaços de magia do 1º ao 5º nível podem ser recuperados/criados.");
+                  return;
+                }
+                if (liveState.current < cost) {
+                  globalThis.ui?.notifications?.warn?.(
+                    `${actor.name} precisa de ${cost} Sorcery Points (possui apenas ${liveState.current}).`
+                  );
+                  return;
+                }
+                const slotKey = `spell${lvl}`;
+                const curSlot = Number(actor.system?.spells?.[slotKey]?.value ?? 0);
+                const maxSlot = Number(actor.system?.spells?.[slotKey]?.override ?? actor.system?.spells?.[slotKey]?.max ?? 0);
+                await this.setParvaSorceryPoints(actor, liveState.current - cost);
+                await actor.update({ [`system.spells.${slotKey}.value`]: curSlot + 1 });
+
+                const nextSp = liveState.current - cost;
+                await ChatMessage.create({
+                  speaker: ChatMessage.getSpeaker({ actor }),
+                  content: `
+                    <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
+                      <div class="altarion-ward-header"><i class="fas fa-fire-flame-curved"></i> <span>Font of Magic — Conversão de Sorcery Points</span></div>
+                      <div class="altarion-ward-body">
+                        <strong>${escapeHtml(actor.name)}</strong> gastou <strong>${cost} Sorcery Points</strong> (${liveState.current} &rarr; ${nextSp}/${liveState.max}) e recuperou <strong>+1 Spell Slot de ${escapeHtml(getOrdinalLevelPt(lvl))}</strong> (${curSlot} &rarr; ${curSlot + 1}${maxSlot > 0 ? `/${maxSlot}` : ""}).
+                      </div>
+                    </div>
+                  `
+                });
+                return;
+              }
+
+              // Mode: slot-to-sp
+              const slotKey = root?.querySelector("#coria-sp-sacrifice-select")?.value || "";
+              const slotEntry = actor.system?.spells?.[slotKey];
+              const curVal = Number(slotEntry?.value ?? 0);
+              const slotLvl =
+                slotKey === "pact"
+                  ? Number(slotEntry?.level ?? 0)
+                  : Number(slotKey.replace("spell", "")) || 0;
+              if (!slotKey || curVal <= 0 || slotLvl < 1 || slotLvl > 5) {
+                globalThis.ui?.notifications?.warn?.("Selecione um espaço de magia disponível entre 1º e 5º nível.");
+                return;
+              }
+              if (liveState.current >= liveState.max) {
+                globalThis.ui?.notifications?.warn?.(`${actor.name} já está com Sorcery Points no máximo (${liveState.current}/${liveState.max}).`);
+                return;
+              }
+
+              const nextSp = Math.min(liveState.max, liveState.current + slotLvl);
+              const gained = nextSp - liveState.current;
+              const maxSlot = Number(slotEntry?.override ?? slotEntry?.max ?? curVal);
+              await actor.update({ [`system.spells.${slotKey}.value`]: Math.max(0, curVal - 1) });
+              await this.setParvaSorceryPoints(actor, nextSp);
+
+              const slotDesc = slotKey === "pact" ? `Pact Magic (${getOrdinalLevelPt(slotLvl)})` : `Spell Slot de ${getOrdinalLevelPt(slotLvl)}`;
+              await ChatMessage.create({
+                speaker: ChatMessage.getSpeaker({ actor }),
+                content: `
+                  <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
+                    <div class="altarion-ward-header"><i class="fas fa-fire-flame-curved"></i> <span>Font of Magic — Conversão de Espaço de Magia</span></div>
+                    <div class="altarion-ward-body">
+                      <strong>${escapeHtml(actor.name)}</strong> gastou <strong>1 ${escapeHtml(slotDesc)}</strong> (${curVal} &rarr; ${Math.max(0, curVal - 1)}/${maxSlot}) e recuperou <strong>+${gained} Sorcery Points</strong> (${liveState.current} &rarr; ${nextSp}/${liveState.max}).
+                    </div>
+                  </div>
+                `
+              });
+            }
+          },
+          cancel: {
+            icon: '<i class="fas fa-times"></i>',
+            label: "Cancelar"
+          }
+        },
+        default: "confirm",
+        render: (html) => {
+          const root = html instanceof HTMLElement ? html : html?.[0];
+          if (!root) return;
+          const confirmBtn = root.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
+          confirmBtn?.classList.add("btn-arcane");
+
+          const panelCreate = root.querySelector("#coria-sp-panel-create");
+          const panelSac = root.querySelector("#coria-sp-panel-sacrifice");
+          const selCreate = root.querySelector("#coria-sp-create-select");
+          const selSac = root.querySelector("#coria-sp-sacrifice-select");
+          const preview = root.querySelector("#coria-sp-preview");
+
+          // Select first affordable level if default option is disabled
+          if (selCreate) {
+            const firstEnabled = Array.from(selCreate.options).find(o => !o.disabled);
+            if (firstEnabled) selCreate.value = firstEnabled.value;
+          }
+
+          const updatePreview = () => {
+            const mode = root.querySelector('input[name="coriaSpMode"]:checked')?.value || defaultMode;
+            if (panelCreate) panelCreate.style.display = mode === "sp-to-slot" ? "block" : "none";
+            if (panelSac) panelSac.style.display = mode === "slot-to-sp" ? "block" : "none";
+
+            if (mode === "sp-to-slot") {
+              const lvl = Number(selCreate?.value || 1);
+              const row = createSlotRows.find(r => r.lvl === lvl);
+              if (!row || !row.affordable) {
+                if (preview) {
+                  preview.innerHTML = `<span style="color:#fca5a5;"><i class="fas fa-exclamation-triangle"></i> Sorcery Points insuficientes (${spState.current}/${spState.max}) para criar/recuperar um espaço de ${escapeHtml(getOrdinalLevelPt(lvl))} (custa ${SORCERY_POINTS_SLOT_COSTS[lvl]} SP).</span>`;
+                }
+                if (confirmBtn) confirmBtn.disabled = true;
+                return;
+              }
+              const nextSp = spState.current - row.cost;
+              const nextSlot = row.cur + 1;
+              const extraNote = row.cur >= row.max ? ` <span style="color:#fde047;">(slot extra temporário até Descanso Longo)</span>` : "";
+              if (preview) {
+                preview.innerHTML = `
+                  <div><strong style="color:#c4b5fd;">Gastar:</strong> ${row.cost} Sorcery Points (${spState.current} &rarr; <strong>${nextSp}/${spState.max}</strong>)</div>
+                  <div><strong style="color:#7dd3fc;">Recuperar:</strong> +1 Spell Slot de ${escapeHtml(getOrdinalLevelPt(row.lvl))} (${row.cur} &rarr; <strong>${nextSlot}${row.max > 0 ? `/${row.max}` : ""}</strong>)${extraNote}</div>
+                `;
+              }
+              if (confirmBtn) confirmBtn.disabled = false;
+            } else {
+              const key = selSac?.value || "";
+              const s = sacrificeSlots.find(x => x.key === key);
+              if (!s) {
+                if (preview) {
+                  preview.innerHTML = `<span style="color:#fca5a5;"><i class="fas fa-exclamation-triangle"></i> Nenhum espaço de magia de 1º ao 5º nível disponível para converter.</span>`;
+                }
+                if (confirmBtn) confirmBtn.disabled = true;
+                return;
+              }
+              if (spState.current >= spState.max) {
+                if (preview) {
+                  preview.innerHTML = `<span style="color:#fde047;"><i class="fas fa-info-circle"></i> Seus Sorcery Points já estão no máximo (${spState.current}/${spState.max}).</span>`;
+                }
+                if (confirmBtn) confirmBtn.disabled = true;
+                return;
+              }
+              const nextSp = Math.min(spState.max, spState.current + s.level);
+              const gained = nextSp - spState.current;
+              const capWarn = gained < s.level ? ` <span style="color:#fde047;">(limitado ao máximo de ${spState.max} SP)</span>` : "";
+              const slotName = s.isPact ? `Pact Magic (${getOrdinalLevelPt(s.level)})` : `Spell Slot de ${getOrdinalLevelPt(s.level)}`;
+              if (preview) {
+                preview.innerHTML = `
+                  <div><strong style="color:#7dd3fc;">Gastar:</strong> 1 ${escapeHtml(slotName)} (${s.value} &rarr; <strong>${s.value - 1}/${s.max}</strong>)</div>
+                  <div><strong style="color:#c4b5fd;">Recuperar:</strong> +${gained} Sorcery Points (${spState.current} &rarr; <strong>${nextSp}/${spState.max}</strong>)${capWarn}</div>
+                `;
+              }
+              if (confirmBtn) confirmBtn.disabled = false;
+            }
+          };
+
+          for (const r of root.querySelectorAll('input[name="coriaSpMode"]')) {
+            r.addEventListener("change", updatePreview);
+          }
+          selCreate?.addEventListener("change", updatePreview);
+          selSac?.addEventListener("change", updatePreview);
+          updatePreview();
+        }
+      },
+      { classes: ["coria-dialog", "coria-sp-converter-dialog"], width: 490 }
+    );
+    d.render(true);
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Altarion Ancestral Attacks — Spend Spell Slot to Recover Uses Dialog      */
+  /* -------------------------------------------------------------------------- */
+
+  static openAltarionAncestralRechargeDialog(actor) {
+    if (!actor) return;
+    if (!actor.isOwner && !globalThis.game?.user?.isGM) {
+      globalThis.ui?.notifications?.warn?.(`Apenas o jogador de ${actor.name} ou o Mestre pode recarregar Ancestral Attacks.`);
+      return;
+    }
+
+    const ancestralItem = actor.items?.find(
+      i => i.type === "feat" && String(i.name || "").trim().toLowerCase() === "ancestral attacks"
+    );
+    if (!ancestralItem) {
+      globalThis.ui?.notifications?.warn?.(`Feature "Ancestral Attacks" não encontrada em ${actor.name}.`);
+      return;
+    }
+
+    const maxAttacks = Math.max(1, Number(actor.system?.abilities?.int?.mod ?? 3));
+    const spentAttacks = Math.max(0, Number(ancestralItem.system?.uses?.spent ?? 0));
+    const remainingAttacks = Math.max(0, Math.min(maxAttacks, maxAttacks - spentAttacks));
+    const slots = this.getAvailableSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+
+    const slotOptionsHtml = slots.length
+      ? slots
+          .map(s => `<option value="${escapeHtml(s.key)}" data-level="${s.level}">${escapeHtml(s.label)} &rarr; +${s.level} uso${s.level > 1 ? "s" : ""}</option>`)
+          .join("")
+      : `<option value="">Nenhum Spell Slot disponível</option>`;
+
+    const content = `
+      <div class="coria-arcane-box coria-ancestral-recharge-box" style="text-align:left; padding:12px 14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border-radius:8px; background:rgba(15,23,42,0.86); border:1px solid rgba(59,130,246,0.5); margin-bottom:12px;">
+          <div>
+            <div style="font-size:0.95rem; font-weight:800; color:#f8fafc;">
+              <i class="fas fa-bolt" style="color:#60a5fa;"></i> Recarregar Ancestral Attacks
+            </div>
+            <div style="font-size:0.75rem; color:#94a3b8;">Gaste um Spell Slot para recuperar usos iguais ao nível do espaço gasto.</div>
+          </div>
+          <div style="text-align:right; padding:4px 10px; border-radius:7px; background:rgba(30,58,138,0.55); border:1px solid rgba(96,165,250,0.55);">
+            <div style="font-size:0.66rem; text-transform:uppercase; letter-spacing:0.6px; color:#bfdbfe;">Usos Atuais</div>
+            <div style="font-size:1.15rem; font-weight:900; color:#f8fafc;">${remainingAttacks} / ${maxAttacks}</div>
+          </div>
+        </div>
+
+        <label style="display:block; font-size:0.8rem; font-weight:700; color:#bae6fd; margin-bottom:6px;">
+          Escolha o Spell Slot a gastar:
+        </label>
+        <select id="coria-ancestral-slot-select" ${slots.length === 0 ? "disabled" : ""} style="width:100%; padding:6px 8px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid rgba(59,130,246,0.55); font-size:0.83rem; margin-bottom:10px;">
+          ${slotOptionsHtml}
+        </select>
+
+        <div id="coria-ancestral-preview" style="padding:9px 11px; border-radius:7px; background:rgba(7,10,18,0.88); border:1px solid rgba(148,163,184,0.28); font-size:0.82rem; color:#e2e8f0; line-height:1.45;"></div>
+      </div>
+    `;
+
+    const d = createV2Dialog(
+      {
+        title: `Ancestral Attacks — ${actor.name}`,
+        content,
+        buttons: {
+          confirm: {
+            icon: '<i class="fas fa-bolt"></i>',
+            label: "Confirmar Recarga",
+            callback: async (html) => {
+              const root = html instanceof HTMLElement ? html : html?.[0];
+              const slotKey = root?.querySelector("#coria-ancestral-slot-select")?.value || "";
+              const slotEntry = actor.system?.spells?.[slotKey];
+              const curVal = Number(slotEntry?.value ?? 0);
+              const slotLvl =
+                slotKey === "pact"
+                  ? Number(slotEntry?.level ?? 0)
+                  : Number(slotKey.replace("spell", "")) || 0;
+
+              if (!slotKey || curVal <= 0 || slotLvl <= 0) {
+                globalThis.ui?.notifications?.warn?.("Nenhum Spell Slot disponível selecionado.");
+                return;
+              }
+
+              const liveItem = actor.items.get(ancestralItem.id) || ancestralItem;
+              const liveMax = Math.max(1, Number(actor.system?.abilities?.int?.mod ?? 3));
+              const liveSpent = Math.max(0, Number(liveItem.system?.uses?.spent ?? 0));
+              const liveRem = Math.max(0, Math.min(liveMax, liveMax - liveSpent));
+              if (liveRem >= liveMax) {
+                globalThis.ui?.notifications?.info?.(`Ancestral Attacks já está no máximo (${liveRem}/${liveMax}).`);
+                return;
+              }
+
+              const nextRem = Math.min(liveMax, liveRem + slotLvl);
+              const gained = nextRem - liveRem;
+              const nextSpent = Math.max(0, liveMax - nextRem);
+              const maxSlot = Number(slotEntry?.override ?? slotEntry?.max ?? curVal);
+
+              await actor.update({
+                [`system.spells.${slotKey}.value`]: Math.max(0, curVal - 1),
+                "system.resources.primary.label": "Ancestral Attacks",
+                "system.resources.primary.value": nextRem,
+                "system.resources.primary.max": liveMax,
+                "system.resources.primary.lr": true
+              });
+              await liveItem.update({ "system.uses.spent": nextSpent });
+
+              const slotDesc = slotKey === "pact" ? `Pact Magic (${getOrdinalLevelPt(slotLvl)})` : `Spell Slot de ${getOrdinalLevelPt(slotLvl)}`;
+              await ChatMessage.create({
+                speaker: ChatMessage.getSpeaker({ actor }),
+                content: `
+                  <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
+                    <div class="altarion-ward-header"><i class="fas fa-bolt"></i> <span>Ancestral Attacks — Recarga Arcana</span></div>
+                    <div class="altarion-ward-body">
+                      <strong>${escapeHtml(actor.name)}</strong> gastou <strong>1 ${escapeHtml(slotDesc)}</strong> (${curVal} &rarr; ${Math.max(0, curVal - 1)}/${maxSlot}) e recuperou <strong>+${gained} uso${gained > 1 ? "s" : ""} de Ancestral Attacks</strong> (${liveRem} &rarr; ${nextRem}/${liveMax}).
+                    </div>
+                  </div>
+                `
+              });
+            }
+          },
+          cancel: {
+            icon: '<i class="fas fa-times"></i>',
+            label: "Cancelar"
+          }
+        },
+        default: "confirm",
+        render: (html) => {
+          const root = html instanceof HTMLElement ? html : html?.[0];
+          if (!root) return;
+          const confirmBtn = root.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
+          confirmBtn?.classList.add("btn-arcane");
+          const sel = root.querySelector("#coria-ancestral-slot-select");
+          const preview = root.querySelector("#coria-ancestral-preview");
+
+          const updatePreview = () => {
+            const key = sel?.value || "";
+            const s = slots.find(x => x.key === key);
+            if (remainingAttacks >= maxAttacks) {
+              if (preview) {
+                preview.innerHTML = `<span style="color:#fde047;"><i class="fas fa-info-circle"></i> Ancestral Attacks já está no máximo (${remainingAttacks}/${maxAttacks}).</span>`;
+              }
+              if (confirmBtn) confirmBtn.disabled = true;
+              return;
+            }
+            if (!s) {
+              if (preview) {
+                preview.innerHTML = `<span style="color:#fca5a5;"><i class="fas fa-exclamation-triangle"></i> Nenhum Spell Slot disponível para gastar.</span>`;
+              }
+              if (confirmBtn) confirmBtn.disabled = true;
+              return;
+            }
+            const nextRem = Math.min(maxAttacks, remainingAttacks + s.level);
+            const gained = nextRem - remainingAttacks;
+            const capNote =
+              remainingAttacks + s.level > maxAttacks
+                ? ` <span style="color:#fde047;">(slot de ${getOrdinalLevelPt(s.level)} recupera até ${s.level}, limitado ao máximo de ${maxAttacks})</span>`
+                : "";
+            const slotDesc = s.isPact ? `Pact Magic (${getOrdinalLevelPt(s.level)})` : `Spell Slot de ${getOrdinalLevelPt(s.level)}`;
+            if (preview) {
+              preview.innerHTML = `
+                <div><strong style="color:#93c5fd;">Espaço gasto:</strong> 1 ${escapeHtml(slotDesc)} (${s.value} &rarr; <strong>${s.value - 1}/${s.max}</strong>)</div>
+                <div><strong style="color:#fde047;">Usos recuperados:</strong> +${gained} uso${gained > 1 ? "s" : ""} de Ancestral Attacks (${remainingAttacks} &rarr; <strong>${nextRem}/${maxAttacks}</strong>)${capNote}</div>
+              `;
+            }
+            if (confirmBtn) confirmBtn.disabled = false;
+          };
+
+          sel?.addEventListener("change", updatePreview);
+          updatePreview();
+        }
+      },
+      { classes: ["coria-dialog", "coria-ancestral-recharge-dialog"], width: 460 }
+    );
+    d.render(true);
+  }
+
+  /* -------------------------------------------------------------------------- */
+  /*  Sheet DOM Decoration: Spell Slots Bar, Scale, Parva SP, Innate & Features */
+  /* -------------------------------------------------------------------------- */
+
+  static decorateSheet(actor, rootEl) {
+    if (!actor || !rootEl) return;
+    CoriaHeaderColorManager.applyClassCssVarsToElement(actor, rootEl);
+    this.decorateSpellbookTab(actor, rootEl);
+    this.decorateFeaturesTab(actor, rootEl);
+  }
+
+  static _findTabRoot(rootEl, tabName) {
+    return (
+      rootEl.querySelector(`[data-tab-contents-for="${tabName}"]`) ||
+      rootEl.querySelector(`.tidy-tab.${tabName}`) ||
+      rootEl.querySelector(`.tab.${tabName}[data-tab="${tabName}"]`) ||
+      (tabName === "spellbook" ? rootEl.querySelector(".spellbook-footer")?.parentElement : null)
+    );
+  }
+
+  static decorateSpellbookTab(actor, rootEl) {
+    const spellbookTab = this._findTabRoot(rootEl, "spellbook");
+    if (!spellbookTab) return;
+
+    // 1. Ensure toolbar container exists (holds Flinn buttons, Importar Magias, Parva SP Converter & Scale controls)
+    let toolbar = spellbookTab.querySelector(".flinn-spellbook-toolbar");
+    if (!toolbar) {
+      toolbar = document.createElement("div");
+      toolbar.className = "flinn-spellbook-toolbar";
+      const utilBar =
+        spellbookTab.querySelector(".action-bar") ||
+        spellbookTab.querySelector(".utility-toolbar") ||
+        spellbookTab.querySelector(".spellbook-filters") ||
+        spellbookTab.querySelector(".filter-list");
+      if (utilBar) {
+        utilBar.insertAdjacentElement("afterend", toolbar);
+      } else {
+        spellbookTab.prepend(toolbar);
+      }
+    }
+
+    // 2. Inject single-row Spell Slots + Pact Slots indicator bar ABOVE the toolbar ("Importar Magias")
+    this.ensureSpellbookSlotsBar(actor, spellbookTab, toolbar);
+
+    // 3. Inject Parva's "Conversor de Sorcery Points" button next to "Importar Magias"
+    this.ensureParvaSorceryButton(actor, toolbar);
+
+    // 4. Inject Spellbook Scale (+/-) controls in toolbar & apply CSS scale variable
+    this.ensureSpellbookScaleControls(spellbookTab, toolbar);
+
+    // 5. Decorate Innate Spellcasting tags & editable row highlights across ALL spells
+    this.decorateInnateSpellRows(actor, spellbookTab);
+
+    CoriaHeaderColorManager.applyAndBind(actor, toolbar);
+  }
+
+  static ensureSpellbookSlotsBar(actor, spellbookTab, toolbar) {
+    const spells = actor.system?.spells || {};
+    const normalSlots = [];
+    for (let lvl = 1; lvl <= 9; lvl++) {
+      const entry = spells[`spell${lvl}`];
+      const max = Number(entry?.override ?? entry?.max ?? 0);
+      const val = Number(entry?.value ?? 0);
+      if (max > 0 || val > 0) {
+        normalSlots.push({ key: `spell${lvl}`, level: lvl, val, max: Math.max(max, 0) });
+      }
+    }
+    const pactEntry = spells.pact || {};
+    const pactMax = Number(pactEntry.override ?? pactEntry.max ?? 0);
+    const pactVal = Number(pactEntry.value ?? 0);
+    const pactLvl = Math.max(1, Number(pactEntry.level ?? 1));
+    const hasPact = pactMax > 0 || pactVal > 0;
+
+    let bar = spellbookTab.querySelector(".coria-spellbook-slots-bar");
+    if (normalSlots.length === 0 && !hasPact) {
+      if (bar) bar.remove();
+      return;
+    }
+
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.className = "coria-spellbook-slots-bar";
+      toolbar.insertAdjacentElement("beforebegin", bar);
+    } else if (bar.nextElementSibling !== toolbar) {
+      toolbar.insertAdjacentElement("beforebegin", bar);
+    }
+
+    const isOwner = Boolean(actor.isOwner || globalThis.game?.user?.isGM);
+    const sig = `${actor.id}|${isOwner ? 1 : 0}|N:${normalSlots.map(s => `${s.level}:${s.val}/${s.max}`).join(",")}|P:${hasPact ? `${pactLvl}:${pactVal}/${pactMax}` : "none"}`;
+    if (bar.dataset.coriaSlotsSig === sig) return;
+    bar.dataset.coriaSlotsSig = sig;
+
+    const normalHtml = normalSlots.length
+      ? `<div class="coria-slots-group coria-slots-group-normal">
+          <span class="coria-slots-group-label"><i class="fas fa-sparkles"></i> Spell Slots</span>
+          ${normalSlots
+            .map(s => {
+              const depleted = s.val <= 0 ? " is-depleted" : "";
+              const over = s.val > s.max && s.max > 0 ? " is-over" : "";
+              return `<span class="coria-slot-pill${depleted}${over}" data-slot-key="${s.key}" title="Espaços de Magia de ${escapeHtml(getOrdinalLevelPt(s.level))}: ${s.val} disponíveis de ${s.max}">
+                <span class="coria-slot-lvl">${getShortOrdinalPt(s.level)}</span>
+                ${isOwner ? `<button type="button" class="coria-slot-step" data-slot-key="${s.key}" data-delta="-1" title="Gastar 1 espaço de ${escapeHtml(getOrdinalLevelPt(s.level))}">−</button>` : ""}
+                <strong class="coria-slot-val">${s.val}/${s.max}</strong>
+                ${isOwner ? `<button type="button" class="coria-slot-step" data-slot-key="${s.key}" data-delta="1" title="Recuperar 1 espaço de ${escapeHtml(getOrdinalLevelPt(s.level))}">+</button>` : ""}
+              </span>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
+    const dividerHtml = normalSlots.length > 0 && hasPact ? `<span class="coria-slots-divider" aria-hidden="true"></span>` : "";
+
+    const pactHtml = hasPact
+      ? `<div class="coria-slots-group coria-slots-group-pact">
+          <span class="coria-slots-group-label is-pact"><i class="fas fa-eye"></i> Pact Magic</span>
+          <span class="coria-slot-pill is-pact${pactVal <= 0 ? " is-depleted" : ""}" data-slot-key="pact" title="Pact Slots (${escapeHtml(getOrdinalLevelPt(pactLvl))}): ${pactVal} disponíveis de ${pactMax} (recupera em Descanso Curto)">
+            <span class="coria-slot-lvl">Nv. ${pactLvl}</span>
+            ${isOwner ? `<button type="button" class="coria-slot-step" data-slot-key="pact" data-delta="-1" title="Gastar 1 Pact Slot">−</button>` : ""}
+            <strong class="coria-slot-val">${pactVal}/${pactMax}</strong>
+            ${isOwner ? `<button type="button" class="coria-slot-step" data-slot-key="pact" data-delta="1" title="Recuperar 1 Pact Slot">+</button>` : ""}
+          </span>
+        </div>`
+      : "";
+
+    bar.innerHTML = `${normalHtml}${dividerHtml}${pactHtml}`;
+
+    if (isOwner) {
+      for (const btn of bar.querySelectorAll(".coria-slot-step")) {
+        btn.addEventListener("click", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const key = btn.getAttribute("data-slot-key");
+          const delta = Number(btn.getAttribute("data-delta") || 0);
+          if (!key || !delta) return;
+          const entry = actor.system?.spells?.[key];
+          const cur = Number(entry?.value ?? 0);
+          const max = Number(entry?.override ?? entry?.max ?? 0);
+          const upperBound = Math.max(max + 5, 20);
+          const nextVal = Math.max(0, Math.min(upperBound, cur + delta));
+          if (nextVal === cur) return;
+          await actor.update({ [`system.spells.${key}.value`]: nextVal });
+        });
+      }
+    }
+  }
+
+  static ensureParvaSorceryButton(actor, toolbar) {
+    const charKey = CoriaHeaderColorManager.getCharacterKey(actor);
+    const existing = toolbar.querySelector(".coria-parva-sp-btn");
+    if (charKey !== "parva") {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const sp = this.getSorceryPointsState(actor);
+    if (!sp.eligible) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    let btn = existing;
+    const labelHtml = `<i class="fas fa-fire-flame-curved"></i> Conversor de Sorcery Points <span class="coria-sp-count-chip">${sp.current}/${sp.max}</span>`;
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "coria-parva-sp-btn";
+      btn.setAttribute("data-coria-color-key", "coria-btn-sorcery-converter");
+      btn.setAttribute("data-coria-color-label", "Conversor de Sorcery Points");
+      btn.title = `Converter Sorcery Points em Spell Slots (1º–5º nível) ou vice-versa (${sp.current}/${sp.max} SP) | Clique direito para personalizar cor`;
+      btn.innerHTML = labelHtml;
+      btn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.openParvaSorceryPointsConverterDialog(actor);
+      });
+      const importBtn = toolbar.querySelector(".coria-import-spells-btn");
+      if (importBtn) {
+        importBtn.insertAdjacentElement("afterend", btn);
+      } else {
+        toolbar.appendChild(btn);
+      }
+    } else if (btn.innerHTML !== labelHtml) {
+      btn.innerHTML = labelHtml;
+      btn.title = `Converter Sorcery Points em Spell Slots (1º–5º nível) ou vice-versa (${sp.current}/${sp.max} SP) | Clique direito para personalizar cor`;
+      delete btn.dataset.coriaAppliedColorSig;
+    }
+  }
+
+  static ensureSpellbookScaleControls(spellbookTab, toolbar) {
+    const currentScale = this.getSpellbookScale();
+    const pct = Math.round(currentScale * 100);
+    spellbookTab.classList.add("coria-sb-scaled");
+    if (spellbookTab.style.getPropertyValue("--coria-sb-scale") !== String(currentScale)) {
+      spellbookTab.style.setProperty("--coria-sb-scale", String(currentScale));
+    }
+
+    let ctrl = toolbar.querySelector(".coria-sb-scale-controls");
+    if (!ctrl) {
+      ctrl = document.createElement("div");
+      ctrl.className = "coria-sb-scale-controls";
+      ctrl.innerHTML = `
+        <span class="coria-sb-scale-label">Escala:</span>
+        <button type="button" class="coria-sb-scale-btn" data-delta="-1" title="Diminuir escala das magias">−</button>
+        <button type="button" class="coria-sb-scale-val" title="Clique para restaurar 100%">${pct}%</button>
+        <button type="button" class="coria-sb-scale-btn" data-delta="1" title="Aumentar escala das magias">+</button>
+      `;
+
+      const applyScale = (next) => {
+        const saved = this.setSpellbookScale(next);
+        const nextPct = Math.round(saved * 100);
+        spellbookTab.style.setProperty("--coria-sb-scale", String(saved));
+        const valEl = ctrl.querySelector(".coria-sb-scale-val");
+        if (valEl) valEl.textContent = `${nextPct}%`;
+        const minusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="-1"]');
+        const plusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="1"]');
+        if (minusBtn) minusBtn.disabled = saved <= SCALE_MIN + 0.001;
+        if (plusBtn) plusBtn.disabled = saved >= SCALE_MAX - 0.001;
+      };
+
+      for (const b of ctrl.querySelectorAll(".coria-sb-scale-btn")) {
+        b.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const dir = Number(b.getAttribute("data-delta") || 0);
+          applyScale(this.getSpellbookScale() + dir * SCALE_STEP);
+        });
+      }
+      ctrl.querySelector(".coria-sb-scale-val")?.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        applyScale(1.0);
+      });
+
+      toolbar.appendChild(ctrl);
+    } else if (ctrl !== toolbar.lastElementChild) {
+      toolbar.appendChild(ctrl);
+    }
+
+    const valEl = ctrl.querySelector(".coria-sb-scale-val");
+    if (valEl && valEl.textContent !== `${pct}%`) valEl.textContent = `${pct}%`;
+    const minusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="-1"]');
+    const plusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="1"]');
+    if (minusBtn) minusBtn.disabled = currentScale <= SCALE_MIN + 0.001;
+    if (plusBtn) plusBtn.disabled = currentScale >= SCALE_MAX - 0.001;
+  }
+
+  static decorateInnateSpellRows(actor, spellbookTab) {
+    const defaultInnateCfg = { mode: "solid", color1: "#14b8a6", color2: "#2dd4bf" };
+    const innateCfg = resolveColorConfig(actor, "spell-innate", defaultInnateCfg);
+    const pal = buildPaletteVars(innateCfg);
+
+    for (const el of spellbookTab.querySelectorAll("[data-item-id]")) {
+      const itemId = el.getAttribute("data-item-id");
+      const item = actor.items.get(itemId);
+      if (!item || item.type !== "spell") continue;
+
+      const info = this.getInnateSpellInfo(actor, item);
+      const innerRow = el.querySelector(".tidy-table-row, .item-table-row");
+      const nameCell =
+        el.querySelector(".cell-name, .item-name .title, .item-name .name-stacked .title, .item-name, .name") || el;
+
+      if (!info?.isInnate) {
+        if (el.hasAttribute("data-coria-spell-innate")) {
+          el.removeAttribute("data-coria-spell-innate");
+          innerRow?.removeAttribute?.("data-coria-spell-innate");
+          nameCell?.querySelector(".coria-spell-innate-pill")?.remove();
+        }
+        continue;
+      }
+
+      const usesText = info.max > 0 ? ` (${info.remaining}/${info.max})` : "";
+      const rowSig = `${pal.sig}|${info.remaining}/${info.max}|${info.sourceLabel}`;
+      const existingPill = nameCell?.querySelector(".coria-spell-innate-pill");
+      if (el.dataset.coriaInnateSig === rowSig && existingPill) continue;
+      el.dataset.coriaInnateSig = rowSig;
+
+      const applyVars = (node) => {
+        if (!node) return;
+        node.setAttribute("data-coria-spell-innate", "true");
+        node.style.setProperty("--coria-innate-c1", pal.c1);
+        node.style.setProperty("--coria-innate-c2", pal.c2);
+        node.style.setProperty("--coria-innate-row-bg", pal.rowBg);
+        node.style.setProperty("--coria-innate-text", pal.text1);
+        node.style.setProperty("--coria-innate-pill-bg", pal.pillBg);
+      };
+      applyVars(el);
+      applyVars(innerRow);
+
+      if (nameCell) {
+        let pill = existingPill;
+        if (!pill) {
+          pill = document.createElement("span");
+          pill.className = "coria-spell-innate-pill";
+          pill.setAttribute("data-coria-color-key", "spell-innate");
+          pill.setAttribute("data-coria-color-label", "Innate Spellcasting");
+          nameCell.appendChild(pill);
+        }
+        const targetHtml = `<i class="fas fa-sparkles"></i> Innate${escapeHtml(usesText)}`;
+        if (pill.innerHTML !== targetHtml) pill.innerHTML = targetHtml;
+        pill.title = `Innate Spellcasting (${info.sourceLabel}${usesText}) — Clique direito para personalizar a cor de realce das magias inatas`;
+        pill.style.setProperty("--coria-innate-c1", pal.c1);
+        pill.style.setProperty("--coria-innate-c2", pal.c2);
+        pill.style.setProperty("--coria-innate-text", pal.text1);
+        pill.style.setProperty("--coria-innate-pill-bg", pal.pillBg);
+
+        if (pill.dataset.boundCoriaColorMenu !== "true") {
+          pill.dataset.boundCoriaColorMenu = "true";
+          pill.addEventListener("contextmenu", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (!actor.isOwner && !globalThis.game?.user?.isGM) return;
+            CoriaHeaderColorManager.openIndicatorColorPicker(actor, "spell-innate", "Innate Spellcasting", pill);
+          });
+        }
+      }
+    }
+  }
+
+  static decorateFeaturesTab(actor, rootEl) {
+    const featuresTab = this._findTabRoot(rootEl, "features");
+    if (!featuresTab) return;
+
+    for (const el of featuresTab.querySelectorAll("[data-item-id]")) {
+      const itemId = el.getAttribute("data-item-id");
+      const feat = actor.items.get(itemId);
+      if (!feat || feat.type !== "feat") continue;
+
+      const cls = this.classifyFeatureOrigin(actor, feat);
+      const innerRow = el.querySelector(".tidy-table-row, .item-table-row");
+      const nameCell =
+        el.querySelector(".cell-name, .item-name .title, .item-name .name-stacked .title, .item-name, .name") || el;
+
+      if (!cls) {
+        if (el.hasAttribute("data-coria-feat-cat")) {
+          el.removeAttribute("data-coria-feat-cat");
+          el.removeAttribute("data-coria-feat-tier");
+          innerRow?.removeAttribute?.("data-coria-feat-cat");
+          innerRow?.removeAttribute?.("data-coria-feat-tier");
+          nameCell?.querySelector(".coria-feat-tag-pill")?.remove();
+        }
+        continue;
+      }
+
+      if (cls.category === "class") {
+        const sig = `class|${cls.tier}`;
+        if (el.dataset.coriaFeatSig === sig) continue;
+        el.dataset.coriaFeatSig = sig;
+        el.setAttribute("data-coria-feat-cat", "class");
+        el.setAttribute("data-coria-feat-tier", cls.tier);
+        if (innerRow) {
+          innerRow.setAttribute("data-coria-feat-cat", "class");
+          innerRow.setAttribute("data-coria-feat-tier", cls.tier);
+        }
+        nameCell?.querySelector(".coria-feat-tag-pill")?.remove();
+        continue;
+      }
+
+      // Race, Feat (Talento), or Homebrew feature -> tagged with editable custom highlight color
+      const cfg = resolveColorConfig(actor, cls.colorKey, cls.defaultColor);
+      const pal = buildPaletteVars(cfg);
+      const sig = `${cls.category}|${cls.colorKey}|${cls.tagLabel}|${pal.sig}`;
+      const existingPill = nameCell?.querySelector(".coria-feat-tag-pill");
+      if (el.dataset.coriaFeatSig === sig && existingPill) continue;
+      el.dataset.coriaFeatSig = sig;
+
+      const applyFeatVars = (node) => {
+        if (!node) return;
+        node.setAttribute("data-coria-feat-cat", cls.category);
+        node.removeAttribute("data-coria-feat-tier");
+        node.style.setProperty("--coria-feat-c1", pal.c1);
+        node.style.setProperty("--coria-feat-c2", pal.c2);
+        node.style.setProperty("--coria-feat-row-bg", pal.rowBg);
+        node.style.setProperty("--coria-feat-text", pal.text1);
+        node.style.setProperty("--coria-feat-pill-bg", pal.pillBg);
+      };
+      applyFeatVars(el);
+      applyFeatVars(innerRow);
+
+      if (nameCell) {
+        let pill = existingPill;
+        if (!pill) {
+          pill = document.createElement("span");
+          nameCell.appendChild(pill);
+        }
+        const targetClass = `coria-feat-tag-pill is-${cls.category}`;
+        if (pill.className !== targetClass) pill.className = targetClass;
+        pill.setAttribute("data-coria-color-key", cls.colorKey);
+        pill.setAttribute("data-coria-color-label", cls.pickerLabel);
+        pill.title = cls.title;
+
+        const targetHtml = `<i class="fas ${cls.icon}"></i> ${escapeHtml(cls.tagLabel)}`;
+        if (pill.innerHTML !== targetHtml) pill.innerHTML = targetHtml;
+        pill.style.setProperty("--coria-feat-c1", pal.c1);
+        pill.style.setProperty("--coria-feat-c2", pal.c2);
+        pill.style.setProperty("--coria-feat-text", pal.text1);
+        pill.style.setProperty("--coria-feat-pill-bg", pal.pillBg);
+
+        if (pill.dataset.boundCoriaColorMenu !== "true") {
+          pill.dataset.boundCoriaColorMenu = "true";
+          pill.addEventListener("contextmenu", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (!actor.isOwner && !globalThis.game?.user?.isGM) return;
+            const latestKey = pill.getAttribute("data-coria-color-key") || cls.colorKey;
+            const latestLabel = pill.getAttribute("data-coria-color-label") || cls.pickerLabel;
+            CoriaHeaderColorManager.openIndicatorColorPicker(actor, latestKey, latestLabel, pill);
+          });
+        }
+      }
+    }
+  }
+}
+
+globalThis.CoriaSheetEnhancer = CoriaSheetEnhancer;

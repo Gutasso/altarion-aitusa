@@ -450,7 +450,16 @@ export class CoriaSpellImporter {
     if (!toolbar) {
       toolbar = document.createElement("div");
       toolbar.className = "flinn-spellbook-toolbar";
-      spellbookTab.prepend(toolbar);
+      const utilBar =
+        spellbookTab.querySelector(".action-bar") ||
+        spellbookTab.querySelector(".utility-toolbar") ||
+        spellbookTab.querySelector(".spellbook-filters") ||
+        spellbookTab.querySelector(".filter-list");
+      if (utilBar) {
+        utilBar.insertAdjacentElement("afterend", toolbar);
+      } else {
+        spellbookTab.prepend(toolbar);
+      }
     }
 
     let importBtn = toolbar.querySelector(".coria-import-spells-btn");

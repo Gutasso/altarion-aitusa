@@ -623,7 +623,17 @@ export class ParvaManager {
             },
             { actor, isSecondary: true, originCategory: "class", clsRaw: sorcererConv.clsRaw }
           );
-          if (doc) sorcererFeats.push(doc);
+          if (doc) {
+            if (def.name.toLowerCase() === "font of magic") {
+              doc.system ??= {};
+              doc.system.uses ??= {};
+              if (!doc.system.uses.max) doc.system.uses.max = "@classes.sorcerer.levels";
+              if (!Array.isArray(doc.system.uses.recovery) || doc.system.uses.recovery.length === 0) {
+                doc.system.uses.recovery = [{ period: "lr", type: "recoverAll" }];
+              }
+            }
+            sorcererFeats.push(doc);
+          }
         }
 
         for (const def of this.DIVINE_SOUL_SUBCLASS_FEATURES) {

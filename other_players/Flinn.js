@@ -1944,13 +1944,19 @@ export class FlinnManager {
       }
 
       // Casting an unprepared leveled Wizard spell triggers Accidental Casting
+      // (skip innate spells so the Innate Spellcasting vs Spell Slot dialog can handle them)
       if (item.type === "spell" && Number(item.system?.level || 0) >= 1) {
+        const prepMode = String(item.system?.method || item.system?.preparation?.mode || "spell").toLowerCase();
+        const isInnateSpell =
+          prepMode === "innate" ||
+          Boolean(globalThis.CoriaSheetEnhancer?.getInnateSpellInfo?.(actor, item)?.isInnate);
         const isPrepared = Number(item.system?.prepared || 0) >= 1;
         const origin =
           item.flags?.[MODULE_ID]?.flinnSpellOrigin ||
           (item.system?.sourceItem === "class:cleric" ? "cleric" : "wizard");
 
         if (
+          !isInnateSpell &&
           !isPrepared &&
           origin === "wizard" &&
           !usageConfig?.intuitiveArcanumApproved &&
@@ -3360,6 +3366,9 @@ export class FlinnManager {
         }
       },
       flags: {
+        "tidy5e-sheet": {
+          section: "Arcanum Features"
+        },
         ...(wizardClassItemId
           ? {
               dnd5e: {

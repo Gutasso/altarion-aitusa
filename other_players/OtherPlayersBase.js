@@ -3098,6 +3098,9 @@ export class OtherPlayersBase {
       const parvaTentacleMax = Math.max(1, Number(actor.system?.attributes?.prof ?? 2));
       const parvaTentacleSpent = Number(parvaTentacleItem?.system?.uses?.spent ?? 0);
       const parvaTentacleVal = Math.clamp(parvaTentacleMax - parvaTentacleSpent, 0, parvaTentacleMax);
+      const parvaSpState = isParva
+        ? globalThis.CoriaSheetEnhancer?.getSorceryPointsState?.(actor) || { eligible: false, current: 0, max: 0 }
+        : { eligible: false, current: 0, max: 0 };
 
       const headerHtml = `
         <span class="altarion-aitusa-badge primary" data-coria-color-key="class-primary" data-coria-color-label="${primDef.name} (Classe Principal)" title="Primary Class (defines Character Level, Max HP, Hit Dice & Proficiency Bonus) | Clique direito para personalizar cor">
@@ -3151,7 +3154,16 @@ export class OtherPlayersBase {
                 <span role="button" tabindex="0" class="altarion-res-step" data-res="parva-tentacle" data-delta="-1" title="Spend 1 Tentacle of the Deeps use">-</span>
                 <strong>${parvaTentacleVal} / ${parvaTentacleMax}</strong>
                 <span role="button" tabindex="0" class="altarion-res-step" data-res="parva-tentacle" data-delta="1" title="Recover 1 Tentacle of the Deeps use">+</span>
-              </span>`
+              </span>${
+                parvaSpState.eligible && parvaSpState.max > 0
+                  ? `<span class="altarion-aitusa-badge parva-sorcery-points is-clickable" data-coria-color-key="parva-sorcery-points" data-coria-color-label="Sorcery Points" title="Font of Magic — Sorcery Points (${parvaSpState.current}/${parvaSpState.max}, recupera em Descanso Longo) | Clique para abrir o Conversor de Sorcery Points | Clique direito para personalizar cor" style="cursor:pointer;">
+                      <i class="fas fa-fire-flame-curved"></i> Sorcery Points:
+                      <span role="button" tabindex="0" class="altarion-res-step" data-res="parva-sp" data-delta="-1" title="Gastar 1 Sorcery Point">-</span>
+                      <strong class="parva-open-sp-converter-btn" style="text-decoration:underline; text-underline-offset:2px;">${parvaSpState.current} / ${parvaSpState.max}</strong>
+                      <span role="button" tabindex="0" class="altarion-res-step" data-res="parva-sp" data-delta="1" title="Recuperar 1 Sorcery Point">+</span>
+                    </span>`
+                  : ""
+              }`
             : ""
         }
         ${
@@ -3223,7 +3235,20 @@ export class OtherPlayersBase {
                   "system.uses.spent": nextSpent,
                   "system.uses.recovery": [{ period: "lr", type: "recoverAll" }]
                 });
+              } else if (resType === "parva-sp" && parvaSpState.eligible) {
+                const nextVal = Math.clamp(parvaSpState.current + delta, 0, parvaSpState.max);
+                await globalThis.CoriaSheetEnhancer?.setParvaSorceryPoints?.(actor, nextVal);
               }
+            });
+          }
+          const parvaSpBadge = container.querySelector('.altarion-aitusa-badge[data-coria-color-key="parva-sorcery-points"]');
+          if (parvaSpBadge) {
+            parvaSpBadge.addEventListener("click", (ev) => {
+              const target = ev.target instanceof Element ? ev.target : ev.target?.parentElement;
+              if (target?.closest?.(".altarion-res-step")) return;
+              ev.preventDefault();
+              ev.stopPropagation();
+              globalThis.CoriaSheetEnhancer?.openParvaSorceryPointsConverterDialog?.(actor);
             });
           }
           const openIntuitiveBtn = container.querySelector(".flinn-open-intuitive-btn");
@@ -3383,6 +3408,7 @@ export class OtherPlayersBase {
               toolbar = document.createElement("div");
               toolbar.className = "flinn-spellbook-toolbar";
               const utilBar =
+                spellbookTab.querySelector(".action-bar") ||
                 spellbookTab.querySelector(".utility-toolbar") ||
                 spellbookTab.querySelector(".spellbook-filters") ||
                 spellbookTab.querySelector(".filter-list");
@@ -3404,6 +3430,7 @@ export class OtherPlayersBase {
 
             if (!toggleBtn || !browserBtn) {
               const existingImportBtn = toolbar.querySelector(".coria-import-spells-btn");
+              const existingScaleCtrl = toolbar.querySelector(".coria-sb-scale-controls");
               toolbar.innerHTML = `
                 <button type="button" class="flinn-toggle-hide-unprepared-btn ${hideUnprepared ? "is-active" : ""}" data-coria-color-key="flinn-btn-toggle-unprep" data-coria-color-label="Botão Esconder/Mostrar Magias Não Preparadas" title="Alternar visibilidade das magias não preparadas no Spellbook | Clique direito para personalizar cor">
                   ${toggleBtnLabel}
@@ -3413,6 +3440,7 @@ export class OtherPlayersBase {
                 </button>
               `;
               if (existingImportBtn) toolbar.appendChild(existingImportBtn);
+              if (existingScaleCtrl) toolbar.appendChild(existingScaleCtrl);
               toggleBtn = toolbar.querySelector(".flinn-toggle-hide-unprepared-btn");
               browserBtn = toolbar.querySelector(".flinn-open-hidden-spells-btn");
 
@@ -3620,6 +3648,7 @@ export class OtherPlayersBase {
 
         // Apply custom class colors & universal Spellbook highlighting across Flinn, Parva, and Kyrion
         globalThis.CoriaHeaderColorManager?.decorateUniversalSpellbook?.(actor, root);
+        globalThis.CoriaSheetEnhancer?.decorateSheet?.(actor, root);
       } finally {
         // Drain any MutationRecords triggered by our own DOM edits BEFORE clearing the guard (stops ping-pong!)
         root._flinnSpellbookObserver?.takeRecords?.();
@@ -3632,9 +3661,9 @@ export class OtherPlayersBase {
 
     if (!root._flinnSpellbookObserver) {
       const RELEVANT_SEL =
-        '[data-item-id], .spellbook, .tidy-tab, .tab, .spellcasting-class-card, .list-entry, [data-config="creatureType"]';
+        '[data-item-id], .spellbook, .features, .tidy-tab, .tab, .spellcasting-class-card, .list-entry, [data-config="creatureType"]';
       const REMOVED_SEL =
-        ".flinn-spellbook-toolbar, .coria-dual-race-entry, .coria-dual-ctype-display";
+        ".flinn-spellbook-toolbar, .coria-spellbook-slots-bar, .coria-sb-scale-controls, .coria-parva-sp-btn, .coria-dual-race-entry, .coria-dual-ctype-display";
 
       const isRelevantMutation = (mutations) => {
         for (const m of mutations) {
@@ -3643,6 +3672,11 @@ export class OtherPlayersBase {
             if (
               node.classList?.contains("flinn-spell-class-pill") ||
               node.classList?.contains("coria-spell-class-pill") ||
+              node.classList?.contains("coria-spell-innate-pill") ||
+              node.classList?.contains("coria-feat-tag-pill") ||
+              node.classList?.contains("coria-spellbook-slots-bar") ||
+              node.classList?.contains("coria-sb-scale-controls") ||
+              node.classList?.contains("coria-parva-sp-btn") ||
               node.classList?.contains("altarion-sec-tag")
             ) {
               continue;

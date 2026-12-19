@@ -1122,45 +1122,61 @@ export class CoriaHeaderColorManager {
     if (!actor || !key) return;
     const savedMap = foundry.utils.deepClone(this.getSavedIndicatorColors(actor));
     const defaults = this.getDefaultClassColors(actor);
-    const defaultC1 =
-      key === "class-primary"
-        ? defaults.primary.color1
-        : key === "class-secondary"
-          ? defaults.secondary.color1
-          : key === "flinn-intuitive-dc"
-            ? "#38bdf8"
-            : key === "flinn-luck-points"
-              ? "#1ea61c"
-              : key === "parva-tentacle-uses"
-                ? "#0ea5e9"
-                : key === "res-arcane-step"
-                  ? "#8b5cf6"
-                  : key === "flinn-btn-toggle-unprep"
-                    ? "#0284c7"
-                    : key === "flinn-btn-hidden-spells"
-                      ? "#ca8a04"
-                      : key === "coria-btn-import-spells"
-                        ? "#7c3aed"
-                        : "#3b82f6";
-    const defaultC2 =
-      key === "flinn-intuitive-dc"
-        ? "#facc15"
-        : key === "flinn-btn-toggle-unprep"
-          ? "#2563eb"
-          : key === "flinn-btn-hidden-spells"
-            ? "#a16207"
-            : key === "coria-btn-import-spells"
-              ? "#2563eb"
-              : "#a855f7";
+    const charKey = this.getCharacterKey(actor);
+    const getDynamicDefault = (k) => {
+      if (k === "class-primary") return { mode: "solid", c1: defaults.primary.color1, c2: defaults.primary.color2 || "#a855f7" };
+      if (k === "class-secondary") return { mode: "solid", c1: defaults.secondary.color1, c2: defaults.secondary.color2 || "#a855f7" };
+      if (k === "flinn-intuitive-dc") return { mode: "gradient", c1: "#38bdf8", c2: "#facc15" };
+      if (k === "flinn-luck-points") return { mode: "solid", c1: "#1ea61c", c2: "#4ade80" };
+      if (k === "parva-tentacle-uses") return { mode: "solid", c1: "#0ea5e9", c2: "#38bdf8" };
+      if (k === "parva-sorcery-points") return { mode: "gradient", c1: "#c084fc", c2: "#ec4899" };
+      if (k === "coria-btn-sorcery-converter") return { mode: "gradient", c1: "#9333ea", c2: "#ec4899" };
+      if (k === "res-arcane-step") return { mode: "solid", c1: "#8b5cf6", c2: "#c084fc" };
+      if (k === "flinn-btn-toggle-unprep") return { mode: "solid", c1: "#0284c7", c2: "#2563eb" };
+      if (k === "flinn-btn-hidden-spells") return { mode: "solid", c1: "#ca8a04", c2: "#a16207" };
+      if (k === "coria-btn-import-spells") return { mode: "solid", c1: "#7c3aed", c2: "#2563eb" };
+      if (k === "spell-innate") return { mode: "solid", c1: "#14b8a6", c2: "#2dd4bf" };
+      if (k === "feat-talento") return { mode: "solid", c1: "#f59e0b", c2: "#fbbf24" };
+      if (k === "feat-homebrew") {
+        if (charKey === "flinn") return { mode: "gradient", c1: "#38bdf8", c2: "#facc15" };
+        if (charKey === "altarion") return { mode: "gradient", c1: "#3b82f6", c2: "#c084fc" };
+        if (charKey === "kyrion") return { mode: "solid", c1: "#7c3aed", c2: "#a855f7" };
+        if (charKey === "parva") return { mode: "gradient", c1: "#0ea5e9", c2: "#a855f7" };
+        return { mode: "solid", c1: "#8b5cf6", c2: "#c084fc" };
+      }
+      if (k.startsWith("feat-race:")) {
+        const slug = k.slice("feat-race:".length);
+        if (slug.includes("aasimar")) return { mode: "solid", c1: "#eab308", c2: "#fde047" };
+        if (slug.includes("tiefling")) return { mode: "solid", c1: "#ef4444", c2: "#f97316" };
+        if (slug.includes("reborn")) return { mode: "solid", c1: "#94a3b8", c2: "#cbd5e1" };
+        if (slug.includes("human")) return { mode: "solid", c1: "#0ea5e9", c2: "#38bdf8" };
+        return { mode: "solid", c1: "#10b981", c2: "#34d399" };
+      }
+      return { mode: "solid", c1: "#3b82f6", c2: "#a855f7" };
+    };
+    const dynDef = getDynamicDefault(key);
+    const defaultC1 = dynDef.c1;
+    const defaultC2 = dynDef.c2;
 
     const current = savedMap[key] || {
-      mode: key === "flinn-intuitive-dc" ? "gradient" : "solid",
+      mode: dynDef.mode,
       color1: defaultC1,
       color2: defaultC2
     };
 
     const sampleHtml = targetEl ? targetEl.innerHTML : `<i class="fas fa-sparkles"></i> ${foundry.utils.escapeHTML(label)}`;
     const isClassKey = key === "class-primary" || key === "class-secondary";
+    const effectScopeHint = isClassKey
+      ? "Também altera a cor de destaque das magias no Spellbook e das features desta classe!"
+      : key === "spell-innate"
+        ? "Altera a cor de realce de todas as magias de Innate Spellcasting no Spellbook!"
+        : key === "feat-talento"
+          ? "Altera a cor de realce de todas as features de Talento na aba Features!"
+          : key === "feat-homebrew"
+            ? "Altera a cor de realce das features exclusivas (homebrew) na aba Features!"
+            : key.startsWith("feat-race:")
+              ? "Altera a cor de realce de todas as features desta raça na aba Features!"
+              : "";
 
     const d = createV2Dialog(
       {
@@ -1170,7 +1186,7 @@ export class CoriaHeaderColorManager {
             <h3 style="text-align:center; margin-bottom:8px;">Cor do Indicador</h3>
             <p style="font-size:0.83rem; color:#cbd5e1; margin-bottom:10px; text-align:center;">
               <strong>${foundry.utils.escapeHTML(label)}</strong> (${foundry.utils.escapeHTML(actor.name)})
-              ${isClassKey ? `<br><span style="color:#fde047; font-size:0.78rem;"><i class="fas fa-book-spells"></i> Também altera a cor de destaque das magias desta classe no Spellbook!</span>` : ""}
+              ${effectScopeHint ? `<br><span style="color:#fde047; font-size:0.78rem;"><i class="fas fa-palette"></i> ${foundry.utils.escapeHTML(effectScopeHint)}</span>` : ""}
             </p>
 
             <div style="display:flex; gap:10px; justify-content:center; margin-bottom:12px;">
@@ -1221,7 +1237,15 @@ export class CoriaHeaderColorManager {
               const latestMap = foundry.utils.deepClone(this.getSavedIndicatorColors(actor));
               latestMap[key] = { mode, color1, color2 };
               await actor.setFlag(MODULE_ID, "headerIndicatorColors", latestMap);
-              if (actor.sheet?.rendered) actor.sheet.render(false);
+              if (actor.sheet?.rendered) {
+                actor.sheet.render(false);
+                const shEl = actor.sheet.element instanceof HTMLElement ? actor.sheet.element : actor.sheet.element?.[0];
+                if (shEl) {
+                  delete shEl.dataset.coriaClassVarsSig;
+                  this.applyClassCssVarsToElement(actor, shEl);
+                  globalThis.CoriaSheetEnhancer?.decorateSheet?.(actor, shEl);
+                }
+              }
               const hsRoot = globalThis.FlinnManager?._activeHiddenSpellsDialog?.element;
               if (hsRoot) {
                 const hsEl = hsRoot instanceof HTMLElement ? hsRoot : hsRoot[0];
@@ -1244,7 +1268,15 @@ export class CoriaHeaderColorManager {
               if (Object.keys(latestMap).length > 0) {
                 await actor.setFlag(MODULE_ID, "headerIndicatorColors", latestMap);
               }
-              if (actor.sheet?.rendered) actor.sheet.render(false);
+              if (actor.sheet?.rendered) {
+                actor.sheet.render(false);
+                const shEl = actor.sheet.element instanceof HTMLElement ? actor.sheet.element : actor.sheet.element?.[0];
+                if (shEl) {
+                  delete shEl.dataset.coriaClassVarsSig;
+                  this.applyClassCssVarsToElement(actor, shEl);
+                  globalThis.CoriaSheetEnhancer?.decorateSheet?.(actor, shEl);
+                }
+              }
               const hsRoot = globalThis.FlinnManager?._activeHiddenSpellsDialog?.element;
               if (hsRoot) {
                 const hsEl = hsRoot instanceof HTMLElement ? hsRoot : hsRoot[0];

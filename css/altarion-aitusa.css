@@ -7736,6 +7736,540 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   background: var(--cwt-button-bg-hover) !important;
 }
 
+/* ============================================================================
+ * SPELLBOOK REWORK: Transparent Header Separators, Single-Row Slots Bar,
+ * Scale Controls (+/-), Innate Spellcasting Tags, Parva Sorcery Points
+ * & Features Tab Class/Race/Talento/Homebrew Highlights (Patch 261219)
+ * ============================================================================ */
+
+/* 1. Transparent collapsible Spellbook level headers with thin stylish separator line */
+.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row,
+.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  position: relative;
+  padding-top: 4px !important;
+  padding-bottom: 6px !important;
+  margin-top: 8px;
+  margin-bottom: 4px;
+  --t5e-method-color: transparent;
+  --t5e-table-header-background-left: transparent;
+  --t5e-table-header-background-right: transparent;
+  --t5e-table-header-border-color: transparent;
+}
+
+.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row::after,
+.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  background: linear-gradient(
+    90deg,
+    rgba(139, 92, 246, 0.78) 0%,
+    rgba(167, 139, 250, 0.42) 48%,
+    rgba(148, 163, 184, 0.14) 85%,
+    transparent 100%
+  );
+  pointer-events: none;
+  transition: opacity 0.16s ease, filter 0.16s ease;
+}
+
+.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row:hover::after,
+.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row:hover::after {
+  filter: brightness(1.25);
+}
+
+/* Ensure crisp text & icons inside transparent headers on Light Tidy5e sheets */
+.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row,
+.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row {
+  color: #4c415c !important;
+  --t5e-theme-color-foreground: #2e243d;
+  --t5e-theme-color-foreground-diminished: #645875;
+  --t5e-theme-color-foreground-darker: #4c415c;
+}
+
+.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row h3,
+.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row h3 {
+  color: #2a2038 !important;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+}
+
+.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell,
+.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell i,
+.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row .section-header-count,
+.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row button,
+.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell,
+.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell i,
+.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row button {
+  color: #564a68 !important;
+}
+
+/* Ensure luminous crisp text & icons inside transparent headers on Dark Tidy5e sheets */
+.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row,
+.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row {
+  color: #c4b8d6 !important;
+  --t5e-theme-color-foreground: #f3e8ff;
+  --t5e-theme-color-foreground-diminished: #a89bb9;
+  --t5e-theme-color-foreground-darker: #c4b8d6;
+}
+
+.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row h3,
+.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row h3 {
+  color: #f3e8ff !important;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+}
+
+.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell,
+.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell i,
+.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row button,
+.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell,
+.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell i,
+.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row button {
+  color: #bdb1cf !important;
+}
+
+/* Belt-and-suspenders: never render slot trackers inside Spellbook level headers */
+.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row .spell-slot-tracker,
+.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row .spell-slot-markers,
+.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row .spell-slot-tracker,
+.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row .spell-slot-markers {
+  display: none !important;
+}
+
+/* 2. Single-Row Spell Slots & Pact Magic Indicator Bar (above "Importar Magias") */
+.coria-spellbook-slots-bar {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  width: 100%;
+  padding: 6px 10px;
+  margin: 4px 0 4px 0;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(24, 18, 38, 0.88) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-sizing: border-box;
+}
+
+.coria-slots-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.coria-slots-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: #93c5fd;
+  margin-right: 2px;
+  user-select: none;
+}
+
+.coria-slots-group-label.is-pact {
+  color: #e879f9;
+}
+
+.coria-slots-divider {
+  display: inline-block;
+  width: 1.5px;
+  height: 20px;
+  background: linear-gradient(180deg, transparent, rgba(192, 132, 252, 0.6), transparent);
+  margin: 0 2px;
+}
+
+.coria-slot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(30, 58, 138, 0.42);
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  color: #eff6ff;
+  font-size: 11.5px;
+  line-height: 1.25;
+  user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.coria-slot-pill .coria-slot-lvl {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #93c5fd;
+  margin-right: 1px;
+}
+
+.coria-slot-pill .coria-slot-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+  min-width: 24px;
+  text-align: center;
+}
+
+.coria-slot-pill.is-pact {
+  background: rgba(88, 28, 135, 0.52);
+  border-color: rgba(217, 70, 239, 0.65);
+  box-shadow: 0 0 8px rgba(192, 132, 252, 0.22);
+}
+
+.coria-slot-pill.is-pact .coria-slot-lvl {
+  color: #f0abfc;
+}
+
+.coria-slot-pill.is-depleted {
+  background: rgba(51, 65, 85, 0.45);
+  border-color: rgba(148, 163, 184, 0.35);
+  opacity: 0.72;
+}
+
+.coria-slot-pill.is-depleted .coria-slot-val {
+  color: #fca5a5;
+}
+
+.coria-slot-pill.is-over {
+  border-color: rgba(250, 204, 21, 0.75);
+}
+
+.coria-slot-pill.is-over .coria-slot-val {
+  color: #fde047;
+}
+
+.coria-slot-step {
+  flex: 0 0 auto !important;
+  width: 17px !important;
+  height: 17px !important;
+  min-width: 17px !important;
+  min-height: 17px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 4px !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #e2e8f0 !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.coria-slot-step:hover {
+  background: rgba(96, 165, 250, 0.42) !important;
+  border-color: rgba(147, 197, 253, 0.85) !important;
+  color: #ffffff !important;
+}
+
+.coria-slot-step:focus,
+.coria-slot-step:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* 3. Parva's "Conversor de Sorcery Points" Toolbar Button & Header Badge */
+.coria-parva-sp-btn {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  padding: 7px 14px !important;
+  border-radius: 7px !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  cursor: pointer !important;
+  background: linear-gradient(135deg, rgba(147, 51, 234, 0.92), rgba(219, 39, 119, 0.88)) !important;
+  border: 1.5px solid #e879f9 !important;
+  color: #fdf4ff !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 10px rgba(232, 121, 249, 0.28) !important;
+  transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease !important;
+  outline: none !important;
+}
+
+.coria-parva-sp-btn:hover {
+  transform: scale(1.05) !important;
+  filter: brightness(1.12) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 16px rgba(232, 121, 249, 0.52) !important;
+}
+
+.coria-parva-sp-btn:focus,
+.coria-parva-sp-btn:focus-visible {
+  outline: none !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+.coria-parva-sp-btn .coria-sp-count-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(10, 10, 20, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.altarion-aitusa-badge.parva-sorcery-points {
+  background: linear-gradient(135deg, rgba(147, 51, 234, 0.38), rgba(219, 39, 119, 0.30)), rgba(10, 14, 24, 0.88);
+  border: 1px solid #c084fc;
+  color: #f5d0fe;
+  box-shadow: 0 0 8px rgba(192, 132, 252, 0.32);
+}
+
+.altarion-aitusa-badge.parva-sorcery-points i,
+.altarion-aitusa-badge.parva-sorcery-points strong {
+  color: #fdf4ff;
+}
+
+.altarion-aitusa-badge.is-clickable {
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.altarion-aitusa-badge.is-clickable:hover {
+  filter: brightness(1.14);
+  transform: translateY(-1px);
+}
+
+/* 4. Spellbook Scale Controls (+/-) & Proportional Spell Row Scaling */
+.coria-sb-scale-controls {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 700;
+  user-select: none;
+  flex: 0 0 auto;
+}
+
+.coria-sb-scale-label {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-right: 2px;
+}
+
+.coria-sb-scale-btn,
+.coria-sb-scale-val {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 22px !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 6px !important;
+  margin: 0 !important;
+  border-radius: 5px !important;
+  border: 1px solid rgba(148, 163, 184, 0.32) !important;
+  background: rgba(30, 41, 59, 0.88) !important;
+  color: #f8fafc !important;
+  font-size: 11.5px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.coria-sb-scale-val {
+  min-width: 42px !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #cbd5e1 !important;
+  font-size: 11px !important;
+}
+
+.coria-sb-scale-btn:hover:not(:disabled),
+.coria-sb-scale-val:hover {
+  background: rgba(124, 58, 237, 0.55) !important;
+  border-color: rgba(196, 181, 253, 0.72) !important;
+  color: #ffffff !important;
+}
+
+.coria-sb-scale-btn:disabled {
+  opacity: 0.4 !important;
+  cursor: not-allowed !important;
+}
+
+.coria-sb-scale-btn:focus,
+.coria-sb-scale-btn:focus-visible,
+.coria-sb-scale-val:focus,
+.coria-sb-scale-val:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Proportional Spellbook scaling driven by --coria-sb-scale (0.7 to 1.5) */
+.coria-sb-scaled .tidy-table-row {
+  min-height: calc(2.2rem * var(--coria-sb-scale, 1)) !important;
+  padding-top: calc(2px * var(--coria-sb-scale, 1)) !important;
+  padding-bottom: calc(2px * var(--coria-sb-scale, 1)) !important;
+  font-size: calc(0.84rem * var(--coria-sb-scale, 1)) !important;
+}
+
+.coria-sb-scaled .tidy-table-row .tidy-table-row-use-button,
+.coria-sb-scaled .tidy-table-row .item-image,
+.coria-sb-scaled .tidy-table-row img.item-image {
+  width: calc(1.75rem * var(--coria-sb-scale, 1)) !important;
+  height: calc(1.75rem * var(--coria-sb-scale, 1)) !important;
+  min-width: calc(1.75rem * var(--coria-sb-scale, 1)) !important;
+}
+
+.coria-sb-scaled .tidy-table-row .item-name,
+.coria-sb-scaled .tidy-table-row .item-name .title,
+.coria-sb-scaled .tidy-table-row .cell-name {
+  font-size: calc(0.86rem * var(--coria-sb-scale, 1)) !important;
+  line-height: 1.28 !important;
+}
+
+.coria-sb-scaled .tidy-table-row .item-subtitle,
+.coria-sb-scaled .tidy-table-row .cell-subtitle,
+.coria-sb-scaled .tidy-table-row .tidy-table-cell {
+  font-size: calc(0.76rem * var(--coria-sb-scale, 1)) !important;
+}
+
+.coria-sb-scaled .tidy-table-row .coria-spell-class-pill,
+.coria-sb-scaled .tidy-table-row .flinn-spell-class-pill,
+.coria-sb-scaled .tidy-table-row .coria-spell-innate-pill {
+  font-size: calc(10px * var(--coria-sb-scale, 1)) !important;
+  padding: calc(1px * var(--coria-sb-scale, 1)) calc(7px * var(--coria-sb-scale, 1)) !important;
+}
+
+/* 5. Innate Spellcasting Tag & Editable Highlight Color (wins over class row tint for innate spells) */
+.tidy-table-row[data-coria-spell-innate="true"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-spell-innate="true"],
+.tidy5e-sheet.quadrone .tidy-table-row.prepared[data-coria-spell-innate="true"],
+.tidy5e-sheet.quadrone .tidy-table-row.always[data-coria-spell-innate="true"],
+[data-coria-custom-prim-color] .tidy-table-row[data-coria-spell-innate="true"],
+[data-coria-custom-sec-color] .tidy-table-row[data-coria-spell-innate="true"],
+[data-coria-spell-innate="true"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-innate-c1, #14b8a6) !important;
+  background: var(
+    --coria-innate-row-bg,
+    linear-gradient(90deg, rgba(20, 184, 166, 0.30) 0%, rgba(45, 212, 191, 0.14) 55%, rgba(45, 212, 191, 0.04) 100%)
+  ) !important;
+}
+
+.tidy5e-sheet.quadrone.theme-dark [data-coria-spell-innate="true"] .cell-name,
+.tidy5e-sheet.quadrone.theme-dark [data-coria-spell-innate="true"] .item-name .title {
+  color: var(--coria-innate-text, #ccfbf1) !important;
+}
+
+.coria-spell-innate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  line-height: 1.35;
+  vertical-align: middle;
+  cursor: context-menu;
+  user-select: none;
+  background: var(--coria-innate-pill-bg, rgba(13, 148, 136, 0.78)) !important;
+  border: 1px solid var(--coria-innate-c1, #14b8a6) !important;
+  border-right-color: var(--coria-innate-c2, #2dd4bf) !important;
+  color: var(--coria-innate-text, #ccfbf1) !important;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.coria-spell-innate-pill:hover {
+  transform: scale(1.05);
+  filter: brightness(1.15);
+}
+
+/* 6. Features Tab: Class Color Highlighting + Race / Talento / Homebrew Editable Tags */
+.tidy-table-row[data-coria-feat-cat="class"][data-coria-feat-tier="primary"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-feat-cat="class"][data-coria-feat-tier="primary"],
+[data-coria-feat-cat="class"][data-coria-feat-tier="primary"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-prim-c1, #3b82f6) !important;
+  background: var(
+    --coria-prim-row-bg,
+    linear-gradient(90deg, rgba(59, 130, 246, 0.28) 0%, rgba(59, 130, 246, 0.08) 100%)
+  ) !important;
+}
+
+.tidy-table-row[data-coria-feat-cat="class"][data-coria-feat-tier="secondary"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-feat-cat="class"][data-coria-feat-tier="secondary"],
+[data-coria-feat-cat="class"][data-coria-feat-tier="secondary"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-sec-c1, #a855f7) !important;
+  background: var(
+    --coria-sec-row-bg,
+    linear-gradient(90deg, rgba(168, 85, 247, 0.28) 0%, rgba(168, 85, 247, 0.08) 100%)
+  ) !important;
+}
+
+.tidy-table-row[data-coria-feat-cat="race"],
+.tidy-table-row[data-coria-feat-cat="feat"],
+.tidy-table-row[data-coria-feat-cat="homebrew"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-feat-cat="race"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-feat-cat="feat"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-feat-cat="homebrew"],
+[data-coria-feat-cat="race"]:not(.tidy-table-row-container),
+[data-coria-feat-cat="feat"]:not(.tidy-table-row-container),
+[data-coria-feat-cat="homebrew"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-feat-c1, #10b981) !important;
+  background: var(
+    --coria-feat-row-bg,
+    linear-gradient(90deg, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0.08) 100%)
+  ) !important;
+}
+
+.coria-feat-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 7px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  line-height: 1.35;
+  vertical-align: middle;
+  cursor: context-menu;
+  user-select: none;
+  background: var(--coria-feat-pill-bg, rgba(15, 23, 42, 0.85)) !important;
+  border: 1px solid var(--coria-feat-c1, #10b981) !important;
+  border-right-color: var(--coria-feat-c2, #34d399) !important;
+  color: var(--coria-feat-text, #ecfdf5) !important;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.coria-feat-tag-pill:hover {
+  transform: scale(1.05);
+  filter: brightness(1.15);
+}
+
+
 
 
 

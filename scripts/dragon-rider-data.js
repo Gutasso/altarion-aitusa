@@ -2630,6 +2630,13 @@ export class PlutoniumDataBridge {
         },
         effects,
         flags: {
+          ...(isEcho || key === "essence-harvest"
+            ? {
+                "tidy5e-sheet": {
+                  section: "Arcane Simulacrum Features"
+                }
+              }
+            : {}),
           plutonium: {
             page: "races.html",
             source: "DR-Altarion",
