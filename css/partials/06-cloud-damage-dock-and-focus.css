@@ -1,0 +1,592 @@
+/* ============================================================================
+ * Coria Foundry Cloud — Clone Sync Floating Button, Esc Menu & Transition Screen
+ * ============================================================================ */
+
+#coria-cloud-sync-floating-btn {
+  position: fixed;
+  bottom: 218px;
+  left: 15px;
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, rgba(16, 42, 67, 0.96), rgba(15, 23, 42, 0.98));
+  border: 2px solid #38bdf8;
+  border-radius: 50%;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 12px rgba(56, 189, 248, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2147483640;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+#coria-cloud-sync-floating-btn i {
+  color: #bae6fd;
+  font-size: 20px;
+  transition: transform 0.35s ease;
+}
+
+#coria-cloud-sync-floating-btn:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.92);
+}
+
+#coria-cloud-sync-floating-btn:hover i {
+  transform: rotate(120deg);
+}
+
+#coria-cloud-sync-floating-btn .coria-cloud-sync-badge {
+  display: none;
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.95);
+}
+
+#coria-cloud-sync-floating-btn.is-out-of-sync {
+  border-color: #fbbf24;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 16px rgba(251, 191, 36, 0.65);
+}
+
+#coria-cloud-sync-floating-btn.is-out-of-sync .coria-cloud-sync-badge {
+  display: block;
+  animation: coriaCloudPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes coriaCloudPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.22); opacity: 0.78; }
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-official {
+  border-color: rgba(234, 179, 8, 0.55) !important;
+  color: #fef08a !important;
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-clone {
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  color: #bae6fd !important;
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-sync {
+  border-color: rgba(74, 222, 128, 0.45) !important;
+  color: #bbf7d0 !important;
+}
+
+#menu .coria-cloud-menu-item.coria-menu-item-notes {
+  border-color: rgba(229, 184, 105, 0.45) !important;
+  color: #fde68a !important;
+}
+
+#coria-cloud-transition-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at top, rgba(31, 25, 45, 0.96) 0%, rgba(10, 8, 16, 0.98) 70%);
+  backdrop-filter: blur(8px);
+}
+
+.coria-cloud-transition-card {
+  width: 100%;
+  max-width: 520px;
+  padding: 28px;
+  border-radius: 14px;
+  text-align: center;
+  background: rgba(23, 19, 32, 0.96);
+  border: 1px solid rgba(200, 164, 100, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+  color: #f3ece0;
+}
+
+.coria-cloud-transition-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 14px;
+  background: rgba(200, 164, 100, 0.16);
+  color: #f6d58c;
+  border: 1px solid rgba(200, 164, 100, 0.42);
+}
+
+.coria-cloud-transition-spinner {
+  width: 42px;
+  height: 42px;
+  margin: 4px auto 16px;
+  border-radius: 50%;
+  border: 3px solid rgba(200, 164, 100, 0.22);
+  border-top-color: #f59e0b;
+  animation: coriaCloudSpin 0.9s linear infinite;
+}
+
+@keyframes coriaCloudSpin {
+  to { transform: rotate(360deg); }
+}
+
+.coria-cloud-transition-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.32rem;
+  color: #fef3c7;
+  border: none;
+}
+
+.coria-cloud-transition-card p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #c4b5a0;
+  line-height: 1.5;
+}
+
+/* ============================================================================
+ * CoriaSmartDamageDialog — Unified Single-Button Auto-Crit + Editable Formula
+ * ============================================================================ */
+
+.coria-smart-damage-dialog .coria-smart-crit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.65);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.coria-smart-damage-dialog .coria-smart-crit-bar.is-critical {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.55) 0%, rgba(180, 83, 9, 0.35) 100%);
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.28);
+}
+
+.coria-smart-damage-dialog .coria-crit-bar-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.coria-smart-damage-dialog .coria-crit-bar-info i {
+  font-size: 13px;
+}
+
+.coria-smart-damage-dialog .coria-crit-bar-reason {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.coria-smart-damage-dialog .coria-crit-override-btn {
+  flex: 0 0 auto;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  border-radius: 4px !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  color: #e2e8f0 !important;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.coria-smart-damage-dialog .coria-crit-override-btn:hover {
+  border-color: rgba(250, 204, 21, 0.7) !important;
+  color: #fef08a !important;
+}
+
+.coria-smart-damage-dialog .formula-line .formula.coria-editable-formula {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 4px;
+  border: 1px dashed transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.coria-smart-damage-dialog .formula-line .formula.coria-editable-formula:hover {
+  background: rgba(250, 204, 21, 0.1);
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.coria-smart-damage-dialog .coria-formula-text.is-crit {
+  color: #fde047;
+  font-weight: 800;
+}
+
+.coria-smart-damage-dialog .coria-formula-base-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: #94a3b8;
+}
+
+.coria-smart-damage-dialog .coria-formula-edit-ico {
+  font-size: 10px;
+  opacity: 0.45;
+  color: #fde68a;
+  transition: opacity 0.15s ease;
+}
+
+.coria-smart-damage-dialog .formula-line .formula.coria-editable-formula:hover .coria-formula-edit-ico {
+  opacity: 1;
+}
+
+.coria-smart-damage-dialog .coria-formula-inline-input {
+  width: 150px !important;
+  max-width: 210px;
+  height: 26px !important;
+  padding: 2px 7px !important;
+  font-family: Consolas, monospace;
+  font-size: 13px !important;
+  font-weight: 700;
+  color: #fef08a !important;
+  background: rgba(15, 23, 42, 0.96) !important;
+  border: 1px solid #f59e0b !important;
+  border-radius: 4px !important;
+  outline: none !important;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
+}
+
+.coria-smart-damage-dialog nav.dialog-buttons .coria-single-dmg-btn {
+  width: 100%;
+  flex: 1 1 100%;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  transition: all 0.18s ease;
+}
+
+.coria-smart-damage-dialog nav.dialog-buttons .coria-single-dmg-btn.is-critical {
+  background: linear-gradient(135deg, #991b1b 0%, #b45309 100%) !important;
+  border-color: #fbbf24 !important;
+  color: #fef9c3 !important;
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.45);
+}
+
+.coria-smart-damage-dialog nav.dialog-buttons .coria-single-dmg-btn.is-critical:hover {
+  filter: brightness(1.12);
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.65);
+}
+
+/* ============================================================================
+ * CoriaGmButtonDock — Bolsa de Botões Flutuantes Exclusiva do Mestre
+ * ============================================================================ */
+
+#coria-gm-dock-wrapper {
+  position: fixed;
+  bottom: 168px;
+  left: 15px;
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#coria-gm-dock-wrapper.is-empty {
+  display: none !important;
+}
+
+#coria-gm-dock-wrapper.coria-floating-dragging {
+  cursor: grabbing !important;
+  opacity: 0.92;
+}
+
+#coria-gm-dock-toggle {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  min-height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(229, 184, 105, 0.82);
+  background: radial-gradient(circle at 30% 30%, #2b213a 0%, #120e1c 100%);
+  color: #fde68a;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), 0 0 14px rgba(229, 184, 105, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+#coria-gm-dock-toggle:hover,
+#coria-gm-dock-wrapper.is-open #coria-gm-dock-toggle {
+  transform: scale(1.06);
+  border-color: #fbbf24;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.78), 0 0 20px rgba(251, 191, 36, 0.65);
+}
+
+#coria-gm-dock-wrapper.is-pinned #coria-gm-dock-toggle {
+  border-color: #facc15;
+  background: radial-gradient(circle at 30% 30%, #422c14 0%, #1b1320 100%);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 0 22px rgba(250, 204, 21, 0.72);
+}
+
+#coria-gm-dock-toggle .coria-dock-main-ico {
+  font-size: 20px;
+  color: #fde68a;
+  pointer-events: none;
+}
+
+#coria-gm-dock-toggle .coria-dock-chev {
+  position: absolute;
+  right: 4px;
+  bottom: 6px;
+  font-size: 9px;
+  color: #fbbf24;
+  transition: transform 0.22s ease;
+  pointer-events: none;
+}
+
+#coria-gm-dock-wrapper.is-open #coria-gm-dock-toggle .coria-dock-chev {
+  transform: rotate(180deg);
+}
+
+#coria-gm-dock-toggle .coria-dock-count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #0f172a;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid #0f172a;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+#coria-gm-dock-tray {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  max-width: 0;
+  padding: 0;
+  margin-left: -12px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 0 999px 999px 0;
+  border: 1px solid transparent;
+  background: rgba(15, 13, 24, 0.92);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
+  transition: max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s ease, opacity 0.18s ease, border-color 0.2s ease;
+}
+
+#coria-gm-dock-wrapper.is-open #coria-gm-dock-tray {
+  max-width: 520px;
+  padding: 6px 12px 6px 22px;
+  opacity: 1;
+  pointer-events: auto;
+  border-color: rgba(229, 184, 105, 0.45);
+}
+
+#coria-gm-dock-wrapper.is-pinned #coria-gm-dock-tray {
+  border-color: rgba(250, 204, 21, 0.72);
+}
+
+/* Normalize every docked floating button inside the GM pouch tray */
+#coria-gm-dock-tray > .coria-gm-docked-btn {
+  position: relative !important;
+  left: auto !important;
+  top: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  margin: 0 !important;
+  flex: 0 0 auto !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  border-radius: 50% !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  z-index: 1 !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55) !important;
+}
+
+#coria-gm-dock-tray > #flinn-portent-floating-btn.coria-gm-docked-btn {
+  width: auto !important;
+  min-width: 44px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+}
+
+/* Prevent Flinn Portent button from expanding horizontally inside the GM dock tray */
+#coria-gm-dock-tray > #flinn-portent-floating-btn.coria-gm-docked-btn:hover {
+  padding: 0 10px !important;
+}
+
+#coria-gm-dock-tray > #flinn-portent-floating-btn.coria-gm-docked-btn .flinn-portent-btn-label,
+#coria-gm-dock-tray > #flinn-portent-floating-btn.coria-gm-docked-btn:hover .flinn-portent-btn-label {
+  max-width: 0 !important;
+  opacity: 0 !important;
+  margin: 0 !important;
+  display: none !important;
+}
+
+#coria-gm-dock-tray > .coria-gm-docked-btn:hover {
+  transform: scale(1.1) !important;
+}
+
+/* ============================================================================
+ * Global Focus/Highlight Outline Cleanup across ALL Altarion & Aitusa UIs
+ * Removes Foundry v13's harsh red/orange default focus/highlight ring on buttons
+ * ============================================================================ */
+.coria-dialog,
+.coria-smart-damage-dialog,
+.coria-shadow-horde-dialog,
+.coria-summon-action-dialog,
+.flinn-portent-dialog,
+.flinn-hs-dialog,
+.coria-spell-importer,
+.coria-spell-importer-dialog,
+.coria-at-theme-dialog,
+.coria-attune-dialog,
+#coria-gm-dock-wrapper,
+#coria-workshop-fullscreen-overlay,
+#kyrion-shadow-horde-floating-btn,
+.altarion-aitusa-ward-chat-tag {
+  --color-shadow-primary: transparent;
+  --color-outline-primary: transparent;
+  --button-focus-outline-color: transparent;
+}
+
+.coria-dialog button:focus,
+.coria-dialog button:focus-visible,
+.coria-dialog button.default,
+.coria-dialog button.default:focus,
+.coria-dialog button[autofocus],
+.coria-dialog a:focus,
+.coria-dialog a:focus-visible,
+.coria-smart-damage-dialog button:focus,
+.coria-smart-damage-dialog button:focus-visible,
+.coria-smart-damage-dialog button.default,
+.coria-shadow-horde-dialog button:focus,
+.coria-shadow-horde-dialog button:focus-visible,
+.coria-shadow-horde-dialog button.default,
+.coria-summon-action-dialog button:focus,
+.coria-summon-action-dialog button:focus-visible,
+.coria-summon-action-dialog button.default,
+.flinn-portent-dialog button:focus,
+.flinn-portent-dialog button:focus-visible,
+.flinn-portent-dialog button.default,
+.coria-spell-importer button:focus,
+.coria-spell-importer button:focus-visible,
+#coria-gm-dock-wrapper button:focus,
+#coria-gm-dock-wrapper button:focus-visible,
+#coria-workshop-fullscreen-overlay button:focus,
+#coria-workshop-fullscreen-overlay button:focus-visible,
+#kyrion-shadow-horde-floating-btn:focus,
+#kyrion-shadow-horde-floating-btn:focus-visible,
+.altarion-aitusa-ward-chat-tag button:focus,
+.altarion-aitusa-ward-chat-tag button:focus-visible,
+.coria-dialog .window-header button:focus,
+.coria-dialog .window-header button:focus-visible,
+.coria-dialog .header-control:focus,
+.coria-dialog .header-control:focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+}
+
+.coria-dialog input:focus,
+.coria-dialog select:focus,
+.coria-dialog textarea:focus,
+.coria-smart-damage-dialog input:focus,
+.coria-smart-damage-dialog select:focus {
+  outline: none !important;
+}
+
+/* ============================================================================
+ * Resizable Action Dialogs (Spiritual Weapon, Tentacle of the Deeps & Shadow Horde)
+ * Ensures smooth fluid layout when user drags any window corner to resize
+ * ============================================================================ */
+.coria-dialog.coria-summon-action-dialog .window-content,
+.coria-dialog.coria-shadow-horde-dialog .window-content {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.coria-dialog.coria-summon-action-dialog .dialog-form,
+.coria-dialog.coria-shadow-horde-dialog .dialog-form {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+
+.coria-dialog.coria-summon-action-dialog .dialog-content,
+.coria-dialog.coria-shadow-horde-dialog .dialog-content {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.coria-summon-action-box {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.coria-summon-target-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 95px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.coria-summon-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-height: 75px;
+  max-height: none;
+  overflow-y: auto;
+  padding: 4px;
+}
+

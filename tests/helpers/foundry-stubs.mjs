@@ -55,7 +55,8 @@ export function installFoundryStubs(overrides = {}) {
   globalThis.foundry = {
     utils: {
       deepClone: (v) => structuredClone(v),
-      mergeObject: (a, b) => Object.assign({}, a, b)
+      mergeObject: (a, b) => Object.assign({}, a, b),
+      randomID: (len = 16) => Math.random().toString(36).slice(2).padEnd(len, "0").slice(0, len)
     },
     applications: {
       api: {

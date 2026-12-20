@@ -1,0 +1,1288 @@
+/* Estilização para o módulo Altarion & Aitusa */
+
+.altarion-aitusa-class-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 4px 8px;
+  background: rgba(20, 25, 40, 0.6);
+  border: 1px solid rgba(180, 140, 60, 0.4);
+  border-radius: 6px;
+  align-items: center;
+}
+
+.altarion-aitusa-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  min-height: 22px;
+  max-height: 22px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.altarion-aitusa-badge.primary {
+  background: linear-gradient(135deg, #1d4ed8, #1e3a8a);
+  color: #eff6ff;
+  border: 1px solid #3b82f6;
+}
+
+.altarion-aitusa-badge.secondary {
+  background: linear-gradient(135deg, #6b21a8, #3b0764);
+  color: #f3e8ff;
+  border: 1px solid #a855f7;
+}
+
+.altarion-aitusa-badge.companion {
+  background: linear-gradient(135deg, #b45309, #78350f);
+  color: #fef3c7;
+  border: 1px solid #f59e0b;
+}
+
+.altarion-aitusa-badge.resource {
+  background: linear-gradient(135deg, #0f766e, #115e59);
+  color: #ccfbf1;
+  border: 1px solid #14b8a6;
+  gap: 5px;
+}
+
+.altarion-aitusa-badge.ward-active {
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+  color: #e0f2fe;
+  border: 1px solid #38bdf8;
+}
+
+.altarion-aitusa-badge.arcane-ward {
+  background: linear-gradient(135deg, #0e7490, #1e3a8a);
+  color: #e0f2fe;
+  border: 1px solid #38bdf8;
+  gap: 5px;
+}
+
+.altarion-aitusa-badge.arcane-ward.is-dormant {
+  opacity: 0.82;
+  border-style: dashed;
+}
+
+.altarion-ward-mini-bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  overflow: hidden;
+}
+
+.altarion-ward-mini-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 0.25s ease;
+  pointer-events: none;
+}
+
+.altarion-ward-mini-text {
+  position: relative;
+  z-index: 1;
+  font-size: 10px;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.altarion-aitusa-badge.arcane-armor-active {
+  background: linear-gradient(135deg, #7e22ce, #4c1d95);
+  color: #f3e8ff;
+  border: 1px solid #c084fc;
+}
+
+.altarion-aitusa-badge.kyrion-essence {
+  background: linear-gradient(135deg, #581c87, #2e1065);
+  color: #f3e8ff;
+  border: 1px solid #a855f7;
+  gap: 5px;
+}
+
+.altarion-aitusa-badge.kyrion-storage {
+  background: linear-gradient(135deg, #312e81, #0f172a);
+  color: #e0e7ff;
+  border: 1px solid #818cf8;
+  gap: 5px;
+}
+
+.altarion-res-step,
+.altarion-aitusa-badge .altarion-res-step {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 14px !important;
+  height: 14px !important;
+  min-width: 14px !important;
+  min-height: 14px !important;
+  max-height: 14px !important;
+  padding: 0 !important;
+  margin: 0 1px !important;
+  box-sizing: border-box !important;
+  border-radius: 3px !important;
+  border: 1px solid rgba(255, 255, 255, 0.4) !important;
+  background: rgba(0, 0, 0, 0.25) !important;
+  color: #ffffff !important;
+  font-size: 11px !important;
+  font-weight: bold !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  user-select: none !important;
+  box-shadow: none !important;
+}
+
+.altarion-res-step:hover,
+.altarion-aitusa-badge .altarion-res-step:hover {
+  background: rgba(255, 255, 255, 0.25) !important;
+}
+
+.altarion-aitusa-sync-btn {
+  margin-left: auto;
+  background: linear-gradient(135deg, #059669, #047857);
+  color: white;
+  border: none;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  transition: all 0.2s ease;
+}
+
+.altarion-aitusa-sync-btn:hover {
+  background: linear-gradient(135deg, #10b981, #059669);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.4);
+}
+
+/* Tag no chat para Ancestral Ward ao atacar com Ancestral Weapon */
+.altarion-aitusa-ward-chat-tag {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.08);
+  border: 1px solid #0284c7;
+  border-left: 4px solid #0284c7;
+  font-size: 12px;
+}
+
+.altarion-aitusa-ward-chat-tag .altarion-ward-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: bold;
+  color: #0369a1;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+}
+
+.altarion-aitusa-ward-chat-tag .altarion-ward-body {
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+
+.altarion-aitusa-ward-save-btn,
+.altarion-aitusa-tether-heal-btn {
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid #0284c7;
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.altarion-aitusa-ward-save-btn:hover,
+.altarion-aitusa-tether-heal-btn:hover {
+  background: linear-gradient(135deg, #0ea5e9, #0284c7);
+}
+
+/* Arcane Ward & Arcane Armor Chat Cards */
+.altarion-arcane-ward-chat-card {
+  border-color: #0284c7;
+  border-left-color: #38bdf8;
+}
+
+.altarion-chat-ward-meter {
+  position: relative;
+  height: 18px;
+  margin-top: 6px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.altarion-chat-ward-meter-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #0369a1, #38bdf8);
+  transition: width 0.25s ease;
+}
+
+.altarion-chat-ward-meter-label {
+  position: relative;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: bold;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.altarion-arcane-armor-chat-card {
+  border-color: #9333ea;
+  border-left-color: #a855f7;
+}
+
+.altarion-arcane-armor-chat-card .altarion-ward-header {
+  color: #7e22ce;
+}
+
+.altarion-arcane-armor-btn-row {
+  display: flex;
+  gap: 6px;
+}
+
+.altarion-arcane-armor-apply-btn,
+.altarion-arcane-armor-undo-btn,
+.altarion-shielding-reapply-btn,
+.altarion-shielding-undo-btn,
+.coria-min-card-btn-primary,
+.coria-min-card-btn-secondary {
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-weight: bold;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.altarion-arcane-armor-apply-btn,
+.altarion-shielding-reapply-btn,
+.coria-min-card-btn-primary {
+  border: 1px solid #7e22ce;
+  background: linear-gradient(135deg, #9333ea, #6b21a8);
+  color: #ffffff;
+}
+
+.altarion-arcane-armor-apply-btn:hover:not(:disabled),
+.altarion-shielding-reapply-btn:hover:not(:disabled),
+.coria-min-card-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #a855f7, #7e22ce);
+}
+
+.altarion-arcane-armor-undo-btn,
+.altarion-shielding-undo-btn,
+.coria-min-card-btn-secondary {
+  border: 1px solid #475569;
+  background: linear-gradient(135deg, #475569, #334155);
+  color: #f8fafc;
+}
+
+.altarion-arcane-armor-undo-btn:hover:not(:disabled),
+.altarion-shielding-undo-btn:hover:not(:disabled),
+.coria-min-card-btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #64748b, #475569);
+}
+
+.altarion-arcane-armor-apply-btn:disabled,
+.altarion-arcane-armor-undo-btn:disabled,
+.altarion-shielding-reapply-btn:disabled,
+.altarion-shielding-undo-btn:disabled,
+.coria-min-card-btn-primary:disabled,
+.coria-min-card-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Textos coloridos com alto contraste e contorno escuro (outline) nos cards minimalistas e banners de rolagem */
+.coria-hl-success,
+.coria-hl-failure,
+.coria-hl-info,
+.coria-hl-gold,
+.altarion-aitusa-ward-chat-tag [style*="color"],
+.coria-roll-mod-banner [style*="color"] {
+  font-weight: 800 !important;
+  text-shadow:
+    -1px -1px 0 #070b14,
+    1px -1px 0 #070b14,
+    -1px 1px 0 #070b14,
+    1px 1px 0 #070b14,
+    0 1px 3px rgba(0, 0, 0, 0.9) !important;
+}
+
+.coria-hl-success {
+  color: #4ade80 !important;
+}
+
+.coria-hl-failure {
+  color: #f87171 !important;
+}
+
+.coria-hl-info {
+  color: #38bdf8 !important;
+}
+
+.coria-hl-gold {
+  color: #facc15 !important;
+}
+
+.coria-mod-orig-line {
+  font-size: 11.5px;
+  color: #e2e8f0 !important;
+  font-weight: 700;
+  margin-bottom: 3px;
+  text-shadow:
+    -1px -1px 0 #050811,
+    1px -1px 0 #050811,
+    -1px 1px 0 #050811,
+    1px 1px 0 #050811 !important;
+}
+
+.coria-mod-step-line {
+  font-size: 11.5px;
+  color: #f8fafc !important;
+  font-weight: 700;
+  line-height: 1.35;
+  text-shadow:
+    -1px -1px 0 #050811,
+    1px -1px 0 #050811,
+    -1px 1px 0 #050811,
+    1px 1px 0 #050811 !important;
+}
+
+.coria-creature-pick-row:hover {
+  border-color: #fbbf24 !important;
+  background: rgba(251, 191, 36, 0.18) !important;
+}
+
+/* Destaque para itens de classe secundária e ancestrais na lista de inventário/features */
+.dnd5e .items-list .item[data-item-secondary="true"] {
+  border-left: 3px solid #a855f7 !important;
+  background: rgba(168, 85, 247, 0.05);
+}
+
+.dnd5e .items-list .item[data-item-ancestral="true"] {
+  border-left: 3px solid #3b82f6 !important;
+  background: rgba(59, 130, 246, 0.05);
+}
+
+/* =========================================================
+   SISTEMA DA PRAGA ARCANA — CABEÇALHO DAS FICHAS & CSS CORIA
+   ========================================================= */
+
+/* 2ª Linha do Cabeçalho nas Fichas (Altarion, Flinn, Parva, Kyrion) */
+.altarion-plague-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px 0;
+  padding: 4px 8px;
+  background: linear-gradient(135deg, rgba(35, 10, 16, 0.78), rgba(18, 12, 28, 0.82));
+  border: 1px solid rgba(255, 77, 77, 0.45);
+  border-radius: 6px;
+  align-items: center;
+}
+
+.altarion-plague-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  max-height: 22px !important;
+  padding: 0 8px !important;
+  box-sizing: border-box !important;
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  font-weight: bold !important;
+  line-height: 1 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.45px !important;
+  white-space: nowrap !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35) !important;
+}
+
+.altarion-plague-badge.stage {
+  background: linear-gradient(135deg, #450a0a, #260505) !important;
+  color: #fecaca !important;
+  border: 1px solid #ef4444 !important;
+}
+
+.altarion-plague-badge.stage.is-infected {
+  background: linear-gradient(135deg, #7f1d1d, #450a0a) !important;
+  color: #ffffff !important;
+  border: 1px solid #f87171 !important;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.45) !important;
+}
+
+.altarion-plague-badge.clickable {
+  cursor: pointer !important;
+  transition: all 0.2s ease !important;
+}
+
+.altarion-plague-badge.clickable:hover {
+  filter: brightness(1.22) !important;
+  transform: translateY(-1px) scale(1.03) !important;
+  box-shadow: 0 2px 10px rgba(255, 77, 77, 0.65) !important;
+}
+
+.altarion-plague-badge.dc {
+  background: linear-gradient(135deg, #3f1d38, #1f1024) !important;
+  color: #fbcfe8 !important;
+  border: 1px solid #f472b6 !important;
+}
+
+.altarion-plague-badge.stored {
+  background: linear-gradient(135deg, #0c2d48, #07192b) !important;
+  color: #bae6fd !important;
+  border: 1px solid #38bdf8 !important;
+}
+
+.altarion-plague-badge.pact-blocked {
+  background: linear-gradient(135deg, #4a044e, #2e1065) !important;
+  color: #f5d0fe !important;
+  border: 1px solid #e879f9 !important;
+}
+
+.altarion-plague-badge.is-dormant {
+  background: linear-gradient(135deg, #1e293b, #0f172a) !important;
+  color: #cbd5e1 !important;
+  border: 1px dashed #94a3b8 !important;
+}
+
+.altarion-plague-action-btn {
+  margin-left: auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  max-height: 22px !important;
+  padding: 0 10px !important;
+  box-sizing: border-box !important;
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  font-weight: bold !important;
+  line-height: 1 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.45px !important;
+  cursor: pointer !important;
+  transition: all 0.2s ease !important;
+  white-space: nowrap !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35) !important;
+}
+
+.altarion-plague-action-btn.absorb {
+  background: linear-gradient(135deg, #0284c7, #1e3a8a) !important;
+  color: #eff6ff !important;
+  border: 1px solid #60a5fa !important;
+}
+
+.altarion-plague-action-btn.absorb:hover {
+  background: linear-gradient(135deg, #0ea5e9, #1d4ed8) !important;
+  filter: brightness(1.15) !important;
+  transform: translateY(-1px) scale(1.03) !important;
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.55) !important;
+}
+
+.altarion-plague-action-btn.feed-hunger {
+  background: linear-gradient(135deg, #6b21a8, #3b0764) !important;
+  color: #f3e8ff !important;
+  border: 1px solid #c084fc !important;
+}
+
+.altarion-plague-action-btn.feed-hunger:hover {
+  background: linear-gradient(135deg, #7e22ce, #4c1d95) !important;
+  filter: brightness(1.15) !important;
+  transform: translateY(-1px) scale(1.03) !important;
+  box-shadow: 0 2px 10px rgba(168, 85, 247, 0.6) !important;
+}
+
+/* Dialogs Gerais Coria (identidade visual do Mestre — sem backdrop-filter para 60 FPS sobre o canvas WebGL) */
+.coria-dialog {
+  background: rgba(13, 18, 28, 0.975) !important;
+  border: 1px solid rgba(100, 150, 255, 0.3) !important;
+  color: #eef !important;
+  font-family: "Inter", sans-serif;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.85) !important;
+  border-radius: 12px !important;
+}
+
+.coria-dialog .window-header {
+  flex: 0 0 42px !important;
+  min-height: 42px !important;
+  height: auto !important;
+  line-height: 1.25 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  border-bottom: 1px solid rgba(100, 150, 255, 0.2);
+  background: transparent !important;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.35rem;
+  padding: 6px 14px !important;
+  color: #eef !important;
+  overflow: visible !important;
+}
+
+.coria-dialog .window-header .window-title {
+  line-height: 1.25 !important;
+  margin: 0 !important;
+  padding: 2px 0 !important;
+}
+
+.coria-dialog .window-header .header-button,
+.coria-dialog .window-header a.header-button.close {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  line-height: 1 !important;
+  padding: 0 6px !important;
+  margin: 0 0 0 8px !important;
+  border-radius: 5px;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.coria-dialog .window-header .header-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.coria-dialog .window-content {
+  background: transparent !important;
+  color: #eef !important;
+  padding: 15px;
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.coria-dialog form.dialog-form {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: calc(84vh - 60px);
+  overflow: hidden !important;
+}
+
+.coria-dialog .dialog-content {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-right: 4px;
+}
+
+.coria-dialog .dialog-buttons {
+  flex: 0 0 auto !important;
+  margin-top: 12px;
+  display: flex;
+  gap: 10px;
+}
+
+.coria-dialog .dialog-buttons button {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: white;
+  transition: all 0.2s ease;
+  border-radius: 6px;
+  padding: 10px;
+  font-weight: bold;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.coria-dialog .dialog-buttons button:hover:not(:disabled) {
+  background: rgba(100, 150, 255, 0.2);
+  border-color: rgba(100, 150, 255, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* Caixas Temáticas Coria */
+.coria-plague-box {
+  background: linear-gradient(135deg, rgba(43, 10, 10, 0.85), rgba(26, 5, 5, 0.94));
+  border: 1px solid #ff3333;
+  box-shadow: inset 0 0 20px rgba(255, 0, 0, 0.12);
+  padding: 18px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.coria-plague-box h3 {
+  color: #ff4d4d;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.65rem;
+  margin: 0 0 10px 0;
+  text-shadow: 0 0 10px rgba(255, 0, 0, 0.3);
+  border-bottom: 1px solid rgba(255, 0, 0, 0.2);
+  padding-bottom: 8px;
+}
+
+.coria-plague-box .stats,
+.coria-plague-stats-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.coria-plague-val {
+  display: flex;
+  flex-direction: column;
+  font-size: 1.55rem;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  color: white;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 8px 16px;
+  min-width: 80px;
+  text-align: center;
+}
+
+.coria-plague-val span {
+  font-size: 0.72rem;
+  font-family: "Inter", sans-serif;
+  color: #ff9999;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  margin-bottom: 4px;
+}
+
+.coria-arcane-box {
+  background: linear-gradient(135deg, rgba(10, 27, 43, 0.85), rgba(5, 16, 26, 0.94));
+  border: 1px solid #3399ff;
+  box-shadow: inset 0 0 20px rgba(0, 150, 255, 0.12);
+  padding: 18px;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.coria-arcane-box h3 {
+  color: #66b3ff;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.65rem;
+  margin: 0 0 10px 0;
+  border-bottom: 1px solid rgba(0, 150, 255, 0.22);
+  padding-bottom: 8px;
+}
+
+.coria-shadow-box {
+  background: linear-gradient(135deg, rgba(27, 10, 43, 0.85), rgba(13, 5, 26, 0.94));
+  border: 1px solid #9933ff;
+  box-shadow: inset 0 0 20px rgba(150, 0, 255, 0.12);
+  padding: 18px;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.coria-shadow-box h3 {
+  color: #b366ff;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.65rem;
+  margin: 0 0 10px 0;
+  border-bottom: 1px solid rgba(150, 0, 255, 0.22);
+  padding-bottom: 8px;
+}
+
+.coria-pact-box {
+  background: linear-gradient(135deg, rgba(20, 5, 26, 0.85), rgba(10, 0, 15, 0.94));
+  border: 1px solid #ff33cc;
+  box-shadow: inset 0 0 20px rgba(255, 51, 204, 0.12);
+  padding: 18px;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.coria-pact-box h3 {
+  color: #ff66d9;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.65rem;
+  margin: 0 0 10px 0;
+  border-bottom: 1px solid rgba(255, 51, 204, 0.22);
+  padding-bottom: 8px;
+}
+
+/* Botões Temáticos Coria */
+.btn-plague {
+  border-color: #ff3333 !important;
+  color: #ff9999 !important;
+}
+.btn-plague:hover:not(:disabled) {
+  background: rgba(255, 0, 0, 0.15) !important;
+  box-shadow: 0 0 15px rgba(255, 0, 0, 0.4);
+}
+
+.btn-arcane {
+  border-color: #3399ff !important;
+  color: #99ccff !important;
+}
+.btn-arcane:hover:not(:disabled) {
+  background: rgba(0, 150, 255, 0.15) !important;
+  box-shadow: 0 0 15px rgba(0, 150, 255, 0.4);
+}
+
+.btn-shadow {
+  border-color: #9933ff !important;
+  color: #cc99ff !important;
+}
+.btn-shadow:hover:not(:disabled) {
+  background: rgba(150, 0, 255, 0.15) !important;
+  box-shadow: 0 0 15px rgba(150, 0, 255, 0.4);
+}
+
+.btn-pact {
+  border-color: #ff33cc !important;
+  color: #ff99eb !important;
+}
+.btn-pact:hover:not(:disabled) {
+  background: rgba(255, 51, 204, 0.15) !important;
+  box-shadow: 0 0 15px rgba(255, 51, 204, 0.4);
+}
+
+/* Checkboxes Customizados Coria */
+.coria-checkbox-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: all 0.2s ease;
+}
+
+.coria-checkbox-wrapper:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.coria-checkbox-wrapper input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #ff4d4d;
+  cursor: pointer;
+}
+
+.coria-checkbox-wrapper span {
+  font-size: 0.9rem;
+  color: #eee;
+}
+
+/* Cartões de Chat Coria */
+.coria-chat-card {
+  background: rgba(15, 20, 30, 0.95);
+  border-radius: 8px;
+  overflow: hidden;
+  font-family: "Inter", sans-serif;
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.coria-chat-header {
+  padding: 10px 15px;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: bold;
+  text-align: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.coria-chat-body {
+  padding: 14px;
+  text-align: center;
+  color: #ddd;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.coria-chat-body strong {
+  color: white;
+}
+
+.coria-chat-footer {
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.35);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 0.8rem;
+  color: #bbb;
+  text-align: left;
+}
+
+.chat-success .coria-chat-header {
+  background: linear-gradient(90deg, transparent, rgba(50, 200, 50, 0.3), transparent);
+  color: #55ff55;
+  border-bottom-color: rgba(50, 200, 50, 0.5);
+}
+
+.chat-failure .coria-chat-header {
+  background: linear-gradient(90deg, transparent, rgba(200, 50, 50, 0.3), transparent);
+  color: #ff5555;
+  border-bottom-color: rgba(200, 50, 50, 0.5);
+}
+
+.chat-arcane .coria-chat-header {
+  background: linear-gradient(90deg, transparent, rgba(50, 150, 255, 0.3), transparent);
+  color: #55aaff;
+  border-bottom-color: rgba(50, 150, 255, 0.5);
+}
+
+.chat-shadow .coria-chat-header {
+  background: linear-gradient(90deg, transparent, rgba(150, 50, 255, 0.3), transparent);
+  color: #aa55ff;
+  border-bottom-color: rgba(150, 50, 255, 0.5);
+}
+
+.coria-kyrion-wis-save-btn {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(27, 10, 43, 0.9);
+  border: 1px solid #9933ff;
+  color: #e9d5ff;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.coria-kyrion-wis-save-btn:hover {
+  background: rgba(153, 51, 255, 0.25);
+  box-shadow: 0 0 12px rgba(153, 51, 255, 0.5);
+}
+
+/* Kyrion: Janela "Alimentar a Fome" */
+.coria-feed-plus-btn {
+  width: 64px;
+  height: 64px;
+  margin: 6px auto 12px auto;
+  border-radius: 12px;
+  background: rgba(153, 51, 255, 0.16);
+  border: 2px dashed #b366ff;
+  color: #e9d5ff;
+  font-size: 2.2rem;
+  font-weight: bold;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.coria-feed-plus-btn:hover {
+  background: rgba(153, 51, 255, 0.32);
+  border-style: solid;
+  transform: scale(1.06);
+  box-shadow: 0 0 16px rgba(153, 51, 255, 0.55);
+}
+
+.coria-feed-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin: 8px 0 12px 0;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(153, 51, 255, 0.35);
+  border-radius: 8px;
+  text-align: left;
+}
+
+.coria-feed-empty {
+  color: #cbd5e1;
+  font-size: 0.88rem;
+  text-align: center;
+  margin: 8px 0;
+}
+
+.coria-feed-item-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.coria-feed-item-option:hover,
+.coria-feed-item-option.is-selected {
+  background: rgba(153, 51, 255, 0.22);
+  border-color: #b366ff;
+}
+
+.coria-feed-item-option img {
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  object-fit: cover;
+}
+
+.coria-feed-item-meta {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  font-size: 0.86rem;
+}
+
+.coria-feed-item-badge {
+  font-weight: bold;
+  font-size: 0.82rem;
+  color: #e9d5ff;
+  background: rgba(0, 0, 0, 0.45);
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(179, 102, 255, 0.4);
+}
+
+.coria-feed-selected-panel {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(179, 102, 255, 0.5);
+}
+
+.coria-feed-selected-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.coria-feed-selected-item img {
+  width: 42px;
+  height: 42px;
+  border-radius: 6px;
+  border: 1px solid #c084fc;
+}
+
+.coria-feed-selected-name {
+  font-size: 1.05rem;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.coria-feed-selected-effect {
+  font-size: 0.88rem;
+  line-height: 1.4;
+  color: #e2e8f0;
+  margin: 0;
+}
+
+/* Modal de Informações Gerais + Específicas da Praga */
+.coria-plague-info-modal p {
+  margin: 0 0 8px 0;
+  line-height: 1.45;
+  font-size: 0.9rem;
+}
+
+.coria-info-section-title {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.35rem;
+  color: #ff8080;
+  margin: 14px 0 8px 0;
+  border-bottom: 1px solid rgba(255, 80, 80, 0.3);
+  padding-bottom: 4px;
+}
+
+.coria-info-stages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coria-info-stage-card {
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.coria-info-stage-card.is-active {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(60, 12, 12, 0.48);
+}
+
+.coria-info-stage-card.is-current {
+  border-color: #ff4d4d;
+  box-shadow: 0 0 12px rgba(255, 77, 77, 0.28);
+}
+
+.coria-info-stage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: bold;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+.coria-stage-pill {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+
+.coria-stage-pill.active {
+  background: rgba(239, 68, 68, 0.25);
+  border: 1px solid #f87171;
+  color: #fecaca;
+}
+
+.coria-stage-pill.current {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.coria-info-stage-flavor {
+  font-style: italic;
+  color: #cbd5e1;
+  font-size: 0.84rem !important;
+}
+
+.coria-info-stage-card ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+  font-size: 0.86rem;
+  color: #f1f5f9;
+}
+
+/* Altarion: "Dispersão Contagiosa" na Janela de Rolagem de Dano */
+.altarion-contagious-dispersion-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(135deg, rgba(10, 27, 43, 0.32), rgba(43, 10, 20, 0.28));
+}
+
+.altarion-contagious-dispersion-box legend {
+  font-weight: bold;
+  font-size: 12px;
+  padding: 0 6px;
+  color: #38bdf8;
+}
+
+.coria-dispersion-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.coria-dispersion-label.is-disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.coria-dispersion-label input[type="checkbox"] {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: #38bdf8;
+}
+
+.coria-dispersion-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.coria-dispersion-text span {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+/* Botão Flutuante Global do Mestre (#coria-plague-floating-btn) & Painel GM */
+#coria-plague-floating-btn {
+  position: fixed;
+  bottom: 276px;
+  left: 15px;
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, rgba(43, 10, 10, 0.92), rgba(26, 5, 5, 1));
+  border: 2px solid #ff3333;
+  border-radius: 50%;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2147483640;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#coria-plague-floating-btn i {
+  color: #ff6666;
+  font-size: 26px;
+}
+
+#coria-plague-floating-btn:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 25px rgba(255, 50, 50, 1);
+}
+
+/* Botão Flutuante Global do Mestre (#coria-echoes-floating-btn) — Essence Harvest / Arcane Echoes */
+#coria-echoes-floating-btn {
+  position: fixed;
+  bottom: 338px;
+  left: 15px;
+  width: 50px;
+  height: 50px;
+  background: linear-gradient(135deg, rgba(30, 16, 66, 0.94), rgba(15, 10, 38, 1));
+  border: 2px solid #a78bfa;
+  border-radius: 50%;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6), 0 0 10px rgba(139, 92, 246, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2147483640;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#coria-echoes-floating-btn i {
+  color: #ddd6fe;
+  font-size: 24px;
+}
+
+#coria-echoes-floating-btn:hover {
+  transform: scale(1.1);
+  box-shadow: 0 0 24px rgba(167, 139, 250, 0.95);
+}
+
+.coria-gm-actor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coria-gm-actor-row {
+  background: rgba(0, 0, 0, 0.52);
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 51, 51, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coria-gm-actor-ident {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.coria-gm-actor-ident img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #ff9999;
+  object-fit: cover;
+}
+
+.coria-gm-actor-ident div {
+  display: flex;
+  flex-direction: column;
+}
+
+.coria-gm-actor-ident strong {
+  color: #ffffff;
+  font-size: 0.95rem;
+}
+
+.coria-gm-actor-ident small {
+  color: #fca5a5;
+  font-size: 0.75rem;
+}
+
+.coria-gm-actor-inputs {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.coria-gm-actor-inputs > div {
+  text-align: center;
+}
+
+.coria-gm-actor-inputs span {
+  display: block;
+  font-size: 0.68rem;
+  color: #ff9999;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.coria-gm-actor-inputs input[type="number"] {
+  width: 52px;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.85);
+  color: #ffffff;
+  border: 1px solid #ff3333;
+  border-radius: 4px;
+  padding: 3px;
+}
+
+.coria-gm-test-btn {
+  height: 28px;
+  width: 32px;
+  border-radius: 5px;
+  background: rgba(255, 51, 51, 0.15);
+  border: 1px solid #ff3333;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+

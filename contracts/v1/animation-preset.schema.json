@@ -92,6 +92,7 @@
         "rotation": { "type": "number", "minimum": -360, "maximum": 360 },
         "loop": { "type": "boolean" },
         "followTarget": { "type": "boolean" },
+        "applyToAffectedTokens": { "type": "boolean" },
         "applyToAllAffected": { "type": "boolean" },
         "belowTokens": { "type": "boolean" }
       }

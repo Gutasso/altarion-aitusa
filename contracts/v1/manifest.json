@@ -6,8 +6,8 @@
   ],
   "files": {
     "animation-preset.schema.json": {
-      "sha256": "04e33abc1b099b21ea7f21da2ed7b4b14985cecbd1e20677452f0e87062ce690",
-      "bytes": 7483
+      "sha256": "8e5738cf019b4550e0388a6e08998fa40a4e20b04801290bffa829e56843471f",
+      "bytes": 7539
     },
     "capabilities-manifest.schema.json": {
       "sha256": "91ed7ad064dda04d634dce8b6e350fd757e4d0ccba8b10d50c641f4d6a98d0df",

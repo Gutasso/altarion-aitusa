@@ -1,0 +1,670 @@
+/* ============================================================================
+ * FLINN: Botão Flutuante de Cena "Flinn's Portent Rolls" & Janela Sépia de d20
+ * ============================================================================ */
+
+#flinn-portent-floating-btn {
+  position: fixed;
+  bottom: 220px;
+  left: 15px;
+  height: 44px;
+  padding: 0 12px;
+  background: linear-gradient(135deg, #f3e5c8, #dfc89e);
+  border: 2px solid #6b4226;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 10px rgba(180, 130, 70, 0.45);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  z-index: 2147483640;
+  color: #3b2314;
+  font-size: 12.5px;
+  font-weight: 800;
+  transition: padding 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+}
+
+#flinn-portent-floating-btn i {
+  color: #5c3317;
+  font-size: 18px;
+}
+
+#flinn-portent-floating-btn .flinn-portent-btn-label {
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  margin: 0;
+  transition: max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, margin 0.22s ease;
+}
+
+#flinn-portent-floating-btn:hover {
+  padding: 0 14px;
+  box-shadow: 0 0 20px rgba(217, 119, 6, 0.75);
+}
+
+#flinn-portent-floating-btn:hover .flinn-portent-btn-label {
+  max-width: 185px;
+  opacity: 1;
+  margin: 0 3px;
+}
+
+#flinn-portent-floating-btn .flinn-portent-btn-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: #4a2e1b;
+  border: 1px solid #8b5a2b;
+  color: #f7ebd4;
+}
+
+/* Paleta Sépia Claro com Letras e Dados em Marrom Escuro */
+.coria-dialog.flinn-portent-dialog {
+  background: linear-gradient(135deg, #f6ecd9 0%, #ead8b8 100%) !important;
+  border: 2px solid #7c4d25 !important;
+  color: #3b2314 !important;
+  box-shadow: 0 12px 36px rgba(35, 20, 8, 0.75) !important;
+}
+
+.coria-dialog.flinn-portent-dialog .window-header {
+  background: linear-gradient(90deg, rgba(124, 77, 37, 0.18), rgba(124, 77, 37, 0.08)) !important;
+  border-bottom: 1px solid rgba(124, 77, 37, 0.4) !important;
+  color: #3b2314 !important;
+}
+
+.coria-dialog.flinn-portent-dialog .window-header .window-title,
+.coria-dialog.flinn-portent-dialog .window-header .header-button,
+.coria-dialog.flinn-portent-dialog .window-header .header-control,
+.coria-dialog.flinn-portent-dialog .window-header button[data-action="close"],
+.coria-dialog.flinn-portent-dialog .window-header button {
+  color: #3b2314 !important;
+  font-weight: 800 !important;
+}
+
+.coria-dialog.flinn-portent-dialog .window-content {
+  background: transparent !important;
+  color: #3b2314 !important;
+  padding: 14px !important;
+}
+
+.coria-dialog.flinn-portent-dialog .dialog-buttons button {
+  background: linear-gradient(135deg, #e5cfa8, #d5b887) !important;
+  border: 1.5px solid #7c4d25 !important;
+  color: #3b2314 !important;
+  font-weight: 800 !important;
+}
+
+.coria-dialog.flinn-portent-dialog .dialog-buttons button:hover {
+  background: linear-gradient(135deg, #dcc090, #caa66e) !important;
+  box-shadow: 0 3px 10px rgba(74, 46, 27, 0.3) !important;
+}
+
+.flinn-portent-modal-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.flinn-portent-prompt-banner {
+  background: rgba(234, 212, 173, 0.9);
+  border: 1.5px solid #8b5a2b;
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: #3b2314;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: inset 0 0 10px rgba(139, 90, 43, 0.15);
+}
+
+/* Layout Principal: Legenda à Esquerda + Dados Lado a Lado Centralizados à Direita */
+.flinn-portent-main-layout {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  gap: 16px !important;
+  background: rgba(242, 228, 201, 0.75);
+  border: 1.5px solid rgba(124, 77, 37, 0.45);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.flinn-portent-legend {
+  flex: 0 0 220px !important;
+  width: 220px !important;
+  background: rgba(230, 211, 177, 0.85);
+  border: 1px solid rgba(124, 77, 37, 0.4);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #3b2314;
+}
+
+.flinn-portent-legend h4 {
+  margin: 0 0 2px 0;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #4a2e1b;
+  border-bottom: 1px solid rgba(124, 77, 37, 0.35);
+  padding-bottom: 5px;
+}
+
+.flinn-portent-legend-item {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+/* Caixas de cores visíveis na legenda */
+.flinn-portent-color-box {
+  display: inline-block !important;
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+  border-radius: 4px !important;
+  flex: 0 0 18px !important;
+}
+
+.flinn-portent-color-box.is-green {
+  background: #22c55e !important;
+  border: 1.5px solid #14532d !important;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.85) !important;
+}
+
+.flinn-portent-color-box.is-red {
+  background: #ef4444 !important;
+  border: 1.5px solid #7f1d1d !important;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.85) !important;
+}
+
+.flinn-portent-color-box.is-yellow {
+  background: #eab308 !important;
+  border: 1.5px solid #713f12 !important;
+  box-shadow: 0 0 8px rgba(234, 179, 8, 0.85) !important;
+}
+
+.flinn-portent-legend-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  font-size: 12px;
+  color: #3b2314;
+}
+
+.flinn-portent-legend-text strong {
+  color: #2b180d;
+  font-size: 12.5px;
+}
+
+.flinn-portent-legend-text span {
+  color: #5c3a21;
+  font-size: 11.5px;
+}
+
+.flinn-portent-legend-note {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(124, 77, 37, 0.35);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #4a2e1b;
+}
+
+/* Palco Central à direita da legenda: Dados um ao lado do outro e centralizados */
+.flinn-portent-center-stage {
+  flex: 1 1 auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 190px;
+  padding: 10px;
+}
+
+.flinn-portent-dice-row {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 28px !important;
+  flex-wrap: wrap !important;
+  width: 100%;
+}
+
+.flinn-portent-die-card {
+  width: 136px;
+  height: 156px;
+  border-radius: 14px;
+  background: radial-gradient(circle at center, #fbf4e6 0%, #e7d4b2 100%);
+  border: 2.5px solid #8b5a2b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+  user-select: none;
+  position: relative;
+}
+
+.flinn-portent-die-card:hover {
+  transform: scale(1.12);
+}
+
+.flinn-portent-die-card.is-selectable {
+  cursor: pointer;
+}
+
+/* Ícone do d20 4x maior (64px) em marrom escuro com brilho colorido intenso */
+.flinn-portent-die-emblem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 86px;
+  height: 86px;
+}
+
+.flinn-portent-die-emblem i {
+  font-size: 64px !important;
+  line-height: 1 !important;
+  color: #3b2314 !important;
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+/* Brilho Verde (Maior valor) */
+.flinn-portent-die-card.is-green {
+  border-color: #16a34a !important;
+  background: radial-gradient(circle at center, rgba(74, 222, 128, 0.42) 0%, rgba(246, 236, 217, 0.95) 72%) !important;
+  box-shadow: 0 0 22px rgba(22, 163, 74, 0.65), inset 0 0 18px rgba(34, 197, 94, 0.38) !important;
+}
+
+.flinn-portent-die-card.is-green .flinn-portent-die-emblem i {
+  color: #2d1a0e !important;
+  filter: drop-shadow(0 0 8px #22c55e) drop-shadow(0 0 16px rgba(22, 163, 74, 0.95)) !important;
+}
+
+/* Brilho Vermelho (Menor valor) */
+.flinn-portent-die-card.is-red {
+  border-color: #dc2626 !important;
+  background: radial-gradient(circle at center, rgba(248, 113, 113, 0.42) 0%, rgba(246, 236, 217, 0.95) 72%) !important;
+  box-shadow: 0 0 22px rgba(220, 38, 38, 0.65), inset 0 0 18px rgba(239, 68, 68, 0.38) !important;
+}
+
+.flinn-portent-die-card.is-red .flinn-portent-die-emblem i {
+  color: #2d1a0e !important;
+  filter: drop-shadow(0 0 8px #ef4444) drop-shadow(0 0 16px rgba(220, 38, 38, 0.95)) !important;
+}
+
+/* Brilho Amarelo (Valor intermediário / igual) */
+.flinn-portent-die-card.is-yellow {
+  border-color: #d97706 !important;
+  background: radial-gradient(circle at center, rgba(250, 204, 21, 0.48) 0%, rgba(246, 236, 217, 0.95) 72%) !important;
+  box-shadow: 0 0 22px rgba(234, 179, 8, 0.7), inset 0 0 18px rgba(250, 204, 21, 0.42) !important;
+}
+
+.flinn-portent-die-card.is-yellow .flinn-portent-die-emblem i {
+  color: #2d1a0e !important;
+  filter: drop-shadow(0 0 8px #facc15) drop-shadow(0 0 16px rgba(217, 119, 6, 0.95)) !important;
+}
+
+.flinn-portent-die-number {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f6ecd9;
+  border: 2px solid #3b2314;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 900;
+  color: #2b180d;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.flinn-portent-die-caption {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #3b2314;
+}
+
+.flinn-portent-empty {
+  text-align: center;
+  color: #4a2e1b;
+  padding: 20px;
+}
+
+.flinn-portent-empty i {
+  font-size: 38px;
+  color: #7c4d25;
+  margin-bottom: 6px;
+}
+
+/* ============================================================================
+ * REAÇÕES DE D20 & DANO NO CHAT — ALTO CONTRASTE, FUNDO ESCURO, CONTORNO NA FONTE & QUEBRA DE LINHA
+ * ============================================================================ */
+
+.coria-d20-reactions-bar,
+.coria-damage-reactions-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(56, 189, 248, 0.4);
+}
+
+.coria-d20-react-btn,
+.coria-dmg-react-btn,
+.coria-paths-choice-btn,
+.altarion-arcane-armor-btn-row button {
+  white-space: normal !important;
+  word-wrap: break-word !important;
+  overflow-wrap: break-word !important;
+  height: auto !important;
+  min-height: 28px !important;
+  line-height: 1.25 !important;
+  text-align: center !important;
+  padding: 6px 10px !important;
+  border-radius: 5px !important;
+  font-size: 0.78rem !important;
+  font-weight: 800 !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+  text-shadow:
+    -1px -1px 0 #000000,
+    1px -1px 0 #000000,
+    -1px 1px 0 #000000,
+    1px 1px 0 #000000,
+    0 2px 4px rgba(0, 0, 0, 0.95) !important;
+}
+
+.coria-d20-react-btn,
+.coria-dmg-react-btn {
+  width: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  background: linear-gradient(135deg, #070d19 0%, #111c33 100%) !important;
+  border: 1.5px solid #38bdf8 !important;
+  color: #7dd3fc !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65), inset 0 0 8px rgba(56, 189, 248, 0.18) !important;
+}
+
+.coria-d20-react-btn.btn-arcane,
+.coria-dmg-react-btn.btn-arcane {
+  background: linear-gradient(135deg, #061224 0%, #0f2544 100%) !important;
+  border: 1.5px solid #38bdf8 !important;
+  color: #7dd3fc !important;
+}
+
+.coria-d20-react-btn.btn-cleric-gold,
+.coria-dmg-react-btn.btn-cleric-gold {
+  background: linear-gradient(135deg, #1c1304 0%, #362306 100%) !important;
+  border: 1.5px solid #facc15 !important;
+  color: #fde047 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7), inset 0 0 8px rgba(250, 204, 21, 0.22) !important;
+}
+
+.coria-d20-react-btn.btn-pact,
+.coria-dmg-react-btn.btn-pact {
+  background: linear-gradient(135deg, #1f0826 0%, #3b0f47 100%) !important;
+  border: 1.5px solid #e879f9 !important;
+  color: #f5d0fe !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7), inset 0 0 8px rgba(232, 121, 249, 0.22) !important;
+}
+
+.coria-d20-react-btn.btn-shadow,
+.coria-dmg-react-btn.btn-shadow {
+  background: linear-gradient(135deg, #17082a 0%, #2b104d 100%) !important;
+  border: 1.5px solid #c084fc !important;
+  color: #e9d5ff !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7), inset 0 0 8px rgba(192, 132, 252, 0.22) !important;
+}
+
+.coria-d20-react-btn i,
+.coria-dmg-react-btn i {
+  color: inherit !important;
+}
+
+.coria-d20-react-btn:hover,
+.coria-dmg-react-btn:hover {
+  transform: translateY(-1px) !important;
+  filter: brightness(1.18) !important;
+}
+
+/* ============================================================================
+ * UNIVERSAL SPELLBOOK CLASS HIGHLIGHTING (Altarion, Aitusa, Parva, Kyrion & Custom Flinn Colors)
+ * ============================================================================ */
+
+/* Primary Class Spells (Altarion Dragon Rider Ancestral Magic, Aitusa Dragon Companion, Parva Warlock) */
+.tidy-table-row[data-coria-spell-tier="primary"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-spell-tier="primary"],
+.tidy5e-sheet.quadrone .tidy-table-row.prepared[data-coria-spell-tier="primary"],
+.tidy5e-sheet.quadrone .tidy-table-row.always[data-coria-spell-tier="primary"],
+[data-coria-spell-tier="primary"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-prim-c1, #3b82f6) !important;
+  background: var(--coria-prim-row-bg, linear-gradient(90deg, rgba(59, 130, 246, 0.28) 0%, rgba(59, 130, 246, 0.08) 100%)) !important;
+}
+
+[data-coria-spell-tier="primary"] .cell-name,
+[data-coria-spell-tier="primary"] .item-name .title {
+  color: var(--coria-prim-text, #dbeafe) !important;
+}
+
+/* Secondary Class Spells (Altarion Wizard, Parva Sorcerer/Divine Soul, Kyrion Warlock) */
+.tidy-table-row[data-coria-spell-tier="secondary"],
+.tidy5e-sheet.quadrone .tidy-table-row[data-coria-spell-tier="secondary"],
+.tidy5e-sheet.quadrone .tidy-table-row.prepared[data-coria-spell-tier="secondary"],
+.tidy5e-sheet.quadrone .tidy-table-row.always[data-coria-spell-tier="secondary"],
+[data-coria-spell-tier="secondary"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-sec-c1, #a855f7) !important;
+  background: var(--coria-sec-row-bg, linear-gradient(90deg, rgba(168, 85, 247, 0.28) 0%, rgba(168, 85, 247, 0.08) 100%)) !important;
+}
+
+[data-coria-spell-tier="secondary"] .cell-name,
+[data-coria-spell-tier="secondary"] .item-name .title {
+  color: var(--coria-sec-text, #f3e8ff) !important;
+}
+
+/* Prepared Spell Icon Class Highlighting (Altarion, Aitusa, Parva, Kyrion) */
+[data-coria-prep-tier="primary"][data-coria-prep-state="unprepared"],
+[data-coria-prep-tier="primary"][data-coria-prep-state="unprepared"] i {
+  color: var(--coria-prim-text, rgba(147, 197, 253, 0.5)) !important;
+  opacity: 0.55 !important;
+}
+
+[data-coria-prep-tier="primary"][data-coria-prep-state="prepared"],
+[data-coria-prep-tier="primary"][data-coria-prep-state="prepared"] i,
+[data-coria-spell-tier="primary"][data-coria-spell-prepared="true"] .item-control[data-action="prepare"],
+[data-coria-spell-tier="primary"][data-coria-spell-prepared="true"] [data-action="prepare"] i,
+[data-coria-spell-tier="primary"][data-coria-spell-prepared="true"] i.spell-row-icon {
+  color: var(--coria-prim-c1, #3b82f6) !important;
+  opacity: 1 !important;
+  text-shadow: 0 0 6px var(--coria-prim-c1, rgba(59, 130, 246, 0.85));
+}
+
+[data-coria-prep-tier="secondary"][data-coria-prep-state="unprepared"],
+[data-coria-prep-tier="secondary"][data-coria-prep-state="unprepared"] i {
+  color: var(--coria-sec-text, rgba(216, 180, 254, 0.5)) !important;
+  opacity: 0.55 !important;
+}
+
+[data-coria-prep-tier="secondary"][data-coria-prep-state="prepared"],
+[data-coria-prep-tier="secondary"][data-coria-prep-state="prepared"] i,
+[data-coria-spell-tier="secondary"][data-coria-spell-prepared="true"] .item-control[data-action="prepare"],
+[data-coria-spell-tier="secondary"][data-coria-spell-prepared="true"] [data-action="prepare"] i,
+[data-coria-spell-tier="secondary"][data-coria-spell-prepared="true"] i.spell-row-icon {
+  color: var(--coria-sec-c1, #a855f7) !important;
+  opacity: 1 !important;
+  text-shadow: 0 0 6px var(--coria-sec-c1, rgba(168, 85, 247, 0.85));
+}
+
+.coria-spell-class-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 7px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  line-height: 1.35;
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.coria-spell-class-pill:hover {
+  transform: scale(1.05);
+  filter: brightness(1.15);
+}
+
+.coria-spell-class-pill.is-primary {
+  background: var(--coria-prim-pill-bg, rgba(30, 58, 138, 0.75)) !important;
+  border: 1px solid var(--coria-prim-c1, #60a5fa) !important;
+  border-right-color: var(--coria-prim-c2, #60a5fa) !important;
+  color: var(--coria-prim-text, #eff6ff) !important;
+}
+
+.coria-spell-class-pill.is-secondary {
+  background: var(--coria-sec-pill-bg, rgba(88, 28, 135, 0.75)) !important;
+  border: 1px solid var(--coria-sec-c1, #c084fc) !important;
+  border-right-color: var(--coria-sec-c2, #c084fc) !important;
+  color: var(--coria-sec-text, #f3e8ff) !important;
+}
+
+/* When Flinn's Primary (Wizard) or Secondary (Cleric) header indicator color is customized, sync his Spellbook too */
+[data-coria-custom-prim-color] .tidy-table-row[data-flinn-spell-class="wizard"],
+[data-coria-custom-prim-color] [data-flinn-spell-class="wizard"]:not(.tidy-table-row-container) {
+  border-left: 3px solid var(--coria-prim-c1, #38bdf8) !important;
+  background: var(--coria-prim-row-bg-unprep) !important;
+}
+
+[data-coria-custom-prim-color] .tidy-table-row[data-flinn-spell-class="wizard"][data-flinn-spell-prepared="true"],
+[data-coria-custom-prim-color] [data-flinn-spell-class="wizard"][data-flinn-spell-prepared="true"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-prim-c1, #38bdf8) !important;
+  background: var(--coria-prim-row-bg) !important;
+}
+
+[data-coria-custom-prim-color] .flinn-spell-class-pill.is-wizard {
+  background: var(--coria-prim-pill-bg) !important;
+  border-color: var(--coria-prim-c1) !important;
+  border-right-color: var(--coria-prim-c2) !important;
+  color: var(--coria-prim-text) !important;
+}
+
+[data-coria-custom-sec-color] .tidy-table-row[data-flinn-spell-class="cleric"],
+[data-coria-custom-sec-color] [data-flinn-spell-class="cleric"]:not(.tidy-table-row-container) {
+  border-left: 3px solid var(--coria-sec-c1, #facc15) !important;
+  background: var(--coria-sec-row-bg-unprep) !important;
+}
+
+[data-coria-custom-sec-color] .tidy-table-row[data-flinn-spell-class="cleric"][data-flinn-spell-prepared="true"],
+[data-coria-custom-sec-color] [data-flinn-spell-class="cleric"][data-flinn-spell-prepared="true"]:not(.tidy-table-row-container) {
+  border-left: 4px solid var(--coria-sec-c1, #facc15) !important;
+  background: var(--coria-sec-row-bg) !important;
+}
+
+[data-coria-custom-sec-color] .flinn-spell-class-pill.is-cleric {
+  background: var(--coria-sec-pill-bg) !important;
+  border-color: var(--coria-sec-c1) !important;
+  border-right-color: var(--coria-sec-c2) !important;
+  color: var(--coria-sec-text) !important;
+}
+
+/* ============================================================================
+ * SUMMON ATTACK DAMAGE BREAKDOWN (Spiritual Weapon & Tentacle of the Deeps)
+ * Crisp dark font with zero text-shadow/outline for maximum legibility
+ * ============================================================================ */
+.coria-summon-roll-breakdown,
+.altarion-aitusa-ward-chat-tag .coria-summon-roll-breakdown {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #111827 !important;
+  text-shadow: none !important;
+  -webkit-text-stroke: 0 !important;
+}
+
+.coria-summon-roll-breakdown code,
+.altarion-aitusa-ward-chat-tag .coria-summon-roll-breakdown code {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.1) !important;
+  border: 1px solid rgba(15, 23, 42, 0.22) !important;
+  color: #0f172a !important;
+  font-weight: 700 !important;
+  font-size: 0.78rem;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  box-sizing: border-box;
+  line-height: 1.35;
+  text-shadow: none !important;
+  -webkit-text-stroke: 0 !important;
+}
+
+.coria-summon-roll-breakdown .coria-summon-dmg-val {
+  color: #0f172a !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+  -webkit-text-stroke: 0 !important;
+}
+
+/* ============================================================================
+ * DUAL RACES & DUAL CREATURE TYPES IN TIDY5E CHARACTER TAB (Kyrion, Flinn, Parva)
+ * ============================================================================ */
+.coria-dual-race-entry .coria-dual-race-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+[data-coria-dual-ctype="true"] > a[data-config="creatureType"] {
+  display: none !important;
+}
+
+.coria-dual-ctype-display {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+
+.coria-dual-ctype-stack {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.coria-dual-ctype-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coria-dual-ctype-sep {
+  opacity: 0.65;
+  margin-right: 2px;
+}
+

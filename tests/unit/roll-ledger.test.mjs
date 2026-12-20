@@ -45,8 +45,15 @@ test("CoriaRollLedger._computeDeathSaveDelta handles nat 20, nat 1, success, and
   assert.deepEqual(CoriaRollLedger._computeDeathSaveDelta(7, 7), { successes: 0, failures: 1, heal1Hp: false });
 });
 
-test("Attack cards in roll-ledger.js never expose raw enemy AC numbers to players", () => {
-  const src = fs.readFileSync(path.join(ROOT, "scripts", "roll-ledger.js"), "utf8");
-  // Regression guard: ensure no template string interpolates `vs CA ${...}` or `AC ${targetAc}` into player-facing HTML
-  assert.doesNotMatch(src, /vs\s+(?:CA|AC)\s*\$\{/i, "Attack roll banners must never render enemy AC values");
+test("Attack cards in roll-ledger modules never expose raw enemy AC numbers to players", () => {
+  const targets = [
+    path.join(ROOT, "scripts", "roll-ledger.js"),
+    path.join(ROOT, "scripts", "roll-ledger", "roll-interventions.js"),
+    path.join(ROOT, "scripts", "roll-ledger", "damage-reactions.js"),
+    path.join(ROOT, "scripts", "roll-ledger", "damage-layers-and-undo.js")
+  ];
+  for (const f of targets) {
+    const src = fs.readFileSync(f, "utf8");
+    assert.doesNotMatch(src, /vs\s+(?:CA|AC)\s*\$\{/i, `Attack roll banners in ${path.basename(f)} must never render enemy AC values`);
+  }
 });

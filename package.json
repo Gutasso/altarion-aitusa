@@ -9,10 +9,11 @@
   },
   "scripts": {
     "validate:esm": "node --experimental-vm-modules scripts/ci/validate-esm.mjs",
-    "validate:css": "node scripts/ci/validate-css.mjs",
+    "build:css": "node scripts/ci/build-css.mjs",
+    "validate:css": "node scripts/ci/validate-css.mjs && node scripts/ci/build-css.mjs --check",
     "validate:json": "node scripts/ci/validate-json-and-assets.mjs",
     "generate:repo-map": "node scripts/ci/generate-repo-map.mjs",
     "test:unit": "node --test tests/unit/*.test.mjs",
-    "ci:all": "node --experimental-vm-modules scripts/ci/validate-esm.mjs && node scripts/ci/validate-css.mjs && node scripts/ci/validate-json-and-assets.mjs && node --test tests/unit/*.test.mjs"
+    "ci:all": "node --experimental-vm-modules scripts/ci/validate-esm.mjs && node scripts/ci/validate-css.mjs && node scripts/ci/build-css.mjs --check && node scripts/ci/validate-json-and-assets.mjs && node --test tests/unit/*.test.mjs"
   }
 }
