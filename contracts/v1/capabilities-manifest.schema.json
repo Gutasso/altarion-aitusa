@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coriaworkshop.com/contracts/v1/capabilities-manifest.schema.json",
+  "title": "Coria Campaign Capabilities Manifest Schema v1",
+  "description": "Compact CI-generated summary of module capabilities, characters, VFX styles, and campaign invariants injected into the Layer 1 conversational agent prompt cache.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generatedAt",
+    "moduleVersion",
+    "patchId",
+    "foundryCompatibility",
+    "characters",
+    "globalInvariants",
+    "vfxCapabilities",
+    "knownLimitations"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0.0" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "moduleVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?$" },
+    "patchId": { "type": "string", "pattern": "^Altarion-aitusa_Patch_[0-9]{6}(_[0-9]+)?$" },
+    "foundryCompatibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["foundryVersion", "dnd5eRange"],
+      "properties": {
+        "foundryVersion": { "type": "string" },
+        "dnd5eRange": { "type": "string" }
+      }
+    },
+    "characters": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "displayName", "primaryClass", "secondaryClass", "races", "automatedSystems"],
+        "properties": {
+          "key": { "type": "string", "enum": ["altarion", "aitusa", "flinn", "parva", "kyrion"] },
+          "displayName": { "type": "string" },
+          "primaryClass": { "type": "string" },
+          "secondaryClass": { "type": ["string", "null"] },
+          "races": { "type": "array", "items": { "type": "string" } },
+          "automatedSystems": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "globalInvariants": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" }
+    },
+    "vfxCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auraStyles", "supportsCustomArtGeneration", "supportsMultiClipSequence", "supportsRandomPool", "supportsFollowTarget", "supportsApplyToAllAffected"],
+      "properties": {
+        "auraStyles": { "type": "array", "items": { "type": "string" } },
+        "supportsCustomArtGeneration": { "type": "boolean" },
+        "supportsMultiClipSequence": { "type": "boolean" },
+        "supportsRandomPool": { "type": "boolean" },
+        "supportsFollowTarget": { "type": "boolean" },
+        "supportsApplyToAllAffected": { "type": "boolean" }
+      }
+    },
+    "knownLimitations": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

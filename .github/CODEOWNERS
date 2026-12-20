@@ -1,0 +1,4 @@
+# Security-sensitive governance & CI files always require maintainer approval
+/.github/ @Gutasso
+/contracts/ @Gutasso
+/.agents/GLOBAL_INVARIANTS.md @Gutasso

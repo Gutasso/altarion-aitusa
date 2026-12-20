@@ -1,0 +1,18 @@
+{
+  "name": "altarion-aitusa",
+  "version": "1.2.261220",
+  "private": true,
+  "type": "module",
+  "description": "Foundry VTT v13 (dnd5e 5.3.x) module for Altarion & Aitusa and the Coria Campaign",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "validate:esm": "node --experimental-vm-modules scripts/ci/validate-esm.mjs",
+    "validate:css": "node scripts/ci/validate-css.mjs",
+    "validate:json": "node scripts/ci/validate-json-and-assets.mjs",
+    "generate:repo-map": "node scripts/ci/generate-repo-map.mjs",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "ci:all": "node --experimental-vm-modules scripts/ci/validate-esm.mjs && node scripts/ci/validate-css.mjs && node scripts/ci/validate-json-and-assets.mjs && node --test tests/unit/*.test.mjs"
+  }
+}

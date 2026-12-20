@@ -1,0 +1,64 @@
+name: Coria CI — Altarion & Aitusa Module
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guard-forbidden-files:
+    name: Guard Forbidden Files (LevelDB & Secrets)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout PR with base history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fail if packs/subclasses/* or secrets are modified
+        run: |
+          CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD)
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -E '^packs/subclasses/|(^|/)\.env(\.|$)|\.pem$|\.key$'; then
+            echo "::error::PR modifies forbidden binary LevelDB (packs/subclasses/*) or secret files!"
+            exit 1
+          fi
+
+  validate-esm:
+    name: V8 SourceTextModule Parse & Link
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate all ES modules via V8 SourceTextModule
+        run: npm run validate:esm
+
+  validate-css-json:
+    name: CSS, JSON, Assets & Contract Parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate CSS balance and forbidden selectors
+        run: npm run validate:css
+      - name: Validate module.json, lang, data, local assets, and contracts/v1 SHA-256
+        run: npm run validate:json
+
+  unit-tests:
+    name: Headless Unit Tests (Campaign Invariants)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run node:test invariant suite
+        run: npm run test:unit

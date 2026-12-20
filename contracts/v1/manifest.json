@@ -1,0 +1,29 @@
+{
+  "contractVersion": "1.0.0",
+  "canonicalRepos": [
+    "Gutasso/altarion-aitusa",
+    "Gutasso/coria-workshop"
+  ],
+  "files": {
+    "animation-preset.schema.json": {
+      "sha256": "04e33abc1b099b21ea7f21da2ed7b4b14985cecbd1e20677452f0e87062ce690",
+      "bytes": 7483
+    },
+    "capabilities-manifest.schema.json": {
+      "sha256": "91ed7ad064dda04d634dce8b6e350fd757e4d0ccba8b10d50c641f4d6a98d0df",
+      "bytes": 2858
+    },
+    "patch-notes.schema.json": {
+      "sha256": "d2aa75f58b650c318ec7e3880edcb673a000542cd5ab538c81422c3854a0ce25",
+      "bytes": 2319
+    },
+    "ticket-spec.schema.json": {
+      "sha256": "0fdb7138856146c57a0f5986910790a329d3cd9168e50947f8ef588bb966cc28",
+      "bytes": 5275
+    },
+    "world-sync.schema.json": {
+      "sha256": "b723e19f791b01dfde58ac84c6c6c933647c092417d21713f572ddc25e45467b",
+      "bytes": 2536
+    }
+  }
+}
