@@ -22,6 +22,7 @@ import { CoriaSmartDamageDialog } from "./smart-damage-dialog.js";
 import { CoriaGmButtonDock } from "./gm-button-dock.js";
 import { CoriaShadowHorde } from "./shadow-horde.js";
 import { CoriaSheetEnhancer } from "./sheet-spellbook-enhancer.js";
+import { CoriaGeminiSidebar } from "./coria-gemini-sidebar.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
 
 function setupCoriaHubFloatingButtonGuard() {
@@ -449,6 +450,7 @@ Hooks.once("init", () => {
   CoriaShadowHorde.init();
   CoriaGmButtonDock.init();
   CoriaSheetEnhancer.init();
+  CoriaGeminiSidebar.init();
   setupCoriaHubFloatingButtonGuard();
 });
 

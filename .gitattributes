@@ -1,0 +1,4 @@
+# Keep JSON contracts and shell/CI scripts strictly LF across Windows and Linux runners
+contracts/**/*.json text eol=lf
+.github/**/*.yml text eol=lf
+*.sh text eol=lf

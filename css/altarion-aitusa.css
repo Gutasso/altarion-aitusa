@@ -8280,3 +8280,341 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 
 
+
+/* ============================================================================
+ * CoriaGeminiSidebar — Foundry VTT v13 Private Right-Sidebar Gemini Agent Tab
+ * (100% isolated from Foundry ChatMessage LevelDB; zero body:has() selectors)
+ * ============================================================================ */
+
+#sidebar-tabs .coria-gemini-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+#sidebar-tabs .coria-gemini-nav-btn:hover,
+#sidebar-tabs .coria-gemini-nav-btn.active {
+  background: rgba(139, 92, 246, 0.25);
+  transform: scale(1.06);
+}
+
+#sidebar-content.coria-gemini-open > section.tab:not(#coria-gemini-agent) {
+  display: none !important;
+}
+
+#coria-gemini-agent {
+  display: none;
+  flex-direction: column;
+  height: 100%;
+  background: linear-gradient(180deg, rgba(16, 13, 28, 0.96), rgba(10, 9, 18, 0.98));
+  color: #f1f5f9;
+  font-size: 12.5px;
+  overflow: hidden;
+}
+
+#coria-gemini-agent.active {
+  display: flex !important;
+}
+
+#coria-gemini-agent.is-dragover {
+  box-shadow: inset 0 0 0 2px #60a5fa;
+}
+
+.cgs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  background: rgba(28, 22, 48, 0.95);
+  border-bottom: 1px solid rgba(167, 139, 250, 0.28);
+}
+
+.cgs-header-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cgs-title {
+  font-weight: 800;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.cgs-sub {
+  font-size: 10.5px;
+  color: #a5b4fc;
+}
+
+.cgs-conv-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  background: rgba(10, 8, 18, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cgs-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  background: rgba(24, 20, 40, 0.96);
+  color: #f1f5f9;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 6px;
+  font-size: 11.5px;
+  padding: 0 6px;
+}
+
+.cgs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(167, 139, 250, 0.38);
+  background: rgba(139, 92, 246, 0.18);
+  color: #ede9fe;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.cgs-btn:hover {
+  background: rgba(139, 92, 246, 0.34);
+}
+
+.cgs-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.35);
+  border-color: rgba(248, 113, 113, 0.65);
+}
+
+.cgs-banner {
+  padding: 6px 9px;
+  font-size: 11px;
+  background: rgba(96, 165, 250, 0.16);
+  color: #bfdbfe;
+  border-bottom: 1px solid rgba(96, 165, 250, 0.28);
+}
+
+.cgs-banner.is-error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}
+
+.cgs-banner.hidden,
+.cgs-spec-card.hidden,
+.cgs-att-preview.hidden,
+#coria-gemini-agent .hidden {
+  display: none !important;
+}
+
+.cgs-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cgs-empty {
+  margin: auto;
+  text-align: center;
+  padding: 14px;
+  color: #cbd5e1;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.cgs-msg {
+  max-width: 92%;
+  padding: 7px 10px;
+  border-radius: 9px;
+  line-height: 1.42;
+  word-break: break-word;
+}
+
+.cgs-msg.is-user {
+  align-self: flex-end;
+  background: rgba(99, 102, 241, 0.34);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: #f8fafc;
+}
+
+.cgs-msg.is-assistant {
+  align-self: flex-start;
+  background: rgba(30, 25, 48, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+}
+
+.cgs-msg.is-status {
+  align-self: center;
+  max-width: 98%;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #d1fae5;
+  font-size: 11.5px;
+}
+
+.cgs-msg-atts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: #c4b5fd;
+}
+
+.cgs-inline-code {
+  background: rgba(0, 0, 0, 0.4);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-family: Consolas, monospace;
+}
+
+.cgs-code {
+  background: rgba(5, 4, 12, 0.9);
+  padding: 6px;
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 11px;
+}
+
+.cgs-spec-card {
+  margin: 0 8px 6px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: rgba(30, 58, 138, 0.28);
+  border: 1px solid rgba(96, 165, 250, 0.48);
+}
+
+.cgs-spec-title {
+  font-weight: 800;
+  color: #93c5fd;
+  margin-bottom: 3px;
+}
+
+.cgs-spec-name {
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+.cgs-spec-list {
+  margin: 0 0 7px 14px;
+  padding: 0;
+  max-height: 82px;
+  overflow-y: auto;
+  font-size: 11.5px;
+}
+
+.cgs-confirm-btn {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #34d399;
+  background: linear-gradient(135deg, #059669, #047857);
+  color: #ecfdf5;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.cgs-rollback-btn {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  background: rgba(153, 27, 27, 0.5);
+  color: #fee2e2;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.cgs-att-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cgs-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(167, 139, 250, 0.22);
+  font-size: 11px;
+}
+
+.cgs-att-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.cgs-att-rm {
+  background: none;
+  border: none;
+  color: #fca5a5;
+  cursor: pointer;
+  padding: 0;
+}
+
+.cgs-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 7px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(8, 7, 15, 0.92);
+}
+
+.cgs-input {
+  flex: 1;
+  min-height: 36px;
+  max-height: 84px;
+  resize: none;
+  background: rgba(24, 20, 40, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.cgs-send-btn {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(167, 139, 250, 0.65);
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+}

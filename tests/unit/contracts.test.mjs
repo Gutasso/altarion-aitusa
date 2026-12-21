@@ -19,8 +19,8 @@ test("contracts/v1 manifest SHA-256 checksums match all 5 schema files", () => {
   ];
   assert.deepEqual(Object.keys(manifest.files).sort(), expectedFiles);
   for (const f of expectedFiles) {
-    const buf = fs.readFileSync(path.join(CONTRACT_DIR, f));
-    const sha = crypto.createHash("sha256").update(buf).digest("hex");
+    const rawText = fs.readFileSync(path.join(CONTRACT_DIR, f), "utf8").replace(/\r\n/g, "\n");
+    const sha = crypto.createHash("sha256").update(rawText, "utf8").digest("hex");
     assert.equal(sha, manifest.files[f].sha256, `Checksum mismatch on ${f}`);
   }
 });

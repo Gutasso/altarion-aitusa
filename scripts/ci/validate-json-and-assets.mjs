@@ -85,14 +85,14 @@ if (manifest && fs.existsSync(contractDir)) {
   }
   for (const f of diskSchemas) {
     const abs = path.join(contractDir, f);
-    const buf = fs.readFileSync(abs);
+    const rawText = fs.readFileSync(abs, "utf8").replace(/\r\n/g, "\n");
     try {
-      JSON.parse(buf.toString("utf8"));
+      JSON.parse(rawText);
     } catch (err) {
       errors.push(`contracts/v1/${f}: invalid JSON (${err.message})`);
       continue;
     }
-    const actualSha = crypto.createHash("sha256").update(buf).digest("hex");
+    const actualSha = crypto.createHash("sha256").update(rawText, "utf8").digest("hex");
     const expectedSha = manifest.files?.[f]?.sha256;
     if (actualSha !== expectedSha) {
       errors.push(`contracts/v1/${f}: SHA-256 mismatch (disk=${actualSha}, manifest=${expectedSha})`);
