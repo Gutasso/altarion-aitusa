@@ -155,8 +155,8 @@ export class CoriaGeminiSidebar {
           <div class="cgs-header-left">
             ${GEMINI_SVG}
             <div>
-              <div class="cgs-title">Assistente Coria</div>
-              <div class="cgs-sub">Chat privado · sincronizado com a Workshop</div>
+              <div class="cgs-title">Pedro Parado · Assistente Coria</div>
+              <div id="cgs-sub" class="cgs-sub">Chat privado · sincronizado com a Workshop</div>
             </div>
           </div>
           <button type="button" id="cgs-new-conv" class="cgs-btn" title="Nova conversa">＋ Nova</button>
@@ -380,8 +380,9 @@ export class CoriaGeminiSidebar {
       host.innerHTML = `
         <div class="cgs-empty">
           ${GEMINI_SVG}
-          <strong>Conversa Privada (${esc(this._state.user?.login || game.user?.name || "")})</strong>
-          <p>Peça automações, animações VFX, ajustes de ficha ou cole prints com <code>Ctrl+V</code>.</p>
+          <strong>Como posso ajudar na campanha hoje?</strong>
+          <p>Olá! Eu sou o <strong>Pedro Parado</strong> — vou estar parado aqui, esperando para ajudar.</p>
+          <p>Peça novas automações D&amp;D 5e, animações VFX, ajustes de ficha ou envie prints (<code>Ctrl+V</code>).</p>
         </div>`;
       return;
     }
@@ -411,6 +412,12 @@ export class CoriaGeminiSidebar {
       }
       const data = await this.agentFetch("GET", "/v1/conversations");
       this._state.conversations = data.conversations || [];
+      const subEl = document.getElementById("cgs-sub");
+      if (subEl && data.modelProfile) {
+        subEl.textContent = data.modelProfile.powerTier
+          ? "Neon Extra High / Carbon High · Alta Diligência"
+          : "Chat privado · sincronizado com a Workshop";
+      }
       if (selectFirst && !this._state.activeConvId && this._state.conversations.length > 0) {
         this._state.activeConvId = this._state.conversations[0].id;
       }
@@ -496,7 +503,13 @@ export class CoriaGeminiSidebar {
       const inp = document.getElementById("cgs-input");
       if (inp) inp.value = "";
       await this.refreshConversations();
-      this._setBanner(res.draftSpec ? "Especificação pronta! Revise e clique em Confirmar abaixo." : "");
+      if (res.draftSpec) {
+        this._setBanner("Especificação pronta! Revise e clique em Confirmar abaixo.");
+      } else if (res.modelInfo?.wasFallback && res.modelInfo?.tier === "power-free-fallback") {
+        this._setBanner(`Respondido com ${res.modelInfo.model} (${res.modelInfo.thinkingLevel || "XHIGH"}). Para ativar Gemini 4 Neon/Carbon, habilite o Paid Tier na GEMINI_API_KEY no Google AI Studio.`);
+      } else {
+        this._setBanner("");
+      }
     } catch (err) {
       this._setBanner(err.message || "Erro ao enviar mensagem.", true);
     } finally {

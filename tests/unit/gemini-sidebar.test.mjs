@@ -21,4 +21,5 @@ test("CoriaGeminiSidebar initializes cleanly and never writes to Foundry ChatMes
   const codeOnly = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   assert.doesNotMatch(codeOnly, /ChatMessage\.create\b/, "Gemini sidebar must NEVER write to Foundry ChatMessage LevelDB");
   assert.doesNotMatch(codeOnly, /game\.messages\b/, "Gemini sidebar must remain 100% isolated from game.messages");
+  assert.match(raw, /Pedro Parado/, "Gemini sidebar intro must include Pedro Parado greeting");
 });
