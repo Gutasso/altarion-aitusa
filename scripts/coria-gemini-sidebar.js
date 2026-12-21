@@ -105,7 +105,7 @@ export class CoriaGeminiSidebar {
         if (gemBtn) {
           ev.preventDefault();
           ev.stopPropagation();
-          this.togglePanel(true);
+          this.togglePanel(!this._isOpen);
           return;
         }
 
@@ -132,13 +132,18 @@ export class CoriaGeminiSidebar {
       btn.type = "button";
       btn.id = "coria-gemini-sidebar-btn";
       btn.className = "ui-control plain icon coria-gemini-nav-btn";
-      btn.setAttribute("data-tooltip", "Assistente Gemini (Coria)");
-      btn.setAttribute("aria-label", "Assistente Gemini (Coria)");
+      btn.setAttribute("data-tooltip", "Pedro Parado — Assistente Gemini (Coria)");
+      btn.setAttribute("aria-label", "Pedro Parado — Assistente Gemini (Coria)");
       btn.innerHTML = GEMINI_SVG;
       if (menuTarget.tagName === "MENU") {
         const li = document.createElement("li");
         li.appendChild(btn);
-        menuTarget.appendChild(li);
+        const collapseLi = menuTarget.querySelector("button.collapse")?.closest("li");
+        if (collapseLi) {
+          menuTarget.insertBefore(li, collapseLi);
+        } else {
+          menuTarget.appendChild(li);
+        }
       } else {
         menuTarget.appendChild(btn);
       }

@@ -21,7 +21,12 @@
   transform: scale(1.06);
 }
 
-#sidebar-content.coria-gemini-open > section.tab:not(#coria-gemini-agent) {
+#sidebar-content.coria-gemini-open {
+  pointer-events: all !important;
+}
+
+#sidebar-content.coria-gemini-open > .tab:not(#coria-gemini-agent),
+#sidebar-content.coria-gemini-open > section:not(#coria-gemini-agent) {
   display: none !important;
 }
 
@@ -29,6 +34,8 @@
   display: none;
   flex-direction: column;
   height: 100%;
+  width: var(--sidebar-width, 300px);
+  pointer-events: all;
   background: linear-gradient(180deg, rgba(16, 13, 28, 0.96), rgba(10, 9, 18, 0.98));
   color: #f1f5f9;
   font-size: 12.5px;
@@ -37,6 +44,7 @@
 
 #coria-gemini-agent.active {
   display: flex !important;
+  pointer-events: all !important;
 }
 
 #coria-gemini-agent.is-dragover {
