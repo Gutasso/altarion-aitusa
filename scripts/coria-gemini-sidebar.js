@@ -67,6 +67,9 @@ export class CoriaGeminiSidebar {
     configMessage: "",
     user: null,
     conversations: [],
+    preferences: [],
+    preferencesCount: 0,
+    prefsOpen: false,
     activeConvId: null,
     activeConversation: null,
     messages: [],
@@ -164,8 +167,13 @@ export class CoriaGeminiSidebar {
               <div id="cgs-sub" class="cgs-sub">Chat privado · sincronizado com a Workshop</div>
             </div>
           </div>
-          <button type="button" id="cgs-new-conv" class="cgs-btn" title="Nova conversa">＋ Nova</button>
+          <div class="cgs-header-actions">
+            <button type="button" id="cgs-prefs-btn" class="cgs-btn" title="Ver/gerenciar memória de preferências pessoais">🧠 <span id="cgs-prefs-count">0</span></button>
+            <button type="button" id="cgs-new-conv" class="cgs-btn" title="Nova conversa">＋ Nova</button>
+          </div>
         </header>
+
+        <div id="cgs-prefs-panel" class="cgs-prefs-panel hidden"></div>
 
         <div class="cgs-conv-row">
           <select id="cgs-conv-select" class="cgs-select" aria-label="Conversas anteriores"></select>
@@ -408,6 +416,66 @@ export class CoriaGeminiSidebar {
     host.scrollTop = host.scrollHeight;
   }
 
+  static _updatePrefsBadge() {
+    const badge = document.getElementById("cgs-prefs-count");
+    if (badge) badge.textContent = String(this._state.preferencesCount || this._state.preferences.length || 0);
+  }
+
+  static _formatModelSubtitle(profile) {
+    if (!profile) return "Chat privado · sincronizado com a Workshop";
+    if (profile.powerTier) return "Neon Extra High / Carbon High · Alta Diligência";
+    const m = String(profile.primaryModel || "");
+    const lvl = String(profile.thinkingLevel || "");
+    if (/hydrogen/i.test(m)) {
+      const prettyLvl = lvl === "HIGH" ? "High" : lvl === "MEDIUM" ? "Medium" : lvl || "High";
+      return `Hydrogen ${prettyLvl} · sincronizado com a Workshop`;
+    }
+    return "Chat privado · sincronizado com a Workshop";
+  }
+
+  static _renderPreferencesPanel() {
+    const panel = document.getElementById("cgs-prefs-panel");
+    if (!panel) return;
+    panel.classList.toggle("hidden", !this._state.prefsOpen);
+    if (!this._state.prefsOpen) return;
+
+    const list = this._state.preferences || [];
+    const itemsHtml = list.length
+      ? list
+          .map(
+            p => `
+          <div class="cgs-pref-item">
+            <div class="cgs-pref-text">
+              <span class="cgs-pref-cat">${esc(p.category || "general")}</span>
+              ${esc(p.value)}
+            </div>
+            <button type="button" class="cgs-att-rm" data-cgs-del-pref="${esc(p.key)}" title="Esquecer preferência">✕</button>
+          </div>`
+          )
+          .join("")
+      : `<div class="cgs-prefs-empty">Nenhuma preferência salva ainda. Diga ao Pedro Parado como prefere ser tratado ou seu estilo visual!</div>`;
+
+    panel.innerHTML = `
+      <div class="cgs-prefs-head">
+        <span>🧠 Memória (${list.length}/30)</span>
+        ${list.length ? `<button type="button" id="cgs-clear-prefs" class="cgs-btn cgs-btn-danger" title="Limpar todas as preferências">Limpar</button>` : ""}
+      </div>
+      ${itemsHtml}
+    `;
+  }
+
+  static async loadPreferences() {
+    try {
+      const data = await this.agentFetch("GET", "/v1/preferences");
+      this._state.preferences = Array.isArray(data.preferences) ? data.preferences : [];
+      this._state.preferencesCount = this._state.preferences.length;
+      this._updatePrefsBadge();
+      this._renderPreferencesPanel();
+    } catch {
+      // Non-fatal if older Worker deployment does not expose /v1/preferences yet
+    }
+  }
+
   static async refreshConversations({ selectFirst = false } = {}) {
     try {
       const tok = await this.ensureAgentToken(false);
@@ -417,11 +485,13 @@ export class CoriaGeminiSidebar {
       }
       const data = await this.agentFetch("GET", "/v1/conversations");
       this._state.conversations = data.conversations || [];
+      if (Number.isFinite(Number(data.preferencesCount))) {
+        this._state.preferencesCount = Number(data.preferencesCount);
+        this._updatePrefsBadge();
+      }
       const subEl = document.getElementById("cgs-sub");
       if (subEl && data.modelProfile) {
-        subEl.textContent = data.modelProfile.powerTier
-          ? "Neon Extra High / Carbon High · Alta Diligência"
-          : "Chat privado · sincronizado com a Workshop";
+        subEl.textContent = this._formatModelSubtitle(data.modelProfile);
       }
       if (selectFirst && !this._state.activeConvId && this._state.conversations.length > 0) {
         this._state.activeConvId = this._state.conversations[0].id;
@@ -435,6 +505,9 @@ export class CoriaGeminiSidebar {
         this._state.tickets = [];
         this._renderMessages();
         this._renderSpecCard();
+      }
+      if (this._state.prefsOpen) {
+        await this.loadPreferences();
       }
       this._setBanner("");
     } catch (err) {
@@ -507,11 +580,24 @@ export class CoriaGeminiSidebar {
       this._renderAttachments();
       const inp = document.getElementById("cgs-input");
       if (inp) inp.value = "";
+      if (Number.isFinite(Number(res.preferencesCount))) {
+        this._state.preferencesCount = Number(res.preferencesCount);
+        this._updatePrefsBadge();
+      }
       await this.refreshConversations();
       if (res.draftSpec) {
         this._setBanner("Especificação pronta! Revise e clique em Confirmar abaixo.");
+      } else if (res.savedPreferences?.length || res.removedPreferenceKeys?.length) {
+        const parts = [];
+        if (res.savedPreferences?.length) parts.push(`${res.savedPreferences.length} preferência(s) salva(s)`);
+        if (res.removedPreferenceKeys?.length) parts.push(`${res.removedPreferenceKeys.length} removida(s)`);
+        this._setBanner(`🧠 Memória atualizada (${parts.join(", ")}) — lembrada nas próximas conversas.`);
+      } else if (res.blockedPreferences?.length) {
+        this._setBanner(`🛡️ Preferência bloqueada pelas invariantes: ${res.blockedPreferences[0].reason}`, true);
       } else if (res.modelInfo?.wasFallback && res.modelInfo?.tier === "power-free-fallback") {
         this._setBanner(`Respondido com ${res.modelInfo.model} (${res.modelInfo.thinkingLevel || "XHIGH"}). Para ativar Gemini 4 Neon/Carbon, habilite o Paid Tier na GEMINI_API_KEY no Google AI Studio.`);
+      } else if (res.modelInfo?.wasFallback) {
+        this._setBanner(`Respondido via fallback: ${res.modelInfo.model} (${res.modelInfo.thinkingLevel || "default"}).`);
       } else {
         this._setBanner("");
       }
@@ -524,6 +610,7 @@ export class CoriaGeminiSidebar {
   }
 
   static _bindPanelEvents(section) {
+    const prefsBtn = section.querySelector("#cgs-prefs-btn");
     const newBtn = section.querySelector("#cgs-new-conv");
     const delBtn = section.querySelector("#cgs-del-conv");
     const sel = section.querySelector("#cgs-conv-select");
@@ -532,6 +619,13 @@ export class CoriaGeminiSidebar {
     const attachBtn = section.querySelector("#cgs-attach-btn");
     const fileInput = section.querySelector("#cgs-file-input");
 
+    prefsBtn?.addEventListener("click", async () => {
+      this._state.prefsOpen = !this._state.prefsOpen;
+      this._renderPreferencesPanel();
+      if (this._state.prefsOpen) {
+        await this.loadPreferences();
+      }
+    });
     newBtn?.addEventListener("click", () => this.createConversation().catch(e => this._setBanner(e.message, true)));
     delBtn?.addEventListener("click", async () => {
       if (!this._state.activeConvId) return;
@@ -591,6 +685,30 @@ export class CoriaGeminiSidebar {
     section.addEventListener("click", async ev => {
       const target = ev.target instanceof Element ? ev.target : null;
       if (!target) return;
+      const delPref = target.closest("[data-cgs-del-pref]");
+      if (delPref) {
+        const key = delPref.getAttribute("data-cgs-del-pref");
+        if (key) {
+          try {
+            await this.agentFetch("DELETE", `/v1/preferences/${encodeURIComponent(key)}`);
+            await this.loadPreferences();
+          } catch (err) {
+            this._setBanner(err.message || "Erro ao remover preferência.", true);
+          }
+        }
+        return;
+      }
+      const clearPrefs = target.closest("#cgs-clear-prefs");
+      if (clearPrefs) {
+        if (!window.confirm("Limpar todas as preferências salvas na memória do Pedro Parado?")) return;
+        try {
+          await this.agentFetch("DELETE", "/v1/preferences");
+          await this.loadPreferences();
+        } catch (err) {
+          this._setBanner(err.message || "Erro ao limpar preferências.", true);
+        }
+        return;
+      }
       const rm = target.closest("[data-cgs-rm]");
       if (rm) {
         const idx = Number(rm.getAttribute("data-cgs-rm"));

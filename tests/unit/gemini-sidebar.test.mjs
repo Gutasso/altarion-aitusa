@@ -22,4 +22,13 @@ test("CoriaGeminiSidebar initializes cleanly and never writes to Foundry ChatMes
   assert.doesNotMatch(codeOnly, /ChatMessage\.create\b/, "Gemini sidebar must NEVER write to Foundry ChatMessage LevelDB");
   assert.doesNotMatch(codeOnly, /game\.messages\b/, "Gemini sidebar must remain 100% isolated from game.messages");
   assert.match(raw, /Pedro Parado/, "Gemini sidebar intro must include Pedro Parado greeting");
+  assert.match(raw, /cgs-prefs-panel/, "Gemini sidebar must expose personal preference memory drawer");
+  assert.equal(
+    CoriaGeminiSidebar._formatModelSubtitle({ powerTier: false, primaryModel: "gemini-4-hydrogen", thinkingLevel: "HIGH" }),
+    "Hydrogen High · sincronizado com a Workshop"
+  );
+  assert.equal(
+    CoriaGeminiSidebar._formatModelSubtitle({ powerTier: true, primaryModel: "gemini-4-neon", thinkingLevel: "XHIGH" }),
+    "Neon Extra High / Carbon High · Alta Diligência"
+  );
 });
