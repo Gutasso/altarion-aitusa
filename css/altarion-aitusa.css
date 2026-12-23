@@ -9186,13 +9186,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  margin: 0 0 20px 0;
+  margin: 8px 0 20px 0;
   background: linear-gradient(135deg, rgba(20, 18, 28, 0.9), rgba(10, 9, 16, 0.94));
   border: 1px solid rgba(255, 215, 0, 0.28);
   border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
   position: relative;
-  z-index: 12;
+  z-index: 5;
 }
 
 #coria-hub-wrapper .coria-handouts-search-box {
@@ -9264,6 +9264,14 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 #coria-hub-wrapper .coria-handouts-search-clear:hover {
   background: rgba(255, 215, 0, 0.28);
   transform: scale(1.06);
+}
+
+#coria-hub-wrapper .coria-handouts-search-clear:focus,
+#coria-hub-wrapper .coria-handouts-search-clear:focus-visible,
+#coria-hub-wrapper .coria-handouts-folder-section .coria-create-btn:focus,
+#coria-hub-wrapper .coria-handouts-folder-section .coria-create-btn:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 #coria-hub-wrapper .coria-handouts-total-badge {

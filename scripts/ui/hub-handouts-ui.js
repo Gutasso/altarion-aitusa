@@ -65,6 +65,7 @@ function escapeStyleUrl(url) {
 export class CoriaHubHandoutsEnhancer {
   static _initialized = false;
   static _observer = null;
+  static _bodyObserver = null;
   static _observedWrapper = null;
   static _rafId = null;
   static _debounceTimer = null;
@@ -80,59 +81,75 @@ export class CoriaHubHandoutsEnhancer {
     this._initialized = true;
     globalThis.CoriaHubHandoutsEnhancer = this;
 
-    if (typeof Hooks === "undefined" || typeof Hooks?.on !== "function") {
-      return;
+    if (typeof Hooks !== "undefined" && typeof Hooks?.on === "function") {
+      const onRender = (app) => {
+        try {
+          if (!this._isRelevantAppOrDomPresent(app)) return;
+          this._attachObserverIfNeeded();
+          this.scheduleEnhance();
+        } catch (_err) {
+          // Degrade gracefully without polluting console
+        }
+      };
+
+      const onClose = (app) => {
+        try {
+          if (this._isHubApp(app) || !this._getWrapper()) {
+            this.teardown();
+          }
+        } catch (_err) {
+          // Degrade gracefully
+        }
+      };
+
+      const onDocumentChange = () => {
+        try {
+          const wrapper = this._getWrapper();
+          if (!wrapper) return;
+          if (this._findActiveHandoutsContainer(wrapper)) {
+            this.scheduleEnhance();
+          }
+        } catch (_err) {
+          // Degrade gracefully
+        }
+      };
+
+      Hooks.on("renderCoriaHubApp", onRender);
+      Hooks.on("closeCoriaHubApp", onClose);
+      Hooks.on("renderApplication", onRender);
+      Hooks.on("closeApplication", onClose);
+      Hooks.on("renderApplicationV2", onRender);
+      Hooks.on("closeApplicationV2", onClose);
+
+      Hooks.on("createJournalEntry", onDocumentChange);
+      Hooks.on("updateJournalEntry", onDocumentChange);
+      Hooks.on("deleteJournalEntry", onDocumentChange);
+      Hooks.on("createFolder", onDocumentChange);
+      Hooks.on("updateFolder", onDocumentChange);
+      Hooks.on("deleteFolder", onDocumentChange);
     }
 
-    const onRender = (app) => {
-      try {
-        if (!this._isRelevantAppOrDomPresent(app)) return;
+    if (typeof document !== "undefined") {
+      if (document.body) {
+        this._attachBodyObserver();
+      } else if (typeof Hooks !== "undefined" && typeof Hooks?.once === "function") {
+        Hooks.once("ready", () => {
+          try {
+            this._attachBodyObserver();
+            if (this._getWrapper()) {
+              this._attachObserverIfNeeded();
+              this.scheduleEnhance();
+            }
+          } catch (_err) {
+            // Degrade gracefully
+          }
+        });
+      }
+
+      if (this._getWrapper()) {
         this._attachObserverIfNeeded();
         this.scheduleEnhance();
-      } catch (_err) {
-        // Degrade gracefully without polluting console
       }
-    };
-
-    const onClose = (app) => {
-      try {
-        if (this._isHubApp(app) || !this._getWrapper()) {
-          this.teardown();
-        }
-      } catch (_err) {
-        // Degrade gracefully
-      }
-    };
-
-    const onDocumentChange = () => {
-      try {
-        const wrapper = this._getWrapper();
-        if (!wrapper) return;
-        if (this._findActiveHandoutsContainer(wrapper)) {
-          this.scheduleEnhance();
-        }
-      } catch (_err) {
-        // Degrade gracefully
-      }
-    };
-
-    Hooks.on("renderCoriaHubApp", onRender);
-    Hooks.on("closeCoriaHubApp", onClose);
-    Hooks.on("renderApplication", onRender);
-    Hooks.on("closeApplication", onClose);
-    Hooks.on("renderApplicationV2", onRender);
-    Hooks.on("closeApplicationV2", onClose);
-
-    Hooks.on("createJournalEntry", onDocumentChange);
-    Hooks.on("updateJournalEntry", onDocumentChange);
-    Hooks.on("deleteJournalEntry", onDocumentChange);
-    Hooks.on("createFolder", onDocumentChange);
-    Hooks.on("updateFolder", onDocumentChange);
-    Hooks.on("deleteFolder", onDocumentChange);
-
-    if (typeof document !== "undefined" && this._getWrapper()) {
-      this._attachObserverIfNeeded();
-      this.scheduleEnhance();
     }
   }
 
@@ -141,10 +158,14 @@ export class CoriaHubHandoutsEnhancer {
   }
 
   /**
-   * Disconnect observer, cancel pending timers/RAFs, and reset session search state.
+   * Disconnect wrapper observer, cancel pending timers/RAFs, and reset session search state.
+   * Pass `{ disconnectBody: true }` to also tear down the `document.body` childList observer.
    */
-  static teardown() {
+  static teardown(options = {}) {
     this._disconnectObserver();
+    if (options?.disconnectBody) {
+      this._disconnectBodyObserver();
+    }
     this._cancelScheduled();
     this._searchQuery = "";
   }
@@ -194,6 +215,42 @@ export class CoriaHubHandoutsEnhancer {
       this._observer = null;
     }
     this._observedWrapper = null;
+  }
+
+  static _disconnectBodyObserver() {
+    if (this._bodyObserver) {
+      try {
+        this._bodyObserver.takeRecords();
+        this._bodyObserver.disconnect();
+      } catch (_err) {
+        // Ignore
+      }
+      this._bodyObserver = null;
+    }
+  }
+
+  static _attachBodyObserver() {
+    if (this._bodyObserver) return;
+    if (typeof document === "undefined" || !document.body) return;
+    if (typeof MutationObserver !== "function") return;
+
+    this._bodyObserver = new MutationObserver(() => {
+      if (this._bodyObserver) {
+        this._bodyObserver.takeRecords();
+      }
+      if (this._isMutating) return;
+      const wrapper = this._getWrapper();
+      if (wrapper) {
+        if (this._observedWrapper !== wrapper || !this._observer) {
+          this._attachObserverIfNeeded();
+          this.scheduleEnhance();
+        }
+      } else if (this._observer || this._observedWrapper) {
+        this.teardown();
+      }
+    });
+
+    this._bodyObserver.observe(document.body, { childList: true });
   }
 
   static _isRelevantMutation(mutation, wrapper) {
@@ -912,17 +969,18 @@ export class CoriaHubHandoutsEnhancer {
       });
 
       input.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") {
+        if (event.key !== "Escape") return;
+        if (input.value !== "") {
           event.preventDefault();
           event.stopPropagation();
           if (typeof event.stopImmediatePropagation === "function") {
             event.stopImmediatePropagation();
           }
-          if (input.value !== "") {
-            input.value = "";
-            this._searchQuery = "";
-            this.enhanceNow();
-          }
+          input.value = "";
+          this._searchQuery = "";
+          this.enhanceNow();
+        } else {
+          input.blur?.();
         }
       });
 
@@ -1056,6 +1114,9 @@ export class CoriaHubHandoutsEnhancer {
     const isEditingMode = Boolean(
       typeof game !== "undefined" && game?.coriaHubMenu?._isEditingMode
     );
+    const hasGlobalRootCreateBtn = Boolean(
+      gmControlsRow?.querySelector?.('.coria-create-btn[data-folder-name=""]')
+    );
 
     const fragment = document.createDocumentFragment();
 
@@ -1094,7 +1155,7 @@ export class CoriaHubHandoutsEnhancer {
 
       if (isGM && isEditingMode) {
         const createFolderName = this._resolveDirectCreateFolderName(folder, mainFolder);
-        if (createFolderName !== null) {
+        if (createFolderName !== null && !(createFolderName === "" && hasGlobalRootCreateBtn)) {
           const addBtn = document.createElement("button");
           addBtn.type = "button";
           addBtn.className = "coria-create-btn";
