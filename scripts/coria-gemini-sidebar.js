@@ -31,10 +31,20 @@ const STATUS_LABELS = {
   pr_opened: "PR aberto",
   merged: "Aplicado (Clone)",
   completed: "Concluído",
+  rollback_requested: "Rollback na fila",
+  rolling_back: "Revertendo PR",
   rolled_back: "Revertido",
   failed: "Falhou",
   needs_human_confirm: "Aprovação de segurança"
 };
+
+const ACTIVE_TICKET_STATES = new Set([
+  "queued",
+  "in_progress",
+  "qa_review",
+  "rollback_requested",
+  "rolling_back"
+]);
 
 function esc(str) {
   return String(str ?? "")
@@ -59,6 +69,7 @@ export class CoriaGeminiSidebar {
   static _initialized = false;
   static _delegatedBound = false;
   static _isOpen = false;
+  static _pollTimer = null;
   static _state = {
     agentApiUrl: "https://agent.coriaworkshop.com",
     jwt: "",
@@ -220,6 +231,7 @@ export class CoriaGeminiSidebar {
       section.classList.remove("active");
       btn.classList.remove("active");
       btn.setAttribute("aria-pressed", "false");
+      this._syncLivePolling();
     }
   }
 
@@ -516,15 +528,61 @@ export class CoriaGeminiSidebar {
     }
   }
 
-  static async loadConversation(convId) {
+  static _hasActiveTicket() {
+    if (ACTIVE_TICKET_STATES.has(this._state.activeConversation?.state)) return true;
+    return (this._state.tickets || []).some(t => ACTIVE_TICKET_STATES.has(t.status));
+  }
+
+  static _syncLivePolling() {
+    const shouldPoll = Boolean(this._isOpen && this._state.activeConvId && this._hasActiveTicket());
+    if (!shouldPoll) {
+      if (this._pollTimer) {
+        clearInterval(this._pollTimer);
+        this._pollTimer = null;
+      }
+      return;
+    }
+    if (this._pollTimer) return;
+    this._pollTimer = setInterval(() => {
+      if (!this._isOpen || !this._state.activeConvId || this._state.sending || document.hidden) return;
+      this.loadConversation(this._state.activeConvId, { silent: true }).catch(() => {});
+    }, 5000);
+  }
+
+  static async loadConversation(convId, { silent = false } = {}) {
+    if (!convId) return;
+    const prevKey = silent
+      ? `${this._state.messages.length}|${this._state.activeConversation?.state || ""}|${(this._state.tickets || [])
+          .map(t => `${t.id}:${t.status}:${t.updated_at || ""}`)
+          .join(",")}`
+      : "";
     this._state.activeConvId = convId;
     const data = await this.agentFetch("GET", `/v1/conversations/${encodeURIComponent(convId)}`);
-    this._state.activeConversation = data.conversation || null;
-    this._state.messages = data.messages || [];
-    this._state.tickets = data.tickets || [];
-    this._renderConversations();
-    this._renderMessages();
-    this._renderSpecCard();
+    const nextConv = data.conversation || null;
+    const nextMsgs = data.messages || [];
+    const nextTickets = data.tickets || [];
+    const nextKey = silent
+      ? `${nextMsgs.length}|${nextConv?.state || ""}|${nextTickets
+          .map(t => `${t.id}:${t.status}:${t.updated_at || ""}`)
+          .join(",")}`
+      : "";
+
+    this._state.activeConversation = nextConv;
+    this._state.messages = nextMsgs;
+    this._state.tickets = nextTickets;
+
+    const convEntry = (this._state.conversations || []).find(c => c.id === convId);
+    if (convEntry && nextConv) {
+      convEntry.state = nextConv.state;
+      if (nextTickets[0]?.status) convEntry.ticket_status = nextTickets[0].status;
+    }
+
+    if (!silent || nextKey !== prevKey) {
+      this._renderConversations();
+      this._renderMessages();
+      this._renderSpecCard();
+    }
+    this._syncLivePolling();
   }
 
   static async createConversation() {
