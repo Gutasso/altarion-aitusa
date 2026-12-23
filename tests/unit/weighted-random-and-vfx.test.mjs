@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   pickWeightedRandomEntry,
-  pickPlayableClipsForVariant
+  pickPlayableClipsForVariant,
+  resolveCharacterKey
 } from "../../scripts/vfx/vfx-shaders-and-geometry.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +53,33 @@ test("pickPlayableClipsForVariant defaults omitted weights to 1 and respects wei
   assert.equal(pickPlayableClipsForVariant(variant, () => 0.95)[0].mediaUrl, "/b.png");
 });
 
+test("resolveCharacterKey maps party, shadows, linked NPCs, and unlinked tokens while excluding backups and groups", () => {
+  assert.equal(resolveCharacterKey({ id: "P1", name: "Altarion Talendris", type: "character" }), "altarion");
+  assert.equal(
+    resolveCharacterKey({
+      id: "S1",
+      name: "Igris",
+      type: "npc",
+      token: { flags: { "altarion-aitusa": { shadowHordeToken: { isShadowHordeToken: true, shadowActorId: "S1" } } } }
+    }),
+    "shadow:s1"
+  );
+  assert.equal(resolveCharacterKey({ id: "Boss123", name: "Dragão Carmesim", type: "npc" }), "npc:boss123");
+  assert.equal(
+    resolveCharacterKey({
+      id: "Synth999",
+      isToken: true,
+      token: { actorId: "Boss123" },
+      name: "Dragão Carmesim (Token)",
+      type: "npc"
+    }),
+    "npc:boss123"
+  );
+  assert.equal(resolveCharacterKey({ id: "B1", name: "Dragão_Backup", type: "npc" }), null);
+  assert.equal(resolveCharacterKey({ id: "B2", name: "Boss_Bakcup", type: "npc" }), null);
+  assert.equal(resolveCharacterKey({ id: "G1", name: "Grupo de Coria", type: "group" }), null);
+});
+
 test("arcane-thrust VFX in workshop-vfx.js renders pure HD sprites without flat geometric spear/ellipse overlays", () => {
   const src = fs.readFileSync(path.join(REPO_ROOT, "scripts", "workshop-vfx.js"), "utf8");
   const idx = src.indexOf('cMode === "arcane-thrust"');
@@ -61,11 +89,32 @@ test("arcane-thrust VFX in workshop-vfx.js renders pure HD sprites without flat 
   assert.ok(!slice.includes("drawEllipse"), "arcane-thrust must not draw flat geometric impact ellipses");
 });
 
-test("workshop-bridge.js exposes read-only Foundry visual index builder and sync without mutating coria-hub", () => {
+test("workshop-bridge.js exposes read-only Foundry visual index and creatures sync without mutating coria-hub", () => {
   const src = fs.readFileSync(path.join(REPO_ROOT, "scripts", "workshop-bridge.js"), "utf8");
   assert.ok(src.includes("static async buildFoundryVisualIndex"), "Missing buildFoundryVisualIndex");
   assert.ok(src.includes("static async syncFoundryVisualIndex"), "Missing syncFoundryVisualIndex");
+  assert.ok(src.includes("static buildWorkshopCreaturesPayload"), "Missing buildWorkshopCreaturesPayload");
+  assert.ok(src.includes("static async syncCreaturesToWorkshop"), "Missing syncCreaturesToWorkshop");
+  assert.ok(src.includes("scheduleAutoCreaturesSync"), "Missing scheduleAutoCreaturesSync");
   assert.ok(src.includes("/visual-index"), "Missing /visual-index sync endpoint call");
-  assert.ok(src.includes("isIgnoredBackupActor(actor)"), "Visual index scanner must exclude backup actors");
+  assert.ok(src.includes("/creatures"), "Missing /creatures sync endpoint call");
+  assert.ok(src.includes("isIgnoredBackupActor(actor)"), "Sync scanners must exclude backup actors");
   assert.ok(!src.includes('game.settings.set("coria-hub"'), "Must NEVER mutate coria-hub settings");
+});
+
+test("Ancestral Attacks sword SVG asset and inline sheet markup stay synchronized with lengthened blade and lowered crossguard", () => {
+  const svgAsset = fs.readFileSync(
+    path.join(REPO_ROOT, "assets", "icons", "ancestral-attacks-sword.svg"),
+    "utf8"
+  );
+  const sheetSrc = fs.readFileSync(
+    path.join(REPO_ROOT, "scripts", "sheet-spellbook-enhancer.js"),
+    "utf8"
+  );
+  const expectedBlade = "M21 3 15.1 4.6 5.9 13.8l4.3 4.3 9.2-9.2L21 3Z";
+  const expectedGuard = "M4.5 13.1 10.9 19.5";
+  assert.ok(svgAsset.includes(expectedBlade), "SVG asset missing lengthened blade path");
+  assert.ok(svgAsset.includes(expectedGuard), "SVG asset missing lowered crossguard path");
+  assert.ok(sheetSrc.includes(expectedBlade), "Inline sheet SVG missing lengthened blade path");
+  assert.ok(sheetSrc.includes(expectedGuard), "Inline sheet SVG missing lowered crossguard path");
 });

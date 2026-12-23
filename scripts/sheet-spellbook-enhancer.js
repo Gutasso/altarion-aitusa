@@ -27,14 +27,14 @@ export const SORCERY_POINTS_SLOT_COSTS = Object.freeze({
 /** Clean inline SVG of an arcane sword with sparkling 4-point stars (inherits `currentColor`). */
 export const ANCESTRAL_ATTACKS_SWORD_SVG = `
 <svg class="coria-ancestral-sword-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d="M20.2 3.8 14.5 5.4 7.5 12.4l4.1 4.1 7-7 1.6-5.7Z"/>
-  <path d="M16.4 7.6 10.1 13.9" stroke-width="1.45"/>
-  <path d="M6.2 11.4 12.6 17.8" stroke-width="1.95"/>
-  <path d="M8.1 15.9 4.4 19.6" stroke-width="2.05"/>
-  <circle cx="3.8" cy="20.2" r="1.15" fill="currentColor" stroke="none"/>
-  <path d="M5.6 3.2 6.3 5.1 8.2 5.8 6.3 6.5 5.6 8.4 4.9 6.5 3 5.8 4.9 5.1Z" fill="currentColor" stroke="none"/>
-  <path d="M18.6 13.4 19.2 15 20.8 15.6 19.2 16.2 18.6 17.8 18 16.2 16.4 15.6 18 15Z" fill="currentColor" stroke="none"/>
-  <path d="M10.8 3.2 11.2 4.3 12.3 4.7 11.2 5.1 10.8 6.2 10.4 5.1 9.3 4.7 10.4 4.3Z" fill="currentColor" stroke="none"/>
+  <path d="M21 3 15.1 4.6 5.9 13.8l4.3 4.3 9.2-9.2L21 3Z"/>
+  <path d="M17.3 6.7 8.1 15.9" stroke-width="1.45"/>
+  <path d="M4.5 13.1 10.9 19.5" stroke-width="2.1"/>
+  <path d="M6.8 17.2 4.6 19.4" stroke-width="2.15"/>
+  <circle cx="3.8" cy="20.2" r="1.45" fill="currentColor" stroke="none"/>
+  <path d="M5.5 3.1 6.2 5 8.1 5.7 6.2 6.4 5.5 8.3 4.8 6.4 2.9 5.7 4.8 5Z" fill="currentColor" stroke="none"/>
+  <path d="M10.6 3.1 11 4.2 12.1 4.6 11 5 10.6 6.1 10.2 5 9.1 4.6 10.2 4.2Z" fill="currentColor" stroke="none"/>
+  <path d="M18.8 13.3 19.4 14.9 21 15.5 19.4 16.1 18.8 17.7 18.2 16.1 16.6 15.5 18.2 14.9Z" fill="currentColor" stroke="none"/>
 </svg>`.trim();
 
 function resolveSlotMax(entry) {

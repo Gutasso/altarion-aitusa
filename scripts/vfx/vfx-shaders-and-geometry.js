@@ -23,14 +23,14 @@ export function resolveCharacterKey(actor) {
   // Support Kyrion's Shadow Horde summoned tokens & stored shadow actors (`shadow:<baseActorId>`)
   const shadowTokFlag = actor.token?.flags?.[MODULE_ID]?.shadowHordeToken;
   if (shadowTokFlag?.isShadowHordeToken && shadowTokFlag.shadowActorId) {
-    return `shadow:${shadowTokFlag.shadowActorId}`;
+    return `shadow:${String(shadowTokFlag.shadowActorId).toLowerCase()}`;
   }
   const baseActorId = actor.isToken ? actor.token?.actorId || actor.id : actor.id;
   if (baseActorId) {
     try {
       const shEntries = globalThis.CoriaShadowHorde?.getRawEntries?.() || [];
       if (shEntries.some(e => e.actorId === baseActorId)) {
-        return `shadow:${baseActorId}`;
+        return `shadow:${String(baseActorId).toLowerCase()}`;
       }
     } catch (_e) {}
   }
@@ -40,6 +40,10 @@ export function resolveCharacterKey(actor) {
   if (norm === "flinn" || norm === "flinn encantor" || norm.startsWith("flinn ")) return "flinn";
   if (norm === "parva" || norm.startsWith("parva ")) return "parva";
   if (norm === "kyrion" || norm.startsWith("kyrion ")) return "kyrion";
+  // Any other non-backup Foundry creature/enemy actor (including unlinked scene tokens via base prototype actorId)
+  if (baseActorId && actor.type !== "group") {
+    return `npc:${String(baseActorId).toLowerCase()}`;
+  }
   return null;
 }
 

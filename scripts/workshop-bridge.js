@@ -159,6 +159,7 @@ export class CoriaWorkshopBridge {
 
   static _autoSyncTimer = null;
   static _autoVisualSyncTimer = null;
+  static _autoCreaturesSyncTimer = null;
   static _autoSyncHooksBound = false;
 
   static scheduleAutoWorldSync(delayMs = 1800) {
@@ -181,20 +182,34 @@ export class CoriaWorkshopBridge {
     }, delayMs);
   }
 
+  static scheduleAutoCreaturesSync(delayMs = 2500) {
+    if (!game.user?.isGM) return;
+    if (game.users?.activeGM && game.users.activeGM.id !== game.user.id) return;
+    if (this._autoCreaturesSyncTimer) clearTimeout(this._autoCreaturesSyncTimer);
+    this._autoCreaturesSyncTimer = setTimeout(() => {
+      this._autoCreaturesSyncTimer = null;
+      this.syncCreaturesToWorkshop({ silent: true }).catch(() => {});
+    }, delayMs);
+  }
+
   static _bindAutoPartySyncHooks() {
     if (this._autoSyncHooksBound) return;
     this._autoSyncHooksBound = true;
 
-    const onPartyItemMutated = item => {
+    const onActorItemMutated = item => {
       try {
         if (!game.user?.isGM) return;
         const parentActor = item?.parent;
-        if (!parentActor || !resolveCharacterKey(parentActor)) return;
-        this.scheduleAutoWorldSync(1800);
+        if (!parentActor || isIgnoredBackupActor(parentActor) || parentActor.isToken) return;
+        if (resolveCharacterKey(parentActor)) {
+          this.scheduleAutoWorldSync(1800);
+        } else if (parentActor.type !== "group") {
+          this.scheduleAutoCreaturesSync(2500);
+        }
       } catch (_e) {}
     };
 
-    Hooks.on("createItem", onPartyItemMutated);
+    Hooks.on("createItem", onActorItemMutated);
     Hooks.on("updateItem", (item, changes) => {
       // Skip noisy pure-usage/quantity ticks unless name, icon, type, or description changed
       if (
@@ -206,23 +221,45 @@ export class CoriaWorkshopBridge {
       ) {
         return;
       }
-      onPartyItemMutated(item);
+      onActorItemMutated(item);
     });
-    Hooks.on("deleteItem", onPartyItemMutated);
+    Hooks.on("deleteItem", onActorItemMutated);
+
+    const onCreatureListChanged = actor => {
+      try {
+        if (!game.user?.isGM || !actor || actor.isToken || isIgnoredBackupActor(actor)) return;
+        if (!resolveCharacterKey(actor) && actor.type !== "group") {
+          this.scheduleAutoCreaturesSync(2500);
+        }
+      } catch (_e) {}
+    };
+    Hooks.on("createActor", onCreatureListChanged);
+    Hooks.on("deleteActor", onCreatureListChanged);
 
     Hooks.on("updateActor", (actor, changes) => {
       try {
-        if (!game.user?.isGM || !actor) return;
+        if (!game.user?.isGM || !actor || actor.isToken) return;
         const relevantVisual =
           "name" in (changes || {}) ||
           "img" in (changes || {}) ||
           "prototypeToken" in (changes || {}) ||
           "ownership" in (changes || {}) ||
+          "folder" in (changes || {}) ||
           Boolean(changes?.flags?.["coria-hub"]);
         if (resolveCharacterKey(actor) && (relevantVisual || changes?.system?.details?.level !== undefined)) {
           this.scheduleAutoWorldSync(2000);
-        } else if (relevantVisual) {
-          this.scheduleAutoVisualSync(5000);
+        } else if (!isIgnoredBackupActor(actor) && actor.type !== "group") {
+          const relevantCreature =
+            relevantVisual ||
+            changes?.system?.details?.cr !== undefined ||
+            changes?.system?.details?.type !== undefined ||
+            changes?.system?.traits?.size !== undefined;
+          if (relevantCreature) {
+            this.scheduleAutoCreaturesSync(2800);
+          }
+          if (relevantVisual) {
+            this.scheduleAutoVisualSync(5000);
+          }
         }
       } catch (_e) {}
     });
@@ -610,6 +647,7 @@ export class CoriaWorkshopBridge {
       if (syncToken) headers["X-Workshop-Sync-Token"] = syncToken;
 
       const shadowHorde = globalThis.CoriaShadowHorde?.buildWorkshopShadowPayload?.() || [];
+      const creatures = this.buildWorkshopCreaturesPayload();
       const res = await fetch(`${baseUrl}/api/worlds/${encodeURIComponent(worldId)}/sync`, {
         method: "POST",
         headers,
@@ -618,7 +656,8 @@ export class CoriaWorkshopBridge {
           worldTitle,
           syncedBy: game.user?.name || "Gamemaster",
           actors: exportedActors,
-          shadowHorde
+          shadowHorde,
+          creatures
         })
       });
 
@@ -632,11 +671,12 @@ export class CoriaWorkshopBridge {
       const visualSyncResult = await this.syncFoundryVisualIndex({ silent: true }).catch(() => null);
 
       if (!silent) {
+        const creaturesSummary = creatures.length ? ` + ${creatures.length} criatura(s)/inimigo(s)` : "";
         const visSummary = visualSyncResult?.totalEntries
           ? ` + ${visualSyncResult.totalEntries} referências visuais (Handouts/Journals/Compendiums/Coria Hub)`
           : "";
         ui.notifications?.info?.(
-          `[Coria Workshop] World "${worldId}" sincronizado com sucesso (${exportedActors.length} fichas ativas${visSummary}, backups excluídos)!`
+          `[Coria Workshop] World "${worldId}" sincronizado com sucesso (${exportedActors.length} fichas ativas${creaturesSummary}${visSummary}, backups excluídos)!`
         );
       }
       return true;
@@ -648,6 +688,139 @@ export class CoriaWorkshopBridge {
         );
       }
       return false;
+    }
+  }
+
+  /**
+   * Build the complete list of non-party Foundry VTT creatures/enemies/NPCs (strictly excluding
+   * `*_Backup`/`*_Bakcup` sheets, the 5 party members, Kyrion's Shadow Horde actors, and `group` sheets)
+   * so Albedo & Altarion can configure VFX animations for every creature ability, spell, and weapon in Coria Workshop.
+   */
+  static buildWorkshopCreaturesPayload() {
+    const shadowActorIds = new Set();
+    try {
+      const shEntries = globalThis.CoriaShadowHorde?.getRawEntries?.() || [];
+      for (const e of shEntries) {
+        if (e?.actorId) shadowActorIds.add(String(e.actorId));
+      }
+    } catch (_e) {}
+
+    const resolveFolderPath = folder => {
+      const parts = [];
+      let cur = folder;
+      let guard = 0;
+      while (cur && guard < 6) {
+        if (cur.name) parts.unshift(String(cur.name).trim());
+        cur = cur.folder || null;
+        guard++;
+      }
+      return parts.join(" / ");
+    };
+
+    const creatures = [];
+    for (const actor of game.actors || []) {
+      if (!actor || !actor.id || isIgnoredBackupActor(actor)) continue;
+      if (actor.type === "group") continue;
+      if (resolveCharacterKey(actor)) continue;
+      if (shadowActorIds.has(String(actor.id))) continue;
+
+      const items = [];
+      for (const item of actor.items || []) {
+        if (!item?.name) continue;
+        if (["class", "subclass", "race", "background"].includes(item.type)) continue;
+        const sys = item.system || {};
+        const hasTemplate = Boolean(
+          sys.target?.template?.type ||
+            Array.from(sys.activities?.values?.() || []).some(a => Boolean(a?.target?.template?.type))
+        );
+        const rangeUnits = String(sys.range?.units || "").toLowerCase();
+        const affectsType = String(sys.target?.affects?.type || "").toLowerCase();
+        const targeting = hasTemplate ? "area" : rangeUnits === "self" || affectsType === "self" ? "self" : "target";
+
+        items.push({
+          id: item.id,
+          name: item.name,
+          type: item.type,
+          img: item.img || "",
+          level: item.type === "spell" ? Number(sys.level ?? 0) : null,
+          school: item.type === "spell" ? String(sys.school || "") : "",
+          activationType: String(sys.activation?.type || ""),
+          targeting,
+          description: stripHtmlShort(sys.description?.value || "", 220)
+        });
+      }
+
+      const protoSrc = String(actor.prototypeToken?.texture?.src || "").trim();
+      const safeProtoSrc = protoSrc && !protoSrc.includes("*") ? protoSrc : "";
+      const rawTypeObj = actor.system?.details?.type;
+      const creatureType = String(
+        (typeof rawTypeObj === "object" ? rawTypeObj?.custom || rawTypeObj?.value : rawTypeObj) || ""
+      ).trim();
+
+      creatures.push({
+        id: actor.id,
+        actorId: actor.id,
+        name: actor.name,
+        actorType: String(actor.type || "npc"),
+        folder: resolveFolderPath(actor.folder),
+        creatureType,
+        cr: actor.system?.details?.cr ?? null,
+        size: String(actor.system?.traits?.size || "med"),
+        portrait: actor.img || "",
+        tokenImg: safeProtoSrc || actor.img || "",
+        items
+      });
+    }
+
+    creatures.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "pt-BR"));
+    return creatures;
+  }
+
+  /**
+   * Dedicated lightweight sync for Foundry creatures/enemies (`POST /api/worlds/:worldId/creatures`),
+   * triggered automatically whenever GM adds/edits/removes creatures or their abilities/spells/items.
+   */
+  static async syncCreaturesToWorkshop({ silent = true } = {}) {
+    if (!game.user?.isGM) return null;
+    const probe = await this.resolveReachableBaseUrl({ force: false });
+    const baseUrl = probe.ok ? probe.url : getConfiguredWorkshopUrl();
+    const syncToken = getWorkshopSyncToken();
+    const rawSyncWorldId = String(game.world?.id || "").trim().toLowerCase();
+    const worldId =
+      !rawSyncWorldId || rawSyncWorldId === "gutaum-hub" || rawSyncWorldId === "campanha-sla-um-nome-ai"
+        ? "campanha-sla-um-nome-ai"
+        : game.world.id;
+
+    try {
+      const creatures = this.buildWorkshopCreaturesPayload();
+      const headers = { "Content-Type": "application/json" };
+      if (syncToken) headers["X-Workshop-Sync-Token"] = syncToken;
+
+      const res = await fetch(`${baseUrl}/api/worlds/${encodeURIComponent(worldId)}/creatures`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({
+          syncedBy: game.user?.name || "Gamemaster",
+          creatures
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      if (!silent) {
+        ui.notifications?.info?.(
+          `[Coria Workshop] ${data.count ?? creatures.length} criatura(s)/inimigo(s) sincronizados com a Workshop!`
+        );
+      }
+      return data;
+    } catch (err) {
+      if (!silent) {
+        ui.notifications?.warn?.(`[Coria Workshop] Falha ao sincronizar criaturas: ${err.message}`);
+      }
+      console.warn("[Altarion & Aitusa] Workshop creatures sync failed:", err?.message || err);
+      return null;
     }
   }
 
