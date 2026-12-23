@@ -400,3 +400,637 @@ test("hub-handouts-ui.js targets real coria-hub v1.1.2 DOM selectors", () => {
   assert.ok(!uiSrc.includes("#coria-handouts-view"), "must not rely on nonexistent legacy selector");
 });
 
+// ---------------------------------------------------------------------------
+// Lightweight DOM / MutationObserver / Hooks harness for CoriaHubHandoutsEnhancer
+// ---------------------------------------------------------------------------
+function createDomHarness() {
+  class MockClassList {
+    constructor(el) {
+      this._el = el;
+      this._set = new Set();
+    }
+    _syncFromString(str) {
+      this._set = new Set(String(str || "").split(/\s+/).filter(Boolean));
+    }
+    _toString() {
+      return Array.from(this._set).join(" ");
+    }
+    add(...tokens) {
+      for (const t of tokens) if (t) this._set.add(t);
+    }
+    remove(...tokens) {
+      for (const t of tokens) this._set.delete(t);
+    }
+    contains(token) {
+      return this._set.has(token);
+    }
+  }
+
+  class MockElement {
+    constructor(tagName = "div") {
+      this.tagName = String(tagName).toUpperCase();
+      this.id = "";
+      this.classList = new MockClassList(this);
+      this.dataset = {};
+      this.attributes = new Map();
+      this.style = {
+        _props: new Map(),
+        setProperty: (k, v) => this.style._props.set(k, v)
+      };
+      this.children = [];
+      this.parentElement = null;
+      this.hidden = false;
+      this.value = "";
+      this.type = "";
+      this.title = "";
+      this.placeholder = "";
+      this._textContent = "";
+      this._innerHTML = "";
+      this._listeners = new Map();
+      this.blurred = false;
+      this.focused = false;
+    }
+
+    get className() {
+      return this.classList._toString();
+    }
+    set className(val) {
+      this.classList._syncFromString(val);
+    }
+
+    get textContent() {
+      if (this.children.length === 0) return this._textContent;
+      return this._textContent + this.children.map((c) => c.textContent).join("");
+    }
+    set textContent(val) {
+      this.children = [];
+      this._textContent = String(val ?? "");
+    }
+
+    get innerHTML() {
+      return this._innerHTML;
+    }
+    set innerHTML(val) {
+      this._innerHTML = String(val ?? "");
+      this.children = [];
+      // Minimal parser for the search toolbar HTML used in _ensureToolbar
+      if (this._innerHTML.includes("coria-handouts-search-input")) {
+        const box = new MockElement("div");
+        box.className = "coria-handouts-search-box";
+        const icon = new MockElement("i");
+        icon.className = "fas fa-search coria-handouts-search-icon";
+        const input = new MockElement("input");
+        input.type = "text";
+        input.className = "coria-handouts-search-input";
+        const clearBtn = new MockElement("button");
+        clearBtn.type = "button";
+        clearBtn.className = "coria-handouts-search-clear";
+        clearBtn.hidden = true;
+        box.appendChild(icon);
+        box.appendChild(input);
+        box.appendChild(clearBtn);
+        const badge = new MockElement("span");
+        badge.className = "coria-handouts-total-badge";
+        this.appendChild(box);
+        this.appendChild(badge);
+      }
+    }
+
+    get nextSibling() {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.children.indexOf(this);
+      return idx >= 0 ? this.parentElement.children[idx + 1] || null : null;
+    }
+
+    get previousElementSibling() {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.children.indexOf(this);
+      return idx > 0 ? this.parentElement.children[idx - 1] || null : null;
+    }
+
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+      if (k === "id") this.id = String(v);
+      if (k.startsWith("data-")) {
+        const camel = k
+          .slice(5)
+          .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        this.dataset[camel] = String(v);
+      }
+    }
+    getAttribute(k) {
+      if (k === "id") return this.id || null;
+      return this.attributes.has(k) ? this.attributes.get(k) : null;
+    }
+    removeAttribute(k) {
+      this.attributes.delete(k);
+    }
+
+    appendChild(node) {
+      if (node && node._isFragment) {
+        for (const child of [...node.children]) {
+          this.appendChild(child);
+        }
+        node.children = [];
+        return node;
+      }
+      if (node.parentElement) {
+        const prevIdx = node.parentElement.children.indexOf(node);
+        if (prevIdx !== -1) node.parentElement.children.splice(prevIdx, 1);
+      }
+      node.parentElement = this;
+      this.children.push(node);
+      return node;
+    }
+
+    prepend(node) {
+      if (node.parentElement) {
+        const prevIdx = node.parentElement.children.indexOf(node);
+        if (prevIdx !== -1) node.parentElement.children.splice(prevIdx, 1);
+      }
+      node.parentElement = this;
+      this.children.unshift(node);
+    }
+
+    insertBefore(node, refNode) {
+      if (!refNode) return this.appendChild(node);
+      if (node.parentElement) {
+        const prevIdx = node.parentElement.children.indexOf(node);
+        if (prevIdx !== -1) node.parentElement.children.splice(prevIdx, 1);
+      }
+      const idx = this.children.indexOf(refNode);
+      node.parentElement = this;
+      if (idx === -1) this.children.push(node);
+      else this.children.splice(idx, 0, node);
+      return node;
+    }
+
+    insertAdjacentElement(pos, el) {
+      if (pos === "afterend" && this.parentElement) {
+        this.parentElement.insertBefore(el, this.nextSibling);
+      }
+      return el;
+    }
+
+    replaceChildren(...nodes) {
+      for (const c of this.children) c.parentElement = null;
+      this.children = [];
+      for (const n of nodes) this.appendChild(n);
+    }
+
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx !== -1) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push(fn);
+    }
+
+    dispatchEvent(event) {
+      const fns = this._listeners.get(event.type) || [];
+      let stoppedImmediate = false;
+      const origStopImm = event.stopImmediatePropagation;
+      event.stopImmediatePropagation = () => {
+        stoppedImmediate = true;
+        origStopImm?.();
+      };
+      for (const fn of fns) {
+        if (stoppedImmediate) break;
+        fn(event);
+      }
+    }
+
+    blur() {
+      this.blurred = true;
+    }
+    focus() {
+      this.focused = true;
+    }
+
+    _matchesSimple(selector) {
+      const parts = selector.trim().split(/(?=[.#\[])|(?<=\])/).filter(Boolean);
+      for (const part of parts) {
+        if (part.startsWith("#")) {
+          if (this.id !== part.slice(1)) return false;
+        } else if (part.startsWith(".")) {
+          if (!this.classList.contains(part.slice(1))) return false;
+        } else if (part.startsWith("[")) {
+          const m = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(part);
+          if (!m) return false;
+          const attrName = m[1];
+          const attrVal = this.getAttribute(attrName);
+          const dataVal = attrName.startsWith("data-")
+            ? this.dataset[attrName.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())]
+            : undefined;
+          const actual = attrVal !== null ? attrVal : dataVal;
+          if (m[2] !== undefined) {
+            if (actual !== m[2]) return false;
+          } else if (actual === undefined || actual === null) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    _matches(selector) {
+      return selector
+        .split(",")
+        .map((s) => s.trim())
+        .some((sel) => {
+          const tokens = sel.split(/\s+/).filter(Boolean);
+          if (tokens.length === 1) return this._matchesSimple(tokens[0]);
+          if (!this._matchesSimple(tokens[tokens.length - 1])) return false;
+          let cur = this.parentElement;
+          let idx = tokens.length - 2;
+          while (cur && idx >= 0) {
+            if (cur._matchesSimple(tokens[idx])) idx--;
+            cur = cur.parentElement;
+          }
+          return idx < 0;
+        });
+    }
+
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = (node) => {
+        for (const c of node.children) {
+          if (c._matches(selector)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    }
+
+    closest(selector) {
+      let cur = this;
+      while (cur) {
+        if (cur._matches(selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+  }
+
+  const root = new MockElement("html");
+  const body = new MockElement("body");
+  root.appendChild(body);
+
+  const mockDoc = {
+    body,
+    activeElement: null,
+    createElement: (tag) => new MockElement(tag),
+    createDocumentFragment: () => ({ _isFragment: true, children: [], appendChild(n) { this.children.push(n); } }),
+    getElementById: (id) => root.querySelector(`#${id}`),
+    contains: (el) => {
+      let cur = el;
+      while (cur) {
+        if (cur === root) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+  };
+
+  const observers = [];
+  class MockMutationObserver {
+    constructor(cb) {
+      this._cb = cb;
+      this.target = null;
+      this.options = null;
+      this.disconnected = false;
+      this.takeRecordsCalls = 0;
+      observers.push(this);
+    }
+    observe(target, options) {
+      this.target = target;
+      this.options = options;
+      this.disconnected = false;
+    }
+    takeRecords() {
+      this.takeRecordsCalls++;
+      return [];
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+    trigger(mutations = []) {
+      if (!this.disconnected) this._cb(mutations);
+    }
+  }
+
+  const hooks = new Map();
+  const onceHooks = new Map();
+  const mockHooks = {
+    on: (name, fn) => {
+      if (!hooks.has(name)) hooks.set(name, []);
+      hooks.get(name).push(fn);
+    },
+    once: (name, fn) => {
+      if (!onceHooks.has(name)) onceHooks.set(name, []);
+      onceHooks.get(name).push(fn);
+    },
+    fireOnce: (name, ...args) => {
+      const list = onceHooks.get(name) || [];
+      onceHooks.delete(name);
+      for (const fn of list) fn(...args);
+    }
+  };
+
+  return { MockElement, mockDoc, observers, MockMutationObserver, mockHooks };
+}
+
+test("CoriaHubHandoutsEnhancer body-observer fallback detects wrapper insertion/removal and defers when body is null", async () => {
+  const { MockElement, mockDoc, observers, MockMutationObserver, mockHooks } = createDomHarness();
+
+  const origDoc = globalThis.document;
+  const origEl = globalThis.Element;
+  const origMO = globalThis.MutationObserver;
+  const origHooks = globalThis.Hooks;
+  const origRAF = globalThis.requestAnimationFrame;
+  const origCAF = globalThis.cancelAnimationFrame;
+
+  globalThis.document = mockDoc;
+  globalThis.Element = MockElement;
+  globalThis.MutationObserver = MockMutationObserver;
+  globalThis.Hooks = mockHooks;
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+
+  try {
+    const { CoriaHubHandoutsEnhancer } = await import(
+      "../../scripts/ui/hub-handouts-ui.js"
+    );
+
+    // Reset static state for clean test (module top-level auto-init may have run)
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+    observers.length = 0;
+
+    // 1. If document.body is temporarily null during init(), it registers Hooks.once("ready")
+    const savedBody = mockDoc.body;
+    mockDoc.body = null;
+    CoriaHubHandoutsEnhancer.init();
+    assert.equal(observers.length, 0, "no body observer attached before document.body exists");
+
+    // Ready fires once document.body is available
+    mockDoc.body = savedBody;
+    mockHooks.fireOnce("ready");
+    assert.equal(observers.length, 1, "body observer attached on ready");
+    const bodyObs = observers[0];
+    assert.equal(bodyObs.target, savedBody);
+    assert.deepEqual(bodyObs.options, { childList: true });
+
+    // 2. Simulate Coria Hub opening via DOM insertion without renderCoriaHubApp hook
+    const appHost = new MockElement("div");
+    appHost.id = "coria-hub-app";
+    const wrapper = new MockElement("div");
+    wrapper.id = "coria-hub-wrapper";
+    appHost.appendChild(wrapper);
+    savedBody.appendChild(appHost);
+
+    bodyObs.trigger([{ type: "childList", target: savedBody }]);
+    assert.ok(bodyObs.takeRecordsCalls >= 1, "body observer drains takeRecords()");
+    assert.equal(
+      CoriaHubHandoutsEnhancer._observedWrapper,
+      wrapper,
+      "wrapper observer attached automatically by body observer"
+    );
+
+    // 3. Simulate Coria Hub closing via DOM removal without closeCoriaHubApp hook
+    appHost.remove();
+    bodyObs.trigger([{ type: "childList", target: savedBody }]);
+    assert.equal(CoriaHubHandoutsEnhancer._observedWrapper, null, "teardown cleared wrapper observer");
+    assert.equal(bodyObs.disconnected, false, "body observer remains alive for next hub open");
+
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.Element = origEl;
+    globalThis.MutationObserver = origMO;
+    globalThis.Hooks = origHooks;
+    globalThis.requestAnimationFrame = origRAF;
+    globalThis.cancelAnimationFrame = origCAF;
+  }
+});
+
+test("CoriaHubHandoutsEnhancer prevents duplicate '+ Adicionar' in Geral and handles Escape clearing cleanly", async () => {
+  const { MockElement, mockDoc, observers, MockMutationObserver, mockHooks } = createDomHarness();
+
+  const origDoc = globalThis.document;
+  const origEl = globalThis.Element;
+  const origMO = globalThis.MutationObserver;
+  const origHooks = globalThis.Hooks;
+  const origGame = globalThis.game;
+
+  globalThis.document = mockDoc;
+  globalThis.Element = MockElement;
+  globalThis.MutationObserver = MockMutationObserver;
+  globalThis.Hooks = mockHooks;
+
+  const mainFolder = { id: "f-handouts", name: "Handouts", type: "JournalEntry", folder: null, children: [] };
+  const subFolder = { id: "f-cartas", name: "Cartas", type: "JournalEntry", folder: mainFolder, children: [] };
+  mainFolder.children = [{ folder: subFolder }];
+
+  const jRoot = {
+    id: "j1",
+    name: "Nota Solta",
+    folder: mainFolder,
+    ownership: { default: 2 },
+    pages: { contents: [] }
+  };
+  const jSub = {
+    id: "j2",
+    name: "Carta Real",
+    folder: subFolder,
+    ownership: { default: 2 },
+    pages: { contents: [] }
+  };
+
+  globalThis.game = {
+    user: { id: "gm1", isGM: true },
+    folders: [mainFolder, subFolder],
+    journal: [jRoot, jSub],
+    coriaHubMenu: { _isEditingMode: true }
+  };
+
+  try {
+    const { CoriaHubHandoutsEnhancer } = await import(
+      "../../scripts/ui/hub-handouts-ui.js"
+    );
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+
+    const wrapper = new MockElement("div");
+    wrapper.id = "coria-hub-wrapper";
+    const screenJournal = new MockElement("section");
+    screenJournal.id = "screen-journal";
+    screenJournal.className = "coria-screen active";
+    const navBtn = new MockElement("button");
+    navBtn.className = "journal-nav-btn active";
+    navBtn.setAttribute("data-category", "handouts");
+    const gridWrapper = new MockElement("div");
+    gridWrapper.id = "journal-grid-wrapper";
+
+    // Native gmControlsRow WITH global root + Adicionar button (data-folder-name="")
+    const gmRow = new MockElement("div");
+    const headerBtns = new MockElement("div");
+    headerBtns.className = "header-buttons";
+    const globalAddBtn = new MockElement("button");
+    globalAddBtn.className = "coria-create-btn";
+    globalAddBtn.setAttribute("data-folder-name", "");
+    const editBtn = new MockElement("button");
+    editBtn.className = "coria-edit-mode-btn";
+    headerBtns.appendChild(globalAddBtn);
+    headerBtns.appendChild(editBtn);
+    gmRow.appendChild(headerBtns);
+    gridWrapper.appendChild(gmRow);
+
+    screenJournal.appendChild(navBtn);
+    screenJournal.appendChild(gridWrapper);
+    wrapper.appendChild(screenJournal);
+    mockDoc.body.appendChild(wrapper);
+
+    CoriaHubHandoutsEnhancer.enhanceNow();
+
+    // Verify Geral does NOT have a duplicate + Adicionar button, while Cartas DOES
+    const geralSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Geral"]');
+    const cartasSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Cartas"]');
+    assert.ok(geralSection, "Geral section rendered");
+    assert.ok(cartasSection, "Cartas section rendered");
+    assert.equal(
+      geralSection.querySelectorAll(".coria-create-btn").length,
+      0,
+      "Geral must NOT duplicate + Adicionar when gmControlsRow already provides data-folder-name=''"
+    );
+    assert.equal(
+      cartasSection.querySelectorAll('.coria-create-btn[data-folder-name="Cartas"]').length,
+      1,
+      "Direct depth-1 subfolder Cartas keeps its + Adicionar button"
+    );
+
+    // Verify Escape key behavior on search input
+    const input = gridWrapper.querySelector(".coria-handouts-search-input");
+    assert.ok(input, "search input rendered");
+
+    // Case A: non-empty input -> prevents/stops propagation, clears query, re-runs enhanceNow
+    input.value = "carta";
+    CoriaHubHandoutsEnhancer._searchQuery = "carta";
+    let prevented = false;
+    let stopped = false;
+    let stoppedImm = false;
+    input.dispatchEvent({
+      type: "keydown",
+      key: "Escape",
+      preventDefault: () => { prevented = true; },
+      stopPropagation: () => { stopped = true; },
+      stopImmediatePropagation: () => { stoppedImm = true; }
+    });
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    assert.equal(stoppedImm, true);
+    assert.equal(input.value, "");
+    assert.equal(CoriaHubHandoutsEnhancer._searchQuery, "");
+
+    // Case B: empty input -> blurs without stopping native Escape propagation
+    let preventedEmpty = false;
+    let stoppedEmpty = false;
+    input.blurred = false;
+    input.dispatchEvent({
+      type: "keydown",
+      key: "Escape",
+      preventDefault: () => { preventedEmpty = true; },
+      stopPropagation: () => { stoppedEmpty = true; },
+      stopImmediatePropagation: () => {}
+    });
+    assert.equal(preventedEmpty, false);
+    assert.equal(stoppedEmpty, false);
+    assert.equal(input.blurred, true);
+
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.Element = origEl;
+    globalThis.MutationObserver = origMO;
+    globalThis.Hooks = origHooks;
+    globalThis.game = origGame;
+    void observers;
+  }
+});
+
+test("groupAndFilterHandouts supports nested folder search and hides GM-only folders from non-GM players", () => {
+  const fRoot = { id: "f-handouts", name: "Handouts", folder: null };
+  const fElnor = { id: "f-elnor", name: "Elnor", folder: fRoot };
+  const fAcademia = { id: "f-acad", name: "Academia Arcana", folder: fElnor };
+  const fSegredos = { id: "f-seg", name: "Segredos do Mestre", folder: fRoot };
+  const folders = new Map([
+    [fRoot.id, fRoot],
+    [fElnor.id, fElnor],
+    [fAcademia.id, fAcademia],
+    [fSegredos.id, fSegredos]
+  ]);
+
+  const items = [
+    {
+      id: "h1",
+      name: "Mapa da Torre",
+      documentName: "JournalEntry",
+      folder: fAcademia,
+      content: "Segredo oculto no texto",
+      ownership: { default: 2 }
+    },
+    {
+      id: "h2",
+      name: "Plano Secreto",
+      documentName: "JournalEntry",
+      folder: fSegredos,
+      ownership: { default: 0 }
+    }
+  ];
+
+  const playerUser = { id: "p1", isGM: false };
+  const gmUser = { id: "gm1", isGM: true };
+
+  // Nested folder match by subfolder name
+  const nestedMatch = groupAndFilterHandouts(items, {
+    query: "academia",
+    user: playerUser,
+    foldersCollection: folders,
+    stripRootFolderName: "Handouts"
+  });
+  assert.equal(nestedMatch.folders.length, 1);
+  assert.equal(nestedMatch.folders[0].name, "Elnor / Academia Arcana");
+
+  // Non-GM cannot discover GM-only folder name via search
+  const playerSecret = groupAndFilterHandouts(items, {
+    query: "segredos",
+    user: playerUser,
+    foldersCollection: folders,
+    stripRootFolderName: "Handouts"
+  });
+  assert.equal(playerSecret.totalCount, 0);
+  assert.equal(playerSecret.folders.length, 0);
+
+  // GM sees the GM-only folder when searching
+  const gmSecret = groupAndFilterHandouts(items, {
+    query: "segredos",
+    user: gmUser,
+    foldersCollection: folders,
+    stripRootFolderName: "Handouts"
+  });
+  assert.equal(gmSecret.totalCount, 1);
+  assert.equal(gmSecret.folders[0].name, "Segredos do Mestre");
+});
+
+
