@@ -24,16 +24,17 @@ export const SORCERY_POINTS_SLOT_COSTS = Object.freeze({
   5: 7
 });
 
-/** Clean inline SVG of an arcane sword with small stars (inherits `currentColor`). */
+/** Clean inline SVG of an arcane sword with sparkling 4-point stars (inherits `currentColor`). */
 export const ANCESTRAL_ATTACKS_SWORD_SVG = `
-<svg class="coria-ancestral-sword-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d="M19.5 4.5 14 6.2 7.2 13l3.8 3.8L17.8 10 19.5 4.5Z"/>
-  <path d="M15.8 8.2 10 14"/>
-  <path d="M6.2 12 12 17.8"/>
-  <path d="M7.8 16.2 4.5 19.5"/>
-  <path d="M5.5 4.5v2.4M4.3 5.7h2.4" stroke-width="1.4"/>
-  <path d="M19 14.5v2.2M17.9 15.6h2.2" stroke-width="1.4"/>
-  <circle cx="11.2" cy="4.8" r="0.8" fill="currentColor" stroke="none"/>
+<svg class="coria-ancestral-sword-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M20.2 3.8 14.5 5.4 7.5 12.4l4.1 4.1 7-7 1.6-5.7Z"/>
+  <path d="M16.4 7.6 10.1 13.9" stroke-width="1.45"/>
+  <path d="M6.2 11.4 12.6 17.8" stroke-width="1.95"/>
+  <path d="M8.1 15.9 4.4 19.6" stroke-width="2.05"/>
+  <circle cx="3.8" cy="20.2" r="1.15" fill="currentColor" stroke="none"/>
+  <path d="M5.6 3.2 6.3 5.1 8.2 5.8 6.3 6.5 5.6 8.4 4.9 6.5 3 5.8 4.9 5.1Z" fill="currentColor" stroke="none"/>
+  <path d="M18.6 13.4 19.2 15 20.8 15.6 19.2 16.2 18.6 17.8 18 16.2 16.4 15.6 18 15Z" fill="currentColor" stroke="none"/>
+  <path d="M10.8 3.2 11.2 4.3 12.3 4.7 11.2 5.1 10.8 6.2 10.4 5.1 9.3 4.7 10.4 4.3Z" fill="currentColor" stroke="none"/>
 </svg>`.trim();
 
 function resolveSlotMax(entry) {
@@ -1559,7 +1560,7 @@ export class CoriaSheetEnhancer {
 
     const content = `
       <div class="coria-conv-box coria-sp-converter-box">
-        <div class="coria-conv-header" title="Clique no ícone de paleta ou com o botão direito para personalizar as cores desta janela">
+        <div class="coria-conv-header" title="Clique no ícone de paleta no topo da janela ou com o botão direito para personalizar as cores">
           <div class="coria-conv-title-wrap">
             <span class="coria-conv-icon-box" aria-hidden="true">
               <i class="fas fa-fire-flame-curved"></i>
@@ -1571,13 +1572,8 @@ export class CoriaSheetEnhancer {
               <span class="coria-conv-stat-lbl">SP</span>
               <strong class="coria-conv-stat-val">${initialSp.current}/${initialSp.max}</strong>
             </div>
-            <button type="button" class="coria-conv-palette-btn" title="Personalizar cores desta janela" aria-label="Personalizar cores">
-              <i class="fas fa-palette"></i>
-            </button>
           </div>
         </div>
-
-        <div class="coria-conv-rate-bar" data-coria-rate-bar></div>
 
         <div class="coria-conv-mode-bar" role="tablist" aria-label="Modo de conversão">
           <button type="button" class="coria-conv-mode-btn" data-mode="sp-to-slot" role="tab" aria-selected="${currentMode === "sp-to-slot" ? "true" : "false"}">
@@ -1746,11 +1742,9 @@ export class CoriaSheetEnhancer {
               targetDialogEl: dialogEl
             });
           };
-          root.querySelector(".coria-conv-palette-btn")?.addEventListener("click", openPalette);
           root.querySelector(".coria-conv-header")?.addEventListener("contextmenu", openPalette);
 
           const spCounterValEl = root.querySelector("[data-coria-sp-counter] .coria-conv-stat-val");
-          const rateBarEl = root.querySelector("[data-coria-rate-bar]");
           const leadEl = root.querySelector("[data-coria-lead]");
           const togglesEl = root.querySelector("[data-coria-toggles]");
           const summaryEl = root.querySelector("[data-coria-summary]");
@@ -1771,36 +1765,6 @@ export class CoriaSheetEnhancer {
               const isAct = btn.getAttribute("data-mode") === currentMode;
               btn.classList.toggle("is-active", isAct);
               btn.setAttribute("aria-selected", isAct ? "true" : "false");
-            }
-
-            // Dynamic top rate table
-            if (rateBarEl) {
-              if (currentMode === "sp-to-slot") {
-                const cells = [1, 2, 3, 4, 5]
-                  .map(lvl => {
-                    const cost = SORCERY_POINTS_SLOT_COSTS[lvl];
-                    const isSel = lvl === selectedCreateLvl;
-                    const isLow = liveSp.current < cost;
-                    return `<div class="coria-conv-rate-chip${isSel ? " is-selected" : ""}${isLow ? " is-low" : ""}">
-                      <span>${lvl}º</span><strong>${cost} SP</strong>
-                    </div>`;
-                  })
-                  .join("");
-                rateBarEl.innerHTML = `<span class="coria-conv-rate-title">Taxas</span><div class="coria-conv-rate-cells is-five">${cells}</div>`;
-              } else {
-                const rateItems = ownedSlots.length
-                  ? ownedSlots
-                      .map(s => {
-                        const isSel = s.key === selectedSacrificeKey;
-                        const label = s.isPact ? `Pact ${s.level}º` : `${s.level}º`;
-                        return `<div class="coria-conv-rate-chip${isSel ? " is-selected" : ""}${s.isPact ? " is-pact" : ""}${s.usable <= 0 ? " is-low" : ""}">
-                          <span>${escapeHtml(label)}</span><strong>+${s.level} SP</strong>
-                        </div>`;
-                      })
-                      .join("")
-                  : `<div class="coria-conv-rate-chip"><span>1º–9º &amp; Pact</span><strong>1 SP / nível</strong></div>`;
-                rateBarEl.innerHTML = `<span class="coria-conv-rate-title">1 SP / Nv.</span><div class="coria-conv-rate-cells">${rateItems}</div>`;
-              }
             }
 
             if (currentMode === "sp-to-slot") {
@@ -2030,7 +1994,7 @@ export class CoriaSheetEnhancer {
 
     const content = `
       <div class="coria-conv-box coria-ancestral-recharge-box">
-        <div class="coria-conv-header" title="Clique no ícone de paleta ou com o botão direito para personalizar as cores desta janela">
+        <div class="coria-conv-header" title="Clique no ícone de paleta no topo da janela ou com o botão direito para personalizar as cores">
           <div class="coria-conv-title-wrap">
             <span class="coria-conv-icon-box is-svg" aria-hidden="true">
               ${ANCESTRAL_ATTACKS_SWORD_SVG}
@@ -2042,9 +2006,6 @@ export class CoriaSheetEnhancer {
               <span class="coria-conv-stat-lbl">Usos</span>
               <strong class="coria-conv-stat-val">${initialAncestral.current}/${initialAncestral.max}</strong>
             </div>
-            <button type="button" class="coria-conv-palette-btn" title="Personalizar cores desta janela" aria-label="Personalizar cores">
-              <i class="fas fa-palette"></i>
-            </button>
           </div>
         </div>
 
@@ -2120,7 +2081,7 @@ export class CoriaSheetEnhancer {
                   speaker: ChatMessage.getSpeaker({ actor }),
                   content: `
                     <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
-                      <div class="altarion-ward-header"><span class="coria-chat-inline-svg">${ANCESTRAL_ATTACKS_SWORD_SVG}</span> <span>Ancestral Attacks — Recarga Arcana</span></div>
+                      <div class="altarion-ward-header"><span class="coria-chat-ancestral-icon" aria-hidden="true"></span> <span>Ancestral Attacks — Recarga Arcana</span></div>
                       <div class="altarion-ward-body">
                         <strong>${escapeHtml(actor.name)}</strong> gastou <strong>1 ${escapeHtml(slotDesc)}</strong> (${chosenSlot.usable} &rarr; ${calc.nextSlotValue}/${chosenSlot.max}) e recuperou <strong>+${calc.effectiveGain} uso${calc.effectiveGain === 1 ? "" : "s"} de Ancestral Attacks</strong> (${calc.currentUses} &rarr; ${calc.nextUses}/${calc.maxUses})${overflowNote}.
                       </div>
@@ -2143,6 +2104,12 @@ export class CoriaSheetEnhancer {
           if (!root) return;
           dialogRootEl = root;
 
+          // Guarantee inline sword-with-stars SVG renders even if DialogV2 HTML parsing strips <svg> tags
+          const iconBox = root.querySelector(".coria-conv-icon-box.is-svg");
+          if (iconBox && !iconBox.querySelector("svg")) {
+            iconBox.innerHTML = ANCESTRAL_ATTACKS_SWORD_SVG;
+          }
+
           const dialogEl = root.closest(".application, .dialog") || root;
           const confirmBtn = root.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
           confirmBtn?.classList.add("btn-arcane", "coria-conv-confirm-btn");
@@ -2164,7 +2131,6 @@ export class CoriaSheetEnhancer {
               targetDialogEl: dialogEl
             });
           };
-          root.querySelector(".coria-conv-palette-btn")?.addEventListener("click", openPalette);
           root.querySelector(".coria-conv-header")?.addEventListener("contextmenu", openPalette);
 
           const counterValEl = root.querySelector("[data-coria-ancestral-counter] .coria-conv-stat-val");

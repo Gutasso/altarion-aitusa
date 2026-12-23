@@ -8364,6 +8364,25 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   height: 21px;
   display: block;
   color: var(--cwt-icon-color);
+  flex-shrink: 0;
+}
+
+.altarion-aitusa-badge .coria-badge-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.altarion-aitusa-badge .coria-badge-svg svg,
+.altarion-aitusa-badge .coria-badge-svg .coria-ancestral-sword-svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  color: currentColor;
 }
 
 .coria-conv-title {
@@ -8407,103 +8426,6 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   font-size: 14px;
   font-weight: 900;
   color: var(--cwt-text);
-}
-
-.coria-conv-palette-btn {
-  flex: 0 0 auto !important;
-  width: 28px !important;
-  height: 28px !important;
-  min-width: 28px !important;
-  min-height: 28px !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  border-radius: 7px !important;
-  border: 1px solid rgba(var(--cwt-border-rgb), 0.55) !important;
-  background: rgba(10, 6, 20, 0.48) !important;
-  color: var(--cwt-accent) !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  font-size: 13px !important;
-  cursor: pointer !important;
-  outline: none !important;
-  box-shadow: none !important;
-  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
-}
-
-.coria-conv-palette-btn:hover {
-  transform: scale(1.08);
-  border-color: var(--cwt-accent) !important;
-  background: rgba(var(--cwt-accent-rgb), 0.22) !important;
-}
-
-.coria-conv-palette-btn:focus,
-.coria-conv-palette-btn:focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
-}
-
-/* Dynamic conversion rate table right below top indicator */
-.coria-conv-rate-bar {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: rgba(10, 6, 20, 0.58);
-  border: 1px solid rgba(var(--cwt-border-rgb), 0.38);
-}
-
-.coria-conv-rate-title {
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--cwt-text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.coria-conv-rate-cells {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  flex: 1 1 auto;
-}
-
-.coria-conv-rate-cells.is-five {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-.coria-conv-rate-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 5px;
-  background: var(--cwt-toggle-bg);
-  border: 1px solid rgba(var(--cwt-border-rgb), 0.35);
-  font-size: 11px;
-  line-height: 1.2;
-  color: var(--cwt-text-muted);
-  white-space: nowrap;
-}
-
-.coria-conv-rate-chip strong {
-  color: var(--cwt-text);
-  font-weight: 800;
-}
-
-.coria-conv-rate-chip.is-selected {
-  border-color: var(--cwt-accent);
-  background: rgba(var(--cwt-accent-rgb), 0.18);
-  color: var(--cwt-text);
-}
-
-.coria-conv-rate-chip.is-low {
-  opacity: 0.62;
 }
 
 /* Mode selector buttons (Parva) */
@@ -8808,7 +8730,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   color: var(--cwt-text) !important;
 }
 
-/* Inline SVG icon inside ChatMessage cards */
+/* Inline SVG / mask-image icon inside ChatMessage cards (100% DOMPurify-safe) */
 .coria-chat-inline-svg {
   display: inline-flex;
   align-items: center;
@@ -8819,6 +8741,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: 16px;
   height: 16px;
   color: currentColor;
+}
+
+.coria-chat-ancestral-icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  background-color: currentColor;
+  -webkit-mask: url("../assets/icons/ancestral-attacks-sword.svg") center / contain no-repeat;
+  mask: url("../assets/icons/ancestral-attacks-sword.svg") center / contain no-repeat;
+  flex-shrink: 0;
 }
 
 

@@ -291,9 +291,33 @@ test("Backup sheets (_Backup / _Bakcup) are strictly excluded from conversion he
   assert.equal(saved.hasSaved, false);
 });
 
-test("Custom SVG and CoriaWindowThemeManager presets expose all required palette variables", () => {
+test("Custom SVG and CoriaWindowThemeManager presets expose all required palette variables", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
   assert.match(ANCESTRAL_ATTACKS_SWORD_SVG, /<svg[^>]*coria-ancestral-sword-svg/);
   assert.match(ANCESTRAL_ATTACKS_SWORD_SVG, /currentColor/);
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, "assets", "icons", "ancestral-attacks-sword.svg")),
+    true,
+    "Standalone ancestral-attacks-sword.svg asset must exist"
+  );
+
+  // Sheet badge must use ANCESTRAL_ATTACKS_SWORD_SVG instead of fa-bolt
+  const mainSrc = fs.readFileSync(path.join(repoRoot, "scripts", "main.js"), "utf8");
+  const badgeIdx = mainSrc.indexOf('data-coria-color-key="res-ancestral-attacks"');
+  assert.ok(badgeIdx !== -1, "Expected Ancestral Attacks sheet badge in main.js");
+  const badgeSnippet = mainSrc.slice(badgeIdx, badgeIdx + 600);
+  assert.ok(badgeSnippet.includes("ANCESTRAL_ATTACKS_SWORD_SVG"), "Sheet badge must render ANCESTRAL_ATTACKS_SWORD_SVG");
+  assert.ok(!badgeSnippet.includes("fa-bolt"), "Sheet badge must no longer use fa-bolt");
+
+  // Conversion dialogs must omit redundant rate bar & duplicate inner palette button, keeping top header palette via bindCustomTheme
+  const enhancerSrc = fs.readFileSync(path.join(repoRoot, "scripts", "sheet-spellbook-enhancer.js"), "utf8");
+  assert.ok(!enhancerSrc.includes("coria-conv-rate-bar"), "Redundant conversion rate bar must be removed");
+  assert.ok(!enhancerSrc.includes("coria-conv-palette-btn"), "Duplicate inner palette button must be removed from both dialogs");
+  assert.ok(enhancerSrc.includes("coria-chat-ancestral-icon"), "Chat card must use DOMPurify-safe Ancestral Attacks icon");
 
   for (const profileKey of ["parva-sp-converter", "altarion-ancestral-recharge"]) {
     const preset = CoriaWindowThemeManager.PRESETS[profileKey];

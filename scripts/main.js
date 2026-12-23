@@ -21,7 +21,7 @@ import { CoriaWorkshopVfx } from "./workshop-vfx.js";
 import { CoriaSmartDamageDialog } from "./smart-damage-dialog.js";
 import { CoriaGmButtonDock } from "./gm-button-dock.js";
 import { CoriaShadowHorde } from "./shadow-horde.js";
-import { CoriaSheetEnhancer } from "./sheet-spellbook-enhancer.js";
+import { CoriaSheetEnhancer, ANCESTRAL_ATTACKS_SWORD_SVG } from "./sheet-spellbook-enhancer.js";
 import { CoriaGeminiSidebar } from "./coria-gemini-sidebar.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
 
@@ -1227,7 +1227,7 @@ function onRenderActorSheet(sheet, html) {
         ${
           ancestralAttacksItem
             ? `<span class="altarion-aitusa-badge resource is-clickable" data-coria-color-key="res-ancestral-attacks" data-coria-color-label="Ancestral Attacks" title="Ancestral Attacks Remaining (Max = INT Modifier, Long Rest recovery) | Clique para gastar um Spell Slot e recuperar usos | Clique direito para personalizar cor" style="cursor:pointer;">
-                <i class="fas fa-bolt"></i> Ancestral Attacks:
+                <span class="coria-badge-svg" aria-hidden="true">${ANCESTRAL_ATTACKS_SWORD_SVG}</span> Ancestral Attacks:
                 <span role="button" tabindex="0" class="altarion-res-step" data-res="ancestral" data-delta="-1" title="Spend 1 Ancestral Attack">-</span>
                 <strong style="text-decoration:underline; text-underline-offset:2px;">${remainingAttacks} / ${maxAttacks}</strong>
                 <span role="button" tabindex="0" class="altarion-res-step" data-res="ancestral" data-delta="1" title="Recover 1 Ancestral Attack">+</span>
