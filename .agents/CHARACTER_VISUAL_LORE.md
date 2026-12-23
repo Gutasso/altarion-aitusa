@@ -1,6 +1,10 @@
 # Lore Visual Canônica dos Personagens e Locais — Legend of Coria
 
-Use estas referências **SEMPRE** ao gerar Concept Arts, Handouts Full HD, Retratos, Cenários ou VFX personalizados para a campanha. Quando um destes personagens for mencionado, respeite rigorosamente sua aparência, paleta, armadura/trajes, pronomes e arma assinatura (e combine sempre com o retrato oficial anexado de `assets/foundry-icons/tokens/`).
+Use estas referências **SEMPRE** ao gerar Concept Arts, Handouts Full HD, Retratos, Cenários ou VFX personalizados para a campanha.
+**Ordem de Prioridade Visual:**
+1. **Imagens ao vivo em alta resolução do Foundry VTT (VM Oracle)** — especialmente as páginas de cada personagem no menu **Group** do `coria-hub`, Handouts, Journals e Compendiums (acesso 100% somente-leitura via bridge visual, respeitando sigilo de jogador vs Mestre).
+2. **Imagens de referência anexadas pelo jogador** no chat do Pedro Parado.
+3. **Fallback local & descrição canônica abaixo** (`assets/foundry-icons/tokens/` e traços obrigatórios abaixo) caso o ativo específico ainda não esteja sincronizado da VM do Foundry.
 
 ## Personagens Jogadores & Companheiros
 

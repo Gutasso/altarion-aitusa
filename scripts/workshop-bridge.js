@@ -138,17 +138,27 @@ export class CoriaWorkshopBridge {
       this.resolveReachableBaseUrl({ force: true }).catch(() => {});
 
       // Active GM automatically keeps Coria Workshop in sync whenever party members level up,
-      // gain/edit/delete items/spells/features, or change portraits/tokens!
+      // gain/edit/delete items/spells/features, change portraits/tokens, or edit Handouts/Journals!
       if (game.user?.isGM) {
         this._bindAutoPartySyncHooks();
         if (game.users?.activeGM?.id === game.user.id) {
           this.scheduleAutoWorldSync(6500);
+        }
+      } else {
+        // Non-GM Maintainer (e.g. Altarion logged into Official) still syncs player-visible visual content
+        // (Group menu, Handouts, Journals, Compendiums) silently if authenticated in Workshop!
+        const normName = String(game.user?.name || "").trim().toLowerCase();
+        if (normName.includes("altarion")) {
+          setTimeout(() => {
+            this.syncFoundryVisualIndex({ silent: true, playerOnly: true }).catch(() => {});
+          }, 8000);
         }
       }
     });
   }
 
   static _autoSyncTimer = null;
+  static _autoVisualSyncTimer = null;
   static _autoSyncHooksBound = false;
 
   static scheduleAutoWorldSync(delayMs = 1800) {
@@ -158,6 +168,16 @@ export class CoriaWorkshopBridge {
     this._autoSyncTimer = setTimeout(() => {
       this._autoSyncTimer = null;
       this.syncCurrentWorldToWorkshop({ silent: true }).catch(() => {});
+    }, delayMs);
+  }
+
+  static scheduleAutoVisualSync(delayMs = 5000) {
+    if (!game.user?.isGM) return;
+    if (game.users?.activeGM && game.users.activeGM.id !== game.user.id) return;
+    if (this._autoVisualSyncTimer) clearTimeout(this._autoVisualSyncTimer);
+    this._autoVisualSyncTimer = setTimeout(() => {
+      this._autoVisualSyncTimer = null;
+      this.syncFoundryVisualIndex({ silent: true }).catch(() => {});
     }, delayMs);
   }
 
@@ -192,16 +212,33 @@ export class CoriaWorkshopBridge {
 
     Hooks.on("updateActor", (actor, changes) => {
       try {
-        if (!game.user?.isGM || !actor || !resolveCharacterKey(actor)) return;
-        const relevantChange =
+        if (!game.user?.isGM || !actor) return;
+        const relevantVisual =
           "name" in (changes || {}) ||
           "img" in (changes || {}) ||
           "prototypeToken" in (changes || {}) ||
-          changes?.system?.details?.level !== undefined;
-        if (!relevantChange) return;
-        this.scheduleAutoWorldSync(2000);
+          "ownership" in (changes || {}) ||
+          Boolean(changes?.flags?.["coria-hub"]);
+        if (resolveCharacterKey(actor) && (relevantVisual || changes?.system?.details?.level !== undefined)) {
+          this.scheduleAutoWorldSync(2000);
+        } else if (relevantVisual) {
+          this.scheduleAutoVisualSync(5000);
+        }
       } catch (_e) {}
     });
+
+    const onVisualDocMutated = () => {
+      try {
+        if (!game.user?.isGM) return;
+        this.scheduleAutoVisualSync(5000);
+      } catch (_e) {}
+    };
+    Hooks.on("createJournalEntry", onVisualDocMutated);
+    Hooks.on("updateJournalEntry", onVisualDocMutated);
+    Hooks.on("deleteJournalEntry", onVisualDocMutated);
+    Hooks.on("createJournalEntryPage", onVisualDocMutated);
+    Hooks.on("updateJournalEntryPage", onVisualDocMutated);
+    Hooks.on("deleteJournalEntryPage", onVisualDocMutated);
   }
 
   static getEffectiveBaseUrl() {
@@ -590,9 +627,16 @@ export class CoriaWorkshopBridge {
         throw new Error(data?.error || `HTTP ${res.status}`);
       }
 
+      // Also sync the read-only Foundry Visual Index (Handouts, Journals, Compendiums, Actors, coria-hub Group art)
+      // in the background so cloud agents can see everything players see in Foundry VTT!
+      const visualSyncResult = await this.syncFoundryVisualIndex({ silent: true }).catch(() => null);
+
       if (!silent) {
+        const visSummary = visualSyncResult?.totalEntries
+          ? ` + ${visualSyncResult.totalEntries} referências visuais (Handouts/Journals/Compendiums/Coria Hub)`
+          : "";
         ui.notifications?.info?.(
-          `[Coria Workshop] World "${worldId}" sincronizado com sucesso (${exportedActors.length} fichas ativas, backups excluídos)!`
+          `[Coria Workshop] World "${worldId}" sincronizado com sucesso (${exportedActors.length} fichas ativas${visSummary}, backups excluídos)!`
         );
       }
       return true;
@@ -604,6 +648,587 @@ export class CoriaWorkshopBridge {
         );
       }
       return false;
+    }
+  }
+
+  /**
+   * Build a strictly READ-ONLY catalog of Foundry VTT visual assets & lore visible in the active world:
+   *  - `coria-hub` high-res assets & Group/Handout settings (NEVER mutates `coria-hub`!)
+   *  - Journals & Handouts (`game.journal`: image pages, embedded `<img>`, and text excerpts)
+   *  - Actors & Group sheets (`game.actors`: portraits, tokens, `coria-hub` flags, bio images — excluding `*_Backup`)
+   *  - Compendiums (`game.packs`: custom/campaign JournalEntry, Actor, Item, Scene packs)
+   *  - Scenes (`game.scenes`: active/navigable battlemaps & thumbnails)
+   * Respects exact Foundry v13 ownership levels so non-GM players never see `gm_only` secrets.
+   */
+  static async buildFoundryVisualIndex({ playerOnly = false } = {}) {
+    const IMAGE_EXT_RE = /\.(png|jpe?g|webp|avif|gif)$/i;
+    const SENSITIVE_KEY_RE = /(pass|secret|token|apikey|api_key|auth|cookie|credential|email)/i;
+    const GM_ONLY_PATH_RE = /(?:^|\/|[_-])(gm[-_]?only|secret|spoiler|hidden|mestre)(?:[_./-]|$)/i;
+    const OBSERVER_LEVEL = Number(globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2);
+    const INHERIT_LEVEL = Number(globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.INHERIT ?? -1);
+    const nonGmPlayers = Array.from(game.users || []).filter(u => u && !u.isGM);
+
+    const normalizeAssetPath = raw => {
+      let s = String(raw || "").trim();
+      if (!s || s.length > 600) return "";
+      if (/^(?:https?:|data:|blob:|javascript:)/i.test(s)) return "";
+      s = s.split("?")[0].split("#")[0].replace(/\\/g, "/").replace(/^\/+/, "");
+      s = s.replace(/^(?:coria-foundry|foundry-media)\//i, "").replace(/^\/+/, "");
+      if (!s || s.includes("..") || s.includes("*") || s.toLowerCase().includes("mystery-man")) return "";
+      if (!IMAGE_EXT_RE.test(s)) return "";
+      return s;
+    };
+
+    const extractImgSrcsFromHtml = html => {
+      const out = [];
+      const str = String(html || "");
+      const re = /<img[^>]+src=["']([^"']+)["']/gi;
+      let m;
+      while ((m = re.exec(str)) !== null) {
+        const clean = normalizeAssetPath(m[1]);
+        if (clean) out.push(clean);
+        if (out.length >= 16) break;
+      }
+      return out;
+    };
+
+    const isDocPlayerVisible = (doc, parentDoc = null) => {
+      if (playerOnly) return true;
+      if (!doc) return false;
+      const own = doc.ownership || {};
+      const def = Number(own.default ?? INHERIT_LEVEL);
+      if (def === INHERIT_LEVEL && parentDoc) {
+        return isDocPlayerVisible(parentDoc, null);
+      }
+      if (def >= OBSERVER_LEVEL) return true;
+      for (const u of nonGmPlayers) {
+        const userLevel = Number(own[u.id] ?? -1);
+        if (userLevel >= OBSERVER_LEVEL) return true;
+        try {
+          if (typeof doc.testUserPermission === "function" && doc.testUserPermission(u, "OBSERVER")) {
+            return true;
+          }
+        } catch (_e) {}
+      }
+      return false;
+    };
+
+    const humanizePathLabel = relPath => {
+      const parts = String(relPath || "").split("/").filter(Boolean);
+      const file = parts[parts.length - 1] || "";
+      const base = file.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+      const parent = parts.length >= 2 ? parts[parts.length - 2].replace(/[_-]+/g, " ").trim() : "";
+      const titled = base.replace(/\b\w/g, c => c.toUpperCase());
+      return parent && !base.toLowerCase().includes(parent.toLowerCase())
+        ? `${titled} (${parent})`
+        : titled || relPath;
+    };
+
+    const inferTagsFromPath = relPath => {
+      return String(relPath || "")
+        .replace(/\.[^.]+$/, "")
+        .split(/[\/_\-\s]+/)
+        .map(t => t.trim().toLowerCase())
+        .filter(t => t.length >= 2 && !["modules", "worlds", "assets", "images", "img", "png", "jpg", "webp"].includes(t))
+        .slice(0, 12);
+    };
+
+    const entries = [];
+    const playerVisiblePaths = new Set();
+    const pushEntry = entry => {
+      if (!entry) return;
+      if (playerOnly && entry.visibility === "gm_only") return;
+      if (entry.path && entry.visibility === "player") {
+        playerVisiblePaths.add(entry.path.toLowerCase());
+      }
+      entries.push(entry);
+    };
+
+    // 1. Read-only scan of `coria-hub` world/client settings (Group menu characters, Handouts, Antiga Elnor, World Lore)
+    const scanCoriaHubObject = (val, contextTitle, depth = 0, inheritedVisibility = "player") => {
+      if (!val || depth > 6 || entries.length >= 1100) return;
+      if (typeof val === "string") {
+        const norm = normalizeAssetPath(val);
+        if (norm) {
+          pushEntry({
+            title: contextTitle || humanizePathLabel(norm),
+            source: "coria-hub-data",
+            category: "coria-hub",
+            path: norm,
+            folder: "Coria Hub",
+            tags: ["coria-hub", ...inferTagsFromPath(norm)],
+            excerpt: "",
+            visibility: GM_ONLY_PATH_RE.test(norm) ? "gm_only" : inheritedVisibility,
+            priority: 95
+          });
+        } else if (val.includes("<img")) {
+          for (const imgPath of extractImgSrcsFromHtml(val)) {
+            pushEntry({
+              title: contextTitle || humanizePathLabel(imgPath),
+              source: "coria-hub-data",
+              category: "coria-hub",
+              path: imgPath,
+              folder: "Coria Hub",
+              tags: ["coria-hub", ...inferTagsFromPath(imgPath)],
+              excerpt: stripHtmlShort(val, 260),
+              visibility: GM_ONLY_PATH_RE.test(imgPath) ? "gm_only" : inheritedVisibility,
+              priority: 92
+            });
+          }
+        }
+        return;
+      }
+      if (Array.isArray(val)) {
+        for (let i = 0; i < Math.min(val.length, 120); i++) {
+          scanCoriaHubObject(val[i], contextTitle, depth + 1, inheritedVisibility);
+        }
+        return;
+      }
+      if (typeof val === "object") {
+        const objHidden = Boolean(
+          val.gmOnly || val.gm_only || val.hidden === true || val.secret === true || val.visible === false
+        );
+        const vis = objHidden ? "gm_only" : inheritedVisibility;
+        const localTitle = String(
+          val.name || val.title || val.label || val.characterName || val.displayName || contextTitle || ""
+        )
+          .trim()
+          .slice(0, 140);
+        const localExcerpt = stripHtmlShort(
+          val.description || val.bio || val.biography || val.lore || val.summary || val.subtitle || val.text || "",
+          320
+        );
+        const localTags = ["coria-hub"];
+        if (val.category) localTags.push(String(val.category).trim().toLowerCase());
+        if (val.type) localTags.push(String(val.type).trim().toLowerCase());
+        if (val.region) localTags.push(String(val.region).trim().toLowerCase());
+
+        for (const [k, v] of Object.entries(val)) {
+          if (SENSITIVE_KEY_RE.test(k)) continue;
+          if (typeof v === "string") {
+            const norm = normalizeAssetPath(v);
+            if (norm) {
+              const isGroupHint = /group|grupo|party|member|hero|character|portrait|personag/i.test(
+                `${localTitle} ${k} ${norm}`
+              );
+              pushEntry({
+                title: localTitle ? `${localTitle} — Coria Hub` : humanizePathLabel(norm),
+                source: isGroupHint ? "coria-hub-group" : "coria-hub-data",
+                category: isGroupHint ? "coria-hub-group" : "coria-hub-handout",
+                path: norm,
+                folder: isGroupHint ? "Coria Hub / Group" : "Coria Hub",
+                tags: [...localTags, k.toLowerCase(), ...inferTagsFromPath(norm)],
+                excerpt: localExcerpt,
+                visibility: GM_ONLY_PATH_RE.test(norm) ? "gm_only" : vis,
+                priority: isGroupHint ? 100 : 95
+              });
+            } else if (v.includes("<img")) {
+              for (const imgPath of extractImgSrcsFromHtml(v)) {
+                pushEntry({
+                  title: localTitle ? `${localTitle} — Coria Hub` : humanizePathLabel(imgPath),
+                  source: "coria-hub-data",
+                  category: "coria-hub",
+                  path: imgPath,
+                  folder: "Coria Hub",
+                  tags: [...localTags, ...inferTagsFromPath(imgPath)],
+                  excerpt: localExcerpt || stripHtmlShort(v, 280),
+                  visibility: GM_ONLY_PATH_RE.test(imgPath) ? "gm_only" : vis,
+                  priority: 92
+                });
+              }
+            }
+          } else if (v && typeof v === "object") {
+            scanCoriaHubObject(v, localTitle || k, depth + 1, vis);
+          }
+        }
+      }
+    };
+
+    try {
+      const settingKeys = game.settings?.settings ? Array.from(game.settings.settings.keys()) : [];
+      for (const fullKey of settingKeys) {
+        if (!String(fullKey).startsWith("coria-hub.")) continue;
+        const shortKey = String(fullKey).slice("coria-hub.".length);
+        if (SENSITIVE_KEY_RE.test(shortKey)) continue;
+        try {
+          const val = game.settings.get("coria-hub", shortKey);
+          scanCoriaHubObject(val, `Coria Hub (${shortKey})`, 0, "player");
+        } catch (_e) {
+          // ignore GM-restricted setting when running as player
+        }
+      }
+    } catch (_e) {}
+
+    // 2. Read-only FilePicker scan of `modules/coria-hub` high-res art (Group menu portraits, Antiga Elnor, Handouts)
+    const FilePickerImpl = foundry?.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
+    const browseImagesRecursive = async (startDir, { maxDepth = 4, maxFiles = 320, skipDirs = [] } = {}) => {
+      if (!FilePickerImpl?.browse) return [];
+      const found = [];
+      const visited = new Set();
+      const skipSet = new Set(skipDirs.map(d => d.toLowerCase()));
+
+      const walk = async (dir, depth) => {
+        if (depth > maxDepth || found.length >= maxFiles) return;
+        const normDir = String(dir || "").replace(/\/+$/, "");
+        if (!normDir || visited.has(normDir)) return;
+        visited.add(normDir);
+        let res;
+        try {
+          res = await FilePickerImpl.browse("data", normDir);
+        } catch (_e) {
+          return;
+        }
+        for (const f of res?.files || []) {
+          if (found.length >= maxFiles) break;
+          const norm = normalizeAssetPath(f);
+          if (norm) found.push(norm);
+        }
+        if (depth < maxDepth) {
+          for (const sub of res?.dirs || []) {
+            if (found.length >= maxFiles) break;
+            const cleanSub = String(sub || "").replace(/\/+$/, "");
+            const lastSeg = cleanSub.split("/").pop()?.toLowerCase() || "";
+            if (skipSet.has(lastSeg) || lastSeg.startsWith(".")) continue;
+            await walk(cleanSub, depth + 1);
+          }
+        }
+      };
+
+      await walk(startDir, 0);
+      return found;
+    };
+
+    try {
+      const coriaHubFiles = await browseImagesRecursive("modules/coria-hub", {
+        maxDepth: 5,
+        maxFiles: 350,
+        skipDirs: ["node_modules", ".git", "scripts", "styles", "templates", "lang"]
+      });
+      for (const filePath of coriaHubFiles) {
+        const low = filePath.toLowerCase();
+        const isGroup = /group|grupo|party|personag|char|hero|portrait|member|altarion|aitusa|flinn|parva|kyrion/i.test(low);
+        const isHandout = /handout|lore|world|elnor|academia|city|map|region|lugar|local|npc/i.test(low);
+        const source = isGroup ? "coria-hub-group" : isHandout ? "coria-hub-handout" : "coria-hub-asset";
+        const vis = GM_ONLY_PATH_RE.test(low) ? "gm_only" : "player";
+        pushEntry({
+          title: `${humanizePathLabel(filePath)} — Coria Hub`,
+          source,
+          category: source,
+          path: filePath,
+          folder: filePath.split("/").slice(1, -1).join(" / "),
+          tags: ["coria-hub", ...(isGroup ? ["group"] : []), ...(isHandout ? ["handout"] : []), ...inferTagsFromPath(filePath)],
+          excerpt: "",
+          visibility: vis,
+          priority: isGroup ? 98 : isHandout ? 90 : 75
+        });
+      }
+    } catch (_e) {}
+
+    // 3. Journals & Handouts (`game.journal`) — image pages, embedded `<img>`, and text lore excerpts
+    let textOnlyCount = 0;
+    for (const journal of game.journal || []) {
+      if (!journal) continue;
+      const folderName = journal.folder?.name ? String(journal.folder.name).trim() : "";
+      const journalVisible = isDocPlayerVisible(journal);
+      const pages = Array.from(journal.pages || []);
+      let journalHadImage = false;
+      const journalTextParts = [];
+
+      for (const page of pages) {
+        if (!page) continue;
+        const pageVisible = isDocPlayerVisible(page, journal);
+        const vis = pageVisible ? "player" : "gm_only";
+        if (playerOnly && vis !== "player") continue;
+
+        const pageTitle = page.name && page.name !== journal.name ? `${journal.name} — ${page.name}` : journal.name;
+        const pageExcerpt = stripHtmlShort(page.text?.content || page.image?.caption || "", 340);
+        if (pageExcerpt && journalTextParts.length < 2) journalTextParts.push(pageExcerpt);
+
+        if (page.type === "image" && page.src) {
+          const norm = normalizeAssetPath(page.src);
+          if (norm) {
+            journalHadImage = true;
+            pushEntry({
+              title: pageTitle,
+              source: "journal",
+              category: "handout-image",
+              path: norm,
+              folder: folderName || "Journals & Handouts",
+              tags: ["journal", "handout", ...inferTagsFromPath(norm), ...(folderName ? [folderName.toLowerCase()] : [])],
+              excerpt: pageExcerpt,
+              visibility: vis,
+              priority: 85
+            });
+          }
+        }
+
+        if (page.text?.content && String(page.text.content).includes("<img")) {
+          for (const imgPath of extractImgSrcsFromHtml(page.text.content)) {
+            journalHadImage = true;
+            pushEntry({
+              title: pageTitle,
+              source: "journal",
+              category: "journal-embedded-image",
+              path: imgPath,
+              folder: folderName || "Journals & Handouts",
+              tags: ["journal", "handout", ...inferTagsFromPath(imgPath), ...(folderName ? [folderName.toLowerCase()] : [])],
+              excerpt: pageExcerpt,
+              visibility: vis,
+              priority: 82
+            });
+          }
+        }
+      }
+
+      if (!journalHadImage && journalTextParts.length > 0 && textOnlyCount < 120) {
+        const vis = journalVisible ? "player" : "gm_only";
+        if (!playerOnly || vis === "player") {
+          textOnlyCount++;
+          pushEntry({
+            title: journal.name,
+            source: "journal-text",
+            category: "journal-lore",
+            path: "",
+            folder: folderName || "Journals & Handouts",
+            tags: ["journal", "lore", ...(folderName ? [folderName.toLowerCase()] : [])],
+            excerpt: journalTextParts.join(" ").slice(0, 380),
+            visibility: vis,
+            priority: 45
+          });
+        }
+      }
+    }
+
+    // 4. Actors & Group Sheets (`game.actors`) — strictly excludes `*_Backup` / `*_Bakcup`!
+    for (const actor of game.actors || []) {
+      if (!actor || isIgnoredBackupActor(actor)) continue;
+      const isPartyOrGroup = actor.type === "character" || actor.type === "group" || Boolean(resolveCharacterKey(actor));
+      const vis = isPartyOrGroup || isDocPlayerVisible(actor) ? "player" : "gm_only";
+      if (playerOnly && vis !== "player") continue;
+
+      const bioHtml = actor.system?.details?.biography?.value || "";
+      const bioExcerpt = stripHtmlShort(bioHtml, 300);
+      const actorFolder = actor.folder?.name ? String(actor.folder.name).trim() : actor.type === "character" ? "Personagens" : "NPCs & Criaturas";
+
+      // Check `actor.flags["coria-hub"]` first (high-res Group portraits!)
+      if (actor.flags?.["coria-hub"]) {
+        scanCoriaHubObject(actor.flags["coria-hub"], `${actor.name} (Coria Hub Group)`, 0, vis);
+      }
+
+      const mainImg = normalizeAssetPath(actor.img);
+      if (mainImg) {
+        pushEntry({
+          title: `${actor.name} (${actor.type === "character" ? "Personagem" : actor.type === "group" ? "Grupo" : "Ator"})`,
+          source: "actor",
+          category: `actor-${actor.type || "npc"}`,
+          path: mainImg,
+          folder: actorFolder,
+          tags: ["actor", actor.type || "npc", ...inferTagsFromPath(mainImg)],
+          excerpt: bioExcerpt,
+          visibility: vis,
+          priority: isPartyOrGroup ? 78 : 55
+        });
+      }
+
+      for (const bioImg of extractImgSrcsFromHtml(bioHtml)) {
+        pushEntry({
+          title: `${actor.name} — Arte da Biografia`,
+          source: "actor",
+          category: "actor-bio-image",
+          path: bioImg,
+          folder: actorFolder,
+          tags: ["actor", "bio", ...inferTagsFromPath(bioImg)],
+          excerpt: bioExcerpt,
+          visibility: vis,
+          priority: isPartyOrGroup ? 84 : 58
+        });
+      }
+    }
+
+    // 5. Compendiums (`game.packs`) — prioritize custom/campaign/world/coria packs (skip massive generic dnd5e SRD packs)
+    let compendiumEntries = 0;
+    const isPackPlayerVisible = pack => {
+      if (playerOnly) return Boolean(pack?.visible);
+      if (!pack) return false;
+      const pOwn = pack.ownership?.PLAYER;
+      if (typeof pOwn === "string") {
+        return ["LIMITED", "OBSERVER", "OWNER"].includes(pOwn.toUpperCase());
+      }
+      if (Number.isFinite(Number(pOwn))) {
+        return Number(pOwn) >= 1;
+      }
+      return !pack.private;
+    };
+
+    for (const pack of game.packs || []) {
+      if (!pack || compendiumEntries >= 220) break;
+      const docName = String(pack.documentName || "");
+      if (!["JournalEntry", "Actor", "Item", "Scene"].includes(docName)) continue;
+      const pkgName = String(pack.metadata?.packageName || "").toLowerCase();
+      // Skip giant stock SRD/system/animation compendiums to keep visual index crisp and campaign-relevant
+      if (["dnd5e", "jb2a_dnd5e", "jb2a_patreon", "autoanimations", "dnd5e-animations"].includes(pkgName)) {
+        continue;
+      }
+      const vis = isPackPlayerVisible(pack) ? "player" : "gm_only";
+      if (playerOnly && vis !== "player") continue;
+
+      const packLabel = String(pack.title || pack.metadata?.label || pack.collection).trim();
+      try {
+        const idx = await pack.getIndex({ fields: ["img", "name", "type"] });
+        const idxArr = Array.from(idx || []);
+        for (const item of idxArr.slice(0, 80)) {
+          if (compendiumEntries >= 220) break;
+          const imgPath = normalizeAssetPath(item?.img);
+          if (!imgPath) continue;
+          compendiumEntries++;
+          pushEntry({
+            title: `${item.name || "Entrada"} — ${packLabel}`,
+            source: "compendium",
+            category: `compendium-${docName.toLowerCase()}`,
+            path: imgPath,
+            folder: `Compendium / ${packLabel}`,
+            tags: ["compendium", docName.toLowerCase(), pkgName, ...inferTagsFromPath(imgPath)],
+            excerpt: "",
+            visibility: vis,
+            priority: 65
+          });
+        }
+
+        // For lightweight campaign JournalEntry compendiums (<= 25 entries), also extract page images & excerpts
+        if (docName === "JournalEntry" && idxArr.length > 0 && idxArr.length <= 25 && compendiumEntries < 220) {
+          const docs = await pack.getDocuments().catch(() => []);
+          for (const jDoc of docs || []) {
+            for (const page of jDoc.pages || []) {
+              if (compendiumEntries >= 220) break;
+              const excerpt = stripHtmlShort(page.text?.content || page.image?.caption || "", 260);
+              const imgs = [];
+              if (page.type === "image" && page.src) {
+                const n = normalizeAssetPath(page.src);
+                if (n) imgs.push(n);
+              }
+              if (page.text?.content && String(page.text.content).includes("<img")) {
+                imgs.push(...extractImgSrcsFromHtml(page.text.content));
+              }
+              for (const imgPath of imgs) {
+                compendiumEntries++;
+                pushEntry({
+                  title: `${jDoc.name}${page.name && page.name !== jDoc.name ? ` — ${page.name}` : ""} (${packLabel})`,
+                  source: "compendium",
+                  category: "compendium-journal",
+                  path: imgPath,
+                  folder: `Compendium / ${packLabel}`,
+                  tags: ["compendium", "journal", "handout", pkgName, ...inferTagsFromPath(imgPath)],
+                  excerpt,
+                  visibility: vis,
+                  priority: 74
+                });
+              }
+            }
+          }
+        }
+      } catch (_e) {}
+    }
+
+    // 6. Scenes (`game.scenes`) — active / navigable battlemaps
+    for (const scene of game.scenes || []) {
+      if (!scene) continue;
+      const vis = scene.active || scene.navigation || isDocPlayerVisible(scene) ? "player" : "gm_only";
+      if (playerOnly && vis !== "player") continue;
+      const bg = normalizeAssetPath(scene.background?.src || scene.thumb);
+      if (!bg) continue;
+      pushEntry({
+        title: `${scene.name} (Cena / Mapa)`,
+        source: "scene",
+        category: "scene-map",
+        path: bg,
+        folder: scene.folder?.name ? String(scene.folder.name).trim() : "Cenas",
+        tags: ["scene", "map", "battlemap", ...inferTagsFromPath(bg)],
+        excerpt: "",
+        visibility: vis,
+        priority: 48
+      });
+    }
+
+    // 7. World-uploaded assets (`worlds/<worldId>`) for GM only — unreferenced raw files remain strictly `gm_only`!
+    if (game.user?.isGM && !playerOnly && game.world?.id) {
+      try {
+        const worldFiles = await browseImagesRecursive(`worlds/${game.world.id}`, {
+          maxDepth: 3,
+          maxFiles: 180,
+          skipDirs: ["data", "packs", "backups", ".git"]
+        });
+        for (const filePath of worldFiles) {
+          const alreadyPlayerVisible = playerVisiblePaths.has(filePath.toLowerCase());
+          pushEntry({
+            title: humanizePathLabel(filePath),
+            source: "world-asset",
+            category: "world-image",
+            path: filePath,
+            folder: filePath.split("/").slice(2, -1).join(" / ") || "World Assets",
+            tags: ["world", ...inferTagsFromPath(filePath)],
+            excerpt: "",
+            visibility: alreadyPlayerVisible ? "player" : "gm_only",
+            priority: 35
+          });
+        }
+      } catch (_e) {}
+    }
+
+    return entries;
+  }
+
+  /**
+   * Push the read-only Foundry VTT Visual Index to Coria Workshop (`POST /api/worlds/:worldId/visual-index`)
+   * so Pedro Parado and the Concept/VFX Artist agents can inspect live Handouts, Journals, Compendiums,
+   * and high-res `coria-hub` Group menu art directly from the Oracle Cloud VM.
+   */
+  static async syncFoundryVisualIndex({ silent = true, playerOnly = false } = {}) {
+    const effectivePlayerOnly = Boolean(playerOnly || !game.user?.isGM);
+    const probe = await this.resolveReachableBaseUrl({ force: false });
+    const baseUrl = probe.ok ? probe.url : getConfiguredWorkshopUrl();
+    const syncToken = game.user?.isGM ? getWorkshopSyncToken() : "";
+    const rawSyncWorldId = String(game.world?.id || "").trim().toLowerCase();
+    const worldId =
+      !rawSyncWorldId || rawSyncWorldId === "gutaum-hub" || rawSyncWorldId === "campanha-sla-um-nome-ai"
+        ? "campanha-sla-um-nome-ai"
+        : game.world.id;
+    const worldTitle =
+      worldId === "campanha-sla-um-nome-ai"
+        ? "Legend of Coria: Rise of the Arcane Echoes"
+        : game.world?.title || worldId;
+
+    try {
+      const entries = await this.buildFoundryVisualIndex({ playerOnly: effectivePlayerOnly });
+      const headers = { "Content-Type": "application/json" };
+      if (syncToken) headers["X-Workshop-Sync-Token"] = syncToken;
+
+      const res = await fetch(`${baseUrl}/api/worlds/${encodeURIComponent(worldId)}/visual-index`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({
+          worldTitle,
+          syncedBy: game.user?.name || (effectivePlayerOnly ? "Maintainer" : "Gamemaster"),
+          playerOnly: effectivePlayerOnly,
+          entries
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      if (!silent) {
+        ui.notifications?.info?.(
+          `[Coria Workshop] Índice visual do Foundry sincronizado (${data.totalEntries || entries.length} itens, ${data.playerEntries || 0} visíveis aos jogadores)!`
+        );
+      }
+      return data;
+    } catch (err) {
+      if (!silent) {
+        ui.notifications?.warn?.(`[Coria Workshop] Falha ao sincronizar índice visual do Foundry: ${err.message}`);
+      }
+      console.warn("[Altarion & Aitusa] Foundry visual index sync failed:", err?.message || err);
+      return null;
     }
   }
 }

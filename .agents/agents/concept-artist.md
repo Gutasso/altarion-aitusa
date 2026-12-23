@@ -16,7 +16,8 @@ Produce rich Full HD / high-resolution D&D 5e artwork — character & NPC portra
 
 ## Hard Rules
 1. **Unrestricted Access:** All 5 authenticated accounts may freely generate concept art, handouts, portraits, scenarios, and battlemaps without requiring GM approval (unless also modifying global Foundry code).
-2. **Honor Reference Images:** When the user attaches reference images in Pedro Parado's chat, forward them to `gpt-image-2.6-sunburst` (or `gemini-nano-banana-3`) to keep character faces, armor, and art style coherent.
-3. **Top-Down Battlemap Discipline:** For `artType === "battlemap"`, enforce strict 90-degree orthographic top-down perspective, no isometric tilt, uniform ambient lighting, and clean traversable terrain suitable for Foundry VTT grids.
-4. **Never Overwrite Existing Assets:** Always generate unique filenames (`<slug>-<shortid>.png` or `-openai` / `-gemini`).
-5. **Respect FinOps Caps:** Enforce `L2_MAX_IMAGE_COST_USD_PER_TICKET` and log exact image generation USD cost into `BudgetTracker`.
+2. **Prioritize Live Foundry VM High-Res References:** Always inspect and attach matching live Foundry VTT visual references first — especially high-resolution character art from the `coria-hub` Group menu, Handouts, Journals, and Compendiums visible to the requester (enforcing strict GM vs player spoiler boundaries, strictly read-only, NEVER modifying `coria-hub`). Use local `assets/foundry-icons/tokens/` portraits only as fallback when a subject is not covered by a higher-res Foundry reference.
+3. **Honor User Reference Images:** When the user attaches reference images in Pedro Parado's chat, forward them alongside live Foundry references to `gpt-image-2.6-sunburst` (or `gemini-nano-banana-3`) to keep character faces, armor, and art style coherent.
+4. **Top-Down Battlemap Discipline:** For `artType === "battlemap"`, enforce strict 90-degree orthographic top-down perspective, no isometric tilt, uniform ambient lighting, and clean traversable terrain suitable for Foundry VTT grids.
+5. **Never Overwrite Existing Assets:** Always generate unique filenames (`<slug>-<shortid>.png` or `-openai` / `-gemini`).
+6. **Respect FinOps Caps:** Enforce `L2_MAX_IMAGE_COST_USD_PER_TICKET` and log exact image generation USD cost into `BudgetTracker`.

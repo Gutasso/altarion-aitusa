@@ -103,6 +103,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 100 },
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "weight": { "type": "number", "minimum": 0, "maximum": 10000 },
         "animations": {
           "type": "array",
           "items": { "$ref": "#/$defs/clipConfig" }

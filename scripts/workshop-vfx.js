@@ -1265,69 +1265,35 @@ export class CoriaWorkshopVfx {
             trailMask.endFill();
           }
 
-          const thrustLen = bladeLen * (1.42 + 0.24 * growFrac);
+          const thrustLen = bladeLen * (1.52 + 0.24 * growFrac);
           const baseThrustScale = thrustLen / texW;
-          const growthOpacity = Math.pow(Math.max(0.02, growFrac), 0.65);
+          const growthOpacity = Math.pow(Math.max(0.02, growFrac), 0.6);
 
           mainSp.x = originX;
           mainSp.y = 0;
           mainSp.rotation = 0;
-          mainSp.scale.set(baseThrustScale, baseThrustScale * 0.78);
-          mainSp.alpha = growthOpacity * trailFade * 0.96;
+          mainSp.scale.set(baseThrustScale, baseThrustScale * 0.92);
+          mainSp.alpha = growthOpacity * trailFade * 1.0;
           mainSp.tint = customTint || 0xffffff;
 
-          echo1.x = originX + bladeLen * 0.04;
+          echo1.x = originX + bladeLen * 0.03;
           echo1.y = 0;
-          echo1.rotation = 0.03;
-          echo1.scale.set(baseThrustScale * 1.06, baseThrustScale * 0.84);
-          echo1.alpha = growthOpacity * trailFade * 0.62;
+          echo1.rotation = 0.02;
+          echo1.scale.set(baseThrustScale * 1.04, baseThrustScale * 0.96);
+          echo1.alpha = growthOpacity * trailFade * 0.56;
           echo1.tint = customTint ? brightenHexInt(customTint, 0.2) : 0xf472b6;
 
           if (echo2) {
-            echo2.x = originX - bladeLen * 0.03;
+            echo2.x = originX - bladeLen * 0.02;
             echo2.y = 0;
-            echo2.rotation = -0.03;
-            echo2.scale.set(baseThrustScale * 1.12, baseThrustScale * 0.9);
-            echo2.alpha = growthOpacity * trailFade * 0.48;
+            echo2.rotation = -0.02;
+            echo2.scale.set(baseThrustScale * 1.08, baseThrustScale * 1.0);
+            echo2.alpha = growthOpacity * trailFade * 0.42;
             echo2.tint = customTint ? darkenHexInt(customTint, 0.85) : 0x9333ea;
           }
 
           const cPink = customTint || 0xf472b6;
           const cViolet = customTint ? darkenHexInt(customTint, 0.78) : 0xa855f7;
-          const cCore = customTint ? brightenHexInt(customTint, 0.75) : 0xfdf2f8;
-
-          if (growFrac > 0.02 && trailFade > 0.01) {
-            const beamLen = Math.max(8, tipX - originX);
-            const segs = 20;
-            const drawSpearBand = (halfHRatio, colorHex, alphaMult) => {
-              const topPts = [];
-              const botPts = [];
-              for (let i = 0; i <= segs; i++) {
-                const frac = i / segs;
-                const bx = originX + beamLen * frac;
-                const prof = frac < 0.72 ? Math.pow(frac / 0.72, 0.75) : Math.pow(1 - (frac - 0.72) / 0.28, 0.85);
-                const hh = bladeLen * halfHRatio * prof * (0.45 + 0.55 * growFrac);
-                topPts.push([bx, -hh]);
-                botPts.push([bx, hh]);
-              }
-              fxG.lineStyle(0);
-              fxG.beginFill(colorHex, Math.min(1, alphaMult * trailFade * (0.35 + 0.65 * growFrac)));
-              fxG.moveTo(topPts[0][0], topPts[0][1]);
-              for (let i = 1; i <= segs; i++) fxG.lineTo(topPts[i][0], topPts[i][1]);
-              for (let i = segs; i >= 0; i--) fxG.lineTo(botPts[i][0], botPts[i][1]);
-              fxG.closePath();
-              fxG.endFill();
-            };
-
-            drawSpearBand(0.24, cViolet, 0.42);
-            drawSpearBand(0.14, cPink, 0.62);
-            drawSpearBand(0.045, cCore, 0.84);
-
-            fxG.lineStyle(Math.max(1.5, 3.2 * effScale * growFrac), cCore, 0.92 * trailFade * growFrac);
-            fxG.moveTo(originX, 0);
-            fxG.lineTo(tipX, 0);
-            fxG.lineStyle(0);
-          }
 
           for (const s of sparks) {
             const spawnT = 0.05 + s.f1 * 0.88;

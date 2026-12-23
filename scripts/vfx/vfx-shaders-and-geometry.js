@@ -421,15 +421,36 @@ export function normalizeLegacyTrailAreaToClips(v) {
   return clips;
 }
 
-export function pickPlayableClipsForVariant(v) {
+export function pickWeightedRandomEntry(entries, rng = Math.random) {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  if (entries.length === 1) return entries[0];
+  const weights = entries.map(e => {
+    const raw = e?.weight === undefined || e?.weight === null || e?.weight === "" ? 1 : Number(e.weight);
+    return Number.isFinite(raw) && raw >= 0 ? raw : 1;
+  });
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  const roll = Math.max(0, Math.min(0.999999999, Number(typeof rng === "function" ? rng() : Math.random()) || 0));
+  if (totalWeight <= 0) {
+    return entries[Math.floor(roll * entries.length)];
+  }
+  const threshold = roll * totalWeight;
+  let cumulative = 0;
+  for (let i = 0; i < entries.length; i++) {
+    cumulative += weights[i];
+    if (threshold < cumulative) return entries[i];
+  }
+  return entries[entries.length - 1];
+}
+
+export function pickPlayableClipsForVariant(v, rng = Math.random) {
   if (!v || typeof v !== "object") return [];
   if (v.randomEnabled && Array.isArray(v.randomPool)) {
     const nonEmpty = v.randomPool.filter(
       entry => Array.isArray(entry?.animations) && entry.animations.some(c => Boolean(c?.animationId))
     );
     if (nonEmpty.length > 0) {
-      const chosen = nonEmpty[Math.floor(Math.random() * nonEmpty.length)];
-      return chosen.animations.filter(c => Boolean(c?.animationId));
+      const chosen = pickWeightedRandomEntry(nonEmpty, rng);
+      return (chosen?.animations || []).filter(c => Boolean(c?.animationId));
     }
     return [];
   }
