@@ -1,17 +1,29 @@
 /**
  * CoriaHubHandoutsEnhancer — Non-destructive UI enhancer for Coria Hub Handouts.
  *
- * - Reuses pure grouping, permission, decoding, and search logic from `../helpers/hub-handouts-logic.js`.
- * - Integrates via Foundry hooks (`renderCoriaHubApp`, `closeCoriaHubApp`, `renderApplication`, `closeApplication`,
- *   `renderApplicationV2`, `closeApplicationV2`) and a strictly scoped `MutationObserver` on `#coria-hub-wrapper`.
- * - Drains `takeRecords()`, throttles via `requestAnimationFrame` + debounce, and disconnects cleanly on close.
- * - Never modifies `coria-hub` or Foundry core files; reparents original card DOM nodes without recreating them.
+ * Targets `coria-hub` v1.1.2's real DOM structure without mutating any `coria-hub`
+ * or Foundry core files:
+ *   - Active screen: `#coria-hub-wrapper #screen-journal.active`
+ *   - Active tab:    `.journal-nav-btn.active[data-category="handouts"]`
+ *   - Container:     `#journal-grid-wrapper`
+ *   - Native cards:  `.compendium-card` inside `.compendium-grid`
+ *
+ * Capabilities:
+ *   - Real-time accent-insensitive search strictly by folder name or handout title
+ *   - Dynamic Foundry Journal folder grouping at arbitrary depth (including nested
+ *     depth-2+ subfolders under `Handouts` that `coria-hub`'s depth-1 loop skips)
+ *   - Native `.compendium-group-header-wrapper` + `.compendium-grid` presentation
+ *     matching Bestiário / NPCs / Facções aesthetic
+ *   - Preserves original `.compendium-card` DOM nodes and their jQuery click handlers,
+ *     plus GM Edit Mode (`Editar` / `Concluir` and `+ Adicionar` buttons)
+ *   - Strict GM vs non-GM permission enforcement and `_Backup` / `_Bakcup` exclusion
  */
 
 import {
   normalizeSearchText,
   safeDecodePathSegment,
   extractFolderFromAssetPath,
+  isDescendantOfFolder,
   resolveJournalFolderPath,
   isHandoutVisibleToUser,
   resolveHandoutFolderName,
@@ -20,50 +32,35 @@ import {
 
 const HUB_WRAPPER_ID = "coria-hub-wrapper";
 const HUB_APP_ID = "coria-hub-app";
+const SCREEN_JOURNAL_ID = "screen-journal";
+const GRID_WRAPPER_ID = "journal-grid-wrapper";
+const HANDOUTS_ROOT_FOLDER_NAME = "Handouts";
+const DEFAULT_BOOK_ICON = "icons/svg/book.svg";
+
 const TOOLBAR_ID = "coria-hub-handouts-search-toolbar";
 const FOLDERS_ROOT_CLASS = "coria-handouts-folders-root";
 const FOLDER_SECTION_CLASS = "coria-handouts-folder-section";
-const FOLDER_HEADER_CLASS = "coria-handouts-folder-header";
-const FOLDER_GRID_CLASS = "coria-handouts-folder-grid";
 const HIDDEN_POOL_CLASS = "coria-handouts-hidden-pool";
 const EMPTY_STATE_CLASS = "coria-handouts-empty-state";
 const ORIGINAL_GRID_HIDDEN_CLASS = "coria-handouts-original-grid-hidden";
 
-const NON_HANDOUT_TAB_RE =
-  /\b(regi[oõ]es|regions?|monstros|monsters?|npcs?|entidades|entities|grupo|group|world|lore|inicio|in[ií]cio|home|personagens|characters?)\b/i;
-const HANDOUT_TAB_RE = /\b(handouts?|documentos?|pistas?|di[aá]rios?)\b/i;
+const MODAL_EXCLUSION_SELECTOR =
+  ".coria-handout-viewer, #coria-detail-modal, .coria-image-modal, .coria-lightbox";
 
-const CARD_SELECTORS = [
-  ".coria-handout-card",
-  ".handout-card",
-  ".coria-handout-item",
-  ".handout-item",
-  "[data-handout-id]",
-  "[data-journal-id]",
-  "[data-journal-uuid]",
-  '[data-uuid^="JournalEntry"]',
-  '[data-action*="handout" i]'
-].join(", ");
+const BACKGROUND_URL_RE = /url\(\s*(['"]?)(.*?)\1\s*\)/i;
+const HANDOUTS_SUBFOLDER_PATH_RE = /(?:^|\/)handouts\/[^/]+\//i;
 
-const HANDOUT_VIEW_SELECTORS = [
-  '[data-tab="handouts"]',
-  '[data-section="handouts"]',
-  '[data-view="handouts"]',
-  ".coria-handouts-section",
-  ".coria-handouts-view",
-  "#coria-handouts-view",
-  ".handouts-container",
-  ".coria-handouts-container"
-].join(", ");
+function extractBackgroundUrl(el) {
+  if (!(el instanceof Element)) return "";
+  const raw = el.style?.backgroundImage || el.getAttribute?.("style") || "";
+  if (!raw) return "";
+  const match = BACKGROUND_URL_RE.exec(raw);
+  return match && match[2] ? match[2].trim() : "";
+}
 
-const GRID_CANDIDATE_SELECTORS = [
-  ".coria-handouts-grid",
-  ".coria-handout-grid",
-  ".handouts-grid",
-  ".coria-cards-grid",
-  ".coria-grid",
-  ".cards-grid"
-].join(", ");
+function escapeStyleUrl(url) {
+  return String(url || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
 
 export class CoriaHubHandoutsEnhancer {
   static _initialized = false;
@@ -107,12 +104,31 @@ export class CoriaHubHandoutsEnhancer {
       }
     };
 
+    const onDocumentChange = () => {
+      try {
+        const wrapper = this._getWrapper();
+        if (!wrapper) return;
+        if (this._findActiveHandoutsContainer(wrapper)) {
+          this.scheduleEnhance();
+        }
+      } catch (_err) {
+        // Degrade gracefully
+      }
+    };
+
     Hooks.on("renderCoriaHubApp", onRender);
     Hooks.on("closeCoriaHubApp", onClose);
     Hooks.on("renderApplication", onRender);
     Hooks.on("closeApplication", onClose);
     Hooks.on("renderApplicationV2", onRender);
     Hooks.on("closeApplicationV2", onClose);
+
+    Hooks.on("createJournalEntry", onDocumentChange);
+    Hooks.on("updateJournalEntry", onDocumentChange);
+    Hooks.on("deleteJournalEntry", onDocumentChange);
+    Hooks.on("createFolder", onDocumentChange);
+    Hooks.on("updateFolder", onDocumentChange);
+    Hooks.on("deleteFolder", onDocumentChange);
 
     if (typeof document !== "undefined" && this._getWrapper()) {
       this._attachObserverIfNeeded();
@@ -160,7 +176,7 @@ export class CoriaHubHandoutsEnhancer {
   static _isRelevantAppOrDomPresent(app) {
     if (this._isHubApp(app)) return true;
     const el = app?.element?.[0] || app?.element;
-    if (el instanceof Element) {
+    if (typeof Element !== "undefined" && el instanceof Element) {
       if (el.id === HUB_WRAPPER_ID || el.id === HUB_APP_ID) return true;
       if (el.querySelector?.(`#${HUB_WRAPPER_ID}`)) return true;
     }
@@ -180,6 +196,35 @@ export class CoriaHubHandoutsEnhancer {
     this._observedWrapper = null;
   }
 
+  static _isRelevantMutation(mutation, wrapper) {
+    if (!mutation) return false;
+    const target = mutation.target;
+    if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+
+    if (mutation.type === "attributes") {
+      return (
+        target.id === SCREEN_JOURNAL_ID ||
+        target.id === HUB_WRAPPER_ID ||
+        target.classList.contains("journal-nav-btn")
+      );
+    }
+
+    if (mutation.type === "childList") {
+      if (
+        target === wrapper ||
+        target.id === SCREEN_JOURNAL_ID ||
+        target.id === GRID_WRAPPER_ID
+      ) {
+        return true;
+      }
+      if (typeof target.closest === "function" && target.closest(`#${GRID_WRAPPER_ID}`)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   static _attachObserverIfNeeded() {
     const wrapper = this._getWrapper();
     if (!wrapper) {
@@ -192,21 +237,24 @@ export class CoriaHubHandoutsEnhancer {
     if (typeof MutationObserver !== "function") return;
 
     this._observedWrapper = wrapper;
-    this._observer = new MutationObserver(() => {
-      if (this._observer) {
-        this._observer.takeRecords();
-      }
+    this._observer = new MutationObserver((mutations) => {
+      const drained = this._observer ? this._observer.takeRecords() : [];
       if (this._isMutating) return;
       if (!document.contains(wrapper)) {
         this.teardown();
         return;
       }
-      this.scheduleEnhance();
+      const allMutations = drained.length ? mutations.concat(drained) : mutations;
+      if (allMutations.some((m) => this._isRelevantMutation(m, wrapper))) {
+        this.scheduleEnhance();
+      }
     });
 
     this._observer.observe(wrapper, {
       childList: true,
-      subtree: true
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"]
     });
   }
 
@@ -245,28 +293,52 @@ export class CoriaHubHandoutsEnhancer {
 
       const handoutsView = this._findActiveHandoutsContainer(wrapper);
       if (!handoutsView) {
+        this._cleanupInactiveHandouts(wrapper);
         return;
       }
 
-      const cards = this._collectHandoutCards(handoutsView);
       const user = typeof game !== "undefined" ? game?.user ?? null : null;
       const foldersCollection = typeof game !== "undefined" ? game?.folders ?? null : null;
+      const mainFolder = this._findHandoutsRootFolder(foldersCollection);
 
       this._isMutating = true;
       try {
-        const inputEl = this._ensureToolbar(handoutsView);
+        const records = this._collectAndPrepareRecords(
+          wrapper,
+          handoutsView,
+          mainFolder,
+          user,
+          foldersCollection
+        );
+
+        // Safety guard: never hide coria-hub's native missing-folder / empty state when there are 0 records
+        if (records.length === 0) {
+          this._restoreNativeEmptyState(handoutsView);
+          return;
+        }
+
+        const gmControlsRow = this._findGmControlsRow(handoutsView);
+        const inputEl = this._ensureToolbar(handoutsView, gmControlsRow);
         const query = inputEl ? inputEl.value : this._searchQuery;
         this._searchQuery = query;
 
-        const records = cards.map((cardEl) => this._extractCardRecord(cardEl));
         const grouped = groupAndFilterHandouts(records, {
           query,
           user,
           foldersCollection,
-          defaultFolderName: "Geral"
+          defaultFolderName: "Geral",
+          stripRootFolderName: HANDOUTS_ROOT_FOLDER_NAME
         });
 
-        this._renderGroupedSections(handoutsView, records, grouped, query, user);
+        this._renderGroupedSections(
+          handoutsView,
+          records,
+          grouped,
+          query,
+          user,
+          mainFolder,
+          gmControlsRow
+        );
         this._updateToolbarMeta(handoutsView, grouped.totalCount, query);
       } finally {
         if (this._observer) {
@@ -279,179 +351,401 @@ export class CoriaHubHandoutsEnhancer {
     }
   }
 
-  /**
-   * Determine if an element is visibly displayed (not hidden via class/attribute/inline style).
-   */
   static _isElementVisible(el) {
-    if (!(el instanceof Element)) return false;
+    if (typeof Element === "undefined" || !(el instanceof Element)) return false;
     if (el.hidden || el.classList.contains("hidden")) return false;
     if (el.style.display === "none" || el.style.visibility === "hidden") return false;
     return true;
   }
 
-  /**
-   * Inspect active tab buttons inside `#coria-hub-wrapper` to determine whether Handouts is active.
-   * Returns: "handouts" | "other" | "unknown"
-   */
-  static _detectActiveTabState(wrapper) {
-    const activeTabs = wrapper.querySelectorAll(
-      '[aria-selected="true"], .coria-nav-btn.active, .coria-tab-btn.active, .nav-item.active, button.active[data-tab], a.active[data-tab], [data-action].active'
+  static _findHandoutsRootFolder(foldersCollection) {
+    if (!foldersCollection) return null;
+    const target = normalizeSearchText(HANDOUTS_ROOT_FOLDER_NAME);
+    const list = Array.isArray(foldersCollection)
+      ? foldersCollection
+      : typeof foldersCollection.values === "function"
+        ? Array.from(foldersCollection.values())
+        : typeof foldersCollection[Symbol.iterator] === "function"
+          ? Array.from(foldersCollection)
+          : [];
+
+    const matches = list.filter(
+      (f) => f && f.type === "JournalEntry" && normalizeSearchText(f.name) === target
     );
-
-    let sawHandouts = false;
-    let sawOther = false;
-
-    for (const tab of activeTabs) {
-      if (tab.closest(`.${FOLDER_SECTION_CLASS}, #${TOOLBAR_ID}, .coria-handout-viewer`)) continue;
-      const hint = [
-        tab.dataset?.tab,
-        tab.dataset?.section,
-        tab.dataset?.view,
-        tab.dataset?.category,
-        tab.dataset?.action,
-        tab.textContent
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .trim();
-
-      if (!hint) continue;
-      if (HANDOUT_TAB_RE.test(hint)) {
-        sawHandouts = true;
-      } else if (NON_HANDOUT_TAB_RE.test(hint)) {
-        sawOther = true;
-      }
-    }
-
-    if (sawHandouts) return "handouts";
-    if (sawOther) return "other";
-    return "unknown";
+    return matches.find((f) => !f.folder) || matches[0] || null;
   }
 
   /**
-   * Locate the active Handouts view container inside `#coria-hub-wrapper`.
-   * Returns `null` when on Regiões, Monstros, NPCs, Entidades, or when structure is unrecognized.
+   * Locate `#journal-grid-wrapper` ONLY when `#screen-journal.active` and
+   * `.journal-nav-btn.active[data-category="handouts"]` are both active.
    */
   static _findActiveHandoutsContainer(wrapper) {
-    const tabState = this._detectActiveTabState(wrapper);
-    if (tabState === "other") return null;
+    const screenJournal = wrapper.querySelector(`#${SCREEN_JOURNAL_ID}`);
+    if (!screenJournal || !screenJournal.classList.contains("active")) return null;
+    if (!this._isElementVisible(screenJournal)) return null;
 
-    // 1. Explicit handouts container
-    const explicitViews = wrapper.querySelectorAll(HANDOUT_VIEW_SELECTORS);
-    for (const view of explicitViews) {
-      if (!this._isElementVisible(view)) continue;
-      if (view.closest(".coria-handout-viewer, #coria-detail-modal, .coria-image-modal, .coria-lightbox")) {
-        continue;
-      }
-      return view;
-    }
+    const activeHandoutsBtn = screenJournal.querySelector(
+      '.journal-nav-btn.active[data-category="handouts"]'
+    );
+    if (!activeHandoutsBtn) return null;
 
-    // 2. If active tab is explicitly Handouts, look for main content/grid container
-    if (tabState === "handouts") {
-      const grids = wrapper.querySelectorAll(GRID_CANDIDATE_SELECTORS);
-      for (const grid of grids) {
-        if (!this._isElementVisible(grid)) continue;
-        if (grid.closest(".coria-handout-viewer, #coria-detail-modal, .coria-image-modal, .coria-lightbox")) {
-          continue;
-        }
-        const tabAttr = grid.dataset?.tab || grid.dataset?.section || grid.dataset?.view || "";
-        if (tabAttr && NON_HANDOUT_TAB_RE.test(tabAttr)) continue;
-        return grid.parentElement && grid.parentElement !== wrapper ? grid.parentElement : grid;
-      }
-
-      const contentArea = wrapper.querySelector(
-        ".coria-hub-content, .coria-content, main, .tab-content, .coria-main"
-      );
-      if (contentArea && this._isElementVisible(contentArea)) {
-        return contentArea;
-      }
-    }
-
-    // 3. Fallback when tab state is unknown: only match if explicit handout cards exist
-    const firstHandoutCard = wrapper.querySelector(CARD_SELECTORS);
-    if (firstHandoutCard && this._isElementVisible(firstHandoutCard)) {
-      const ancestorTab = firstHandoutCard.closest("[data-tab], [data-section], [data-view]");
-      if (ancestorTab) {
-        const attr =
-          ancestorTab.dataset?.tab || ancestorTab.dataset?.section || ancestorTab.dataset?.view || "";
-        if (attr && NON_HANDOUT_TAB_RE.test(attr)) return null;
-        return ancestorTab;
-      }
-      const grid = firstHandoutCard.closest(GRID_CANDIDATE_SELECTORS);
-      if (grid && grid.parentElement && grid.parentElement !== wrapper) {
-        return grid.parentElement;
-      }
-      return firstHandoutCard.parentElement;
-    }
-
-    return null;
+    const gridWrapper = screenJournal.querySelector(`#${GRID_WRAPPER_ID}`);
+    if (!gridWrapper || !this._isElementVisible(gridWrapper)) return null;
+    return gridWrapper;
   }
 
   /**
-   * Collect all original handout card DOM elements inside the Handouts container,
-   * including cards already moved into folder grids or the hidden pool.
+   * Clean up injected UI and reset search query when leaving the Handouts tab or `#screen-journal`.
    */
-  static _collectHandoutCards(handoutsView) {
-    const found = new Set();
+  static _cleanupInactiveHandouts(wrapper) {
+    this._searchQuery = "";
+    const gridWrapper = wrapper.querySelector(`#${SCREEN_JOURNAL_ID} #${GRID_WRAPPER_ID}`);
+    if (!gridWrapper) return;
 
-    // 1. Cards matching explicit selectors anywhere in handoutsView (excluding viewers/modals)
-    const explicit = handoutsView.querySelectorAll(CARD_SELECTORS);
-    for (const el of explicit) {
-      if (this._isOwnUiElement(el)) continue;
-      if (el.closest(".coria-handout-viewer, #coria-detail-modal, .coria-image-modal, .coria-lightbox")) {
-        continue;
-      }
-      found.add(el);
+    const toolbar = gridWrapper.querySelector(`#${TOOLBAR_ID}`);
+    const foldersRoot = gridWrapper.querySelector(`.${FOLDERS_ROOT_CLASS}`);
+    const hiddenPool = gridWrapper.querySelector(`.${HIDDEN_POOL_CLASS}`);
+    const hiddenOriginals = gridWrapper.querySelectorAll(`.${ORIGINAL_GRID_HIDDEN_CLASS}`);
+
+    if (!toolbar && !foldersRoot && !hiddenPool && hiddenOriginals.length === 0) {
+      return;
     }
 
-    // 2. Cards already inside our folder grids or hidden pool
-    const managed = handoutsView.querySelectorAll(
-      `.${FOLDER_GRID_CLASS} > *, .${HIDDEN_POOL_CLASS} > *`
-    );
-    for (const el of managed) {
-      if (!this._isOwnUiElement(el)) {
-        found.add(el);
+    this._isMutating = true;
+    try {
+      toolbar?.remove();
+      foldersRoot?.remove();
+      hiddenPool?.remove();
+      for (const el of hiddenOriginals) {
+        el.classList.remove(ORIGINAL_GRID_HIDDEN_CLASS);
       }
-    }
-
-    // 3. Fallback: direct children of a grid container inside handoutsView
-    if (found.size === 0) {
-      const grids = handoutsView.matches(GRID_CANDIDATE_SELECTORS)
-        ? [handoutsView]
-        : Array.from(handoutsView.querySelectorAll(GRID_CANDIDATE_SELECTORS));
-
-      for (const grid of grids) {
-        if (this._isOwnUiElement(grid)) continue;
-        for (const child of grid.children) {
-          if (this._isOwnUiElement(child)) continue;
-          if (child.querySelector("img") || child.dataset?.path || child.dataset?.src || child.dataset?.id) {
-            found.add(child);
-          }
-        }
+    } finally {
+      if (this._observer) {
+        this._observer.takeRecords();
       }
+      this._isMutating = false;
     }
+  }
 
-    return Array.from(found);
+  /**
+   * Ensure coria-hub's native empty / create-main-folder UI stays visible when 0 records exist.
+   */
+  static _restoreNativeEmptyState(handoutsView) {
+    handoutsView.querySelector(`#${TOOLBAR_ID}`)?.remove();
+    handoutsView.querySelector(`.${FOLDERS_ROOT_CLASS}`)?.remove();
+    handoutsView.querySelector(`.${HIDDEN_POOL_CLASS}`)?.remove();
+    for (const el of handoutsView.querySelectorAll(`.${ORIGINAL_GRID_HIDDEN_CLASS}`)) {
+      el.classList.remove(ORIGINAL_GRID_HIDDEN_CLASS);
+    }
   }
 
   static _isOwnUiElement(el) {
-    if (!(el instanceof Element)) return true;
+    if (typeof Element === "undefined" || !(el instanceof Element)) return true;
     return (
       el.id === TOOLBAR_ID ||
       el.classList.contains(FOLDERS_ROOT_CLASS) ||
       el.classList.contains(FOLDER_SECTION_CLASS) ||
-      el.classList.contains(FOLDER_HEADER_CLASS) ||
-      el.classList.contains(FOLDER_GRID_CLASS) ||
       el.classList.contains(HIDDEN_POOL_CLASS) ||
       el.classList.contains(EMPTY_STATE_CLASS)
     );
   }
 
+  static _findGmControlsRow(handoutsView) {
+    for (const child of handoutsView.children) {
+      if (this._isOwnUiElement(child)) continue;
+      if (
+        child.classList.contains("header-buttons") ||
+        child.querySelector?.(".header-buttons, .coria-edit-mode-btn")
+      ) {
+        return child;
+      }
+    }
+    return null;
+  }
+
+  static _captureNativeGroupHeader(cardEl) {
+    if (cardEl.dataset.coriaNativeCaptured === "1" || cardEl.dataset.coriaSynthetic === "1") {
+      return cardEl.dataset.coriaNativeGroup || "";
+    }
+
+    let nativeGroup = "";
+    const parentGrid = cardEl.closest(".compendium-grid");
+    if (parentGrid && !parentGrid.closest(`.${FOLDERS_ROOT_CLASS}`)) {
+      const prev = parentGrid.previousElementSibling;
+      if (prev && prev.classList.contains("compendium-group-header-wrapper")) {
+        const heading = prev.querySelector(".compendium-group-header");
+        nativeGroup = String(heading?.textContent || "").trim();
+      }
+    }
+
+    cardEl.dataset.coriaNativeGroup = nativeGroup;
+    cardEl.dataset.coriaNativeCaptured = "1";
+    return nativeGroup;
+  }
+
+  static _getAllHandoutJournals(mainFolder, foldersCollection) {
+    if (!mainFolder || typeof game === "undefined" || !game?.journal) return [];
+    const list = Array.isArray(game.journal)
+      ? game.journal
+      : typeof game.journal.values === "function"
+        ? Array.from(game.journal.values())
+        : Array.from(game.journal);
+
+    return list.filter(
+      (j) =>
+        j &&
+        typeof j === "object" &&
+        isDescendantOfFolder(j.folder, mainFolder.id, foldersCollection)
+    );
+  }
+
   /**
-   * Extract metadata from a rendered card DOM node without mutating its native structure.
+   * Collect all native `.compendium-card` elements in `#journal-grid-wrapper`,
+   * match them to live Foundry `JournalEntry` documents, and synthesize native-styled
+   * `.compendium-card` nodes for any depth-2+ subfolders skipped by `coria-hub` v1.1.2.
    */
-  static _extractCardRecord(cardEl) {
+  static _collectAndPrepareRecords(wrapper, handoutsView, mainFolder, user, foldersCollection) {
+    const allJournals = this._getAllHandoutJournals(mainFolder, foldersCollection);
+    const journalById = new Map();
+    for (const j of allJournals) {
+      if (j.id) journalById.set(j.id, j);
+    }
+
+    const domCards = [];
+    for (const el of handoutsView.querySelectorAll(".compendium-card")) {
+      if (el.closest(MODAL_EXCLUSION_SELECTOR)) continue;
+      domCards.push(el);
+    }
+
+    const claimedJournalIds = new Set();
+    const activeCards = [];
+
+    // First pass: capture native groups & validate already-linked cards
+    for (const cardEl of domCards) {
+      this._captureNativeGroupHeader(cardEl);
+      const linkedId = cardEl.dataset.coriaJournalId || "";
+
+      if (linkedId && allJournals.length > 0) {
+        const existingJournal = journalById.get(linkedId);
+        if (!existingJournal) {
+          // Document was deleted or moved out of Handouts
+          if (cardEl.dataset.coriaSynthetic === "1") {
+            cardEl.remove();
+          } else {
+            cardEl.style.display = "none";
+          }
+          continue;
+        }
+        claimedJournalIds.add(linkedId);
+      }
+
+      activeCards.push(cardEl);
+    }
+
+    // Second pass: match unlinked native cards to live Foundry JournalEntry documents
+    if (allJournals.length > 0) {
+      for (const cardEl of activeCards) {
+        if (cardEl.dataset.coriaJournalId) continue;
+        const cardTitle = this._extractCardTitle(cardEl);
+        const nativeGroup = cardEl.dataset.coriaNativeGroup || "";
+        const normTitle = normalizeSearchText(cardTitle);
+        const normGroup = normalizeSearchText(nativeGroup);
+        const isRootNative = !normGroup || normGroup === "outros";
+
+        let matched =
+          allJournals.find((j) => {
+            if (!j.id || claimedJournalIds.has(j.id)) return false;
+            if (normalizeSearchText(j.name) !== normTitle) return false;
+            if (isRootNative) {
+              return (
+                j.folder?.id === mainFolder?.id ||
+                normalizeSearchText(j.folder?.name) === "outros"
+              );
+            }
+            return normalizeSearchText(j.folder?.name) === normGroup;
+          }) ||
+          allJournals.find(
+            (j) =>
+              j.id &&
+              !claimedJournalIds.has(j.id) &&
+              normalizeSearchText(j.name) === normTitle
+          ) ||
+          null;
+
+        if (matched && matched.id) {
+          cardEl.dataset.coriaJournalId = matched.id;
+          claimedJournalIds.add(matched.id);
+        }
+      }
+    }
+
+    // Third pass: synthesize cards for nested depth-2+ (or newly created) Handouts visible to user
+    const hubApp = typeof game !== "undefined" ? game?.coriaHubMenu ?? null : null;
+    const isEditingMode = Boolean(hubApp?._isEditingMode);
+
+    for (const entry of allJournals) {
+      if (!entry.id || claimedJournalIds.has(entry.id)) continue;
+      if (!isHandoutVisibleToUser(entry, user)) continue;
+      const syntheticCard = this._createSyntheticCard(
+        entry,
+        wrapper,
+        user,
+        isEditingMode
+      );
+      claimedJournalIds.add(entry.id);
+      activeCards.push(syntheticCard);
+    }
+
+    // Sync edit-portrait button visibility on synthetic cards when GM toggles edit mode
+    const isGM = Boolean(user?.isGM);
+    for (const cardEl of activeCards) {
+      if (cardEl.dataset.coriaSynthetic === "1") {
+        const existingBtn = cardEl.querySelector(".edit-portrait-btn");
+        if (isGM && isEditingMode && !existingBtn) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "edit-portrait-btn";
+          btn.title = "Editar Retrato";
+          btn.innerHTML = '<i class="fas fa-crop-alt"></i>';
+          cardEl.appendChild(btn);
+        } else if ((!isGM || !isEditingMode) && existingBtn) {
+          existingBtn.remove();
+        }
+      }
+    }
+
+    return activeCards.map((cardEl) =>
+      this._buildCardRecord(cardEl, journalById, mainFolder, foldersCollection)
+    );
+  }
+
+  /**
+   * Create a native-styled `.compendium-card` for depth-2+ Foundry `JournalEntry`
+   * handouts skipped by `coria-hub` v1.1.2's depth-1 folder loop.
+   */
+  static _createSyntheticCard(entry, wrapper, user, isEditingMode) {
+    const isGM = Boolean(user?.isGM);
+    const pagesContents = entry.pages?.contents || Array.from(entry.pages || []);
+    const imgPage = pagesContents.find((p) => p && p.type === "image");
+    const isImageHidden =
+      typeof entry.getFlag === "function"
+        ? Boolean(entry.getFlag("coria-hub", "hide-image"))
+        : Boolean(entry.flags?.["coria-hub"]?.["hide-image"]);
+
+    let rawImg = !isGM && isImageHidden ? "" : imgPage?.src || "";
+    const fallbackImg =
+      rawImg && rawImg !== "icons/svg/mystery-man.svg" ? rawImg : DEFAULT_BOOK_ICON;
+
+    const getFlagVal = (key, fallback) => {
+      const fromPage =
+        typeof imgPage?.getFlag === "function" ? imgPage.getFlag("coria-hub", key) : undefined;
+      if (fromPage !== undefined && fromPage !== null) return fromPage;
+      const fromEntry =
+        typeof entry.getFlag === "function" ? entry.getFlag("coria-hub", key) : undefined;
+      return fromEntry !== undefined && fromEntry !== null ? fromEntry : fallback;
+    };
+
+    const posX = Math.max(0, Math.min(100, Number(getFlagVal("card-pos-x", 50))));
+    const posY = Math.max(0, Math.min(100, Number(getFlagVal("card-pos-y", 50))));
+    const zoom = Math.max(1.0, Math.min(4.0, Number(getFlagVal("card-zoom", 1))));
+    const bgSize =
+      fallbackImg === DEFAULT_BOOK_ICON
+        ? "contain"
+        : zoom > 1
+          ? `${zoom * 100}%`
+          : "cover";
+
+    const cardEl = document.createElement("div");
+    cardEl.className = "compendium-card";
+    cardEl.dataset.coriaSynthetic = "1";
+    cardEl.dataset.coriaJournalId = entry.id || "";
+
+    const bgEl = document.createElement("div");
+    bgEl.className = "comp-card-bg";
+    bgEl.style.backgroundImage = `url('${escapeStyleUrl(fallbackImg)}')`;
+    bgEl.style.backgroundSize = bgSize;
+    bgEl.style.backgroundRepeat = "no-repeat";
+    bgEl.style.setProperty("--pos-x", `${posX}%`);
+    bgEl.style.setProperty("--pos-y", `${posY}%`);
+    bgEl.style.setProperty("--zoom", String(zoom));
+
+    const infoEl = document.createElement("div");
+    infoEl.className = "comp-card-info";
+    const h4 = document.createElement("h4");
+    h4.textContent = String(entry.name || "");
+    infoEl.appendChild(h4);
+
+    cardEl.appendChild(bgEl);
+    cardEl.appendChild(infoEl);
+
+    if (isGM && isEditingMode) {
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "edit-portrait-btn";
+      editBtn.title = "Editar Retrato";
+      editBtn.innerHTML = '<i class="fas fa-crop-alt"></i>';
+      cardEl.appendChild(editBtn);
+    }
+
+    cardEl.addEventListener("click", (event) => {
+      const hubApp = typeof game !== "undefined" ? game?.coriaHubMenu ?? null : null;
+      const target = event.target;
+      if (
+        typeof Element !== "undefined" &&
+        target instanceof Element &&
+        target.closest(".edit-portrait-btn")
+      ) {
+        event.stopPropagation();
+        if (hubApp && typeof hubApp._showPortraitCropDialog === "function") {
+          hubApp._showPortraitCropDialog(
+            entry,
+            "journal",
+            fallbackImg,
+            posX,
+            posY,
+            zoom,
+            null
+          );
+        }
+        return;
+      }
+
+      if (hubApp && typeof hubApp._showDetailModal === "function") {
+        const htmlArg =
+          typeof globalThis.$ === "function"
+            ? globalThis.$(hubApp.element || wrapper)
+            : hubApp.element || wrapper;
+        hubApp._showDetailModal(htmlArg, entry, "journal", "handouts");
+      } else {
+        entry.sheet?.render?.(true);
+      }
+    });
+
+    return cardEl;
+  }
+
+  static _extractCardTitle(cardEl) {
+    const titleEl = cardEl.querySelector(
+      ".comp-card-info h4, .comp-card-info h3, h4, h3, .title, .name, figcaption"
+    );
+    const img = cardEl.querySelector("img");
+    const rawTitle =
+      cardEl.dataset?.title ||
+      cardEl.dataset?.name ||
+      cardEl.dataset?.label ||
+      titleEl?.textContent ||
+      img?.getAttribute("alt") ||
+      cardEl.getAttribute("title") ||
+      "";
+    return safeDecodePathSegment(String(rawTitle).trim()).trim();
+  }
+
+  /**
+   * Build a pure handout record from a rendered `.compendium-card` and its matched Foundry JournalEntry.
+   */
+  static _buildCardRecord(cardEl, journalById, mainFolder, foldersCollection) {
     const rawId =
+      cardEl.dataset?.coriaJournalId ||
       cardEl.dataset?.journalId ||
       cardEl.dataset?.entryId ||
       cardEl.dataset?.documentId ||
@@ -460,56 +754,74 @@ export class CoriaHubHandoutsEnhancer {
       "";
     const rawUuid = cardEl.dataset?.uuid || cardEl.dataset?.journalUuid || "";
 
-    let journalEntry = null;
-    if (typeof game !== "undefined" && game?.journal) {
+    let journalEntry = (rawId && journalById.get(rawId)) || null;
+    if (!journalEntry && typeof game !== "undefined" && game?.journal) {
       if (rawId && typeof game.journal.get === "function") {
         journalEntry = game.journal.get(rawId) || null;
       }
-      if (!journalEntry && rawUuid) {
-        const uuidId = rawUuid.startsWith("JournalEntry.") ? rawUuid.split(".")[1] : "";
+      if (!journalEntry && rawUuid && rawUuid.startsWith("JournalEntry.")) {
+        const uuidId = rawUuid.split(".")[1];
         if (uuidId && typeof game.journal.get === "function") {
           journalEntry = game.journal.get(uuidId) || null;
         }
       }
     }
 
-    const img = cardEl.querySelector("img");
-    const assetPath =
+    const bgEl = cardEl.querySelector(".comp-card-bg");
+    const imgEl = cardEl.querySelector("img");
+    const journalImg =
+      journalEntry?.pages?.contents?.find?.((p) => p && p.type === "image")?.src || "";
+    const rawAssetPath =
       cardEl.dataset?.path ||
       cardEl.dataset?.src ||
       cardEl.dataset?.img ||
       cardEl.dataset?.image ||
       cardEl.dataset?.url ||
       cardEl.dataset?.file ||
-      img?.getAttribute("data-src") ||
-      img?.getAttribute("data-path") ||
-      img?.getAttribute("src") ||
+      journalImg ||
+      extractBackgroundUrl(bgEl) ||
+      imgEl?.getAttribute("data-src") ||
+      imgEl?.getAttribute("data-path") ||
+      imgEl?.getAttribute("src") ||
       "";
 
-    const titleEl = cardEl.querySelector(
-      ".coria-handout-title, .handout-title, .card-title, h3, h4, .title, .name, figcaption"
-    );
-    const rawTitle =
-      cardEl.dataset?.title ||
-      cardEl.dataset?.name ||
-      cardEl.dataset?.label ||
-      titleEl?.textContent ||
-      img?.getAttribute("alt") ||
-      cardEl.getAttribute("title") ||
-      journalEntry?.name ||
-      "";
+    const domTitle = this._extractCardTitle(cardEl);
+    const decodedTitle = safeDecodePathSegment(
+      String(journalEntry?.name || domTitle).trim()
+    ).trim();
 
-    const decodedTitle = safeDecodePathSegment(String(rawTitle).trim()).trim();
+    // Update visible title on synthetic cards if renamed in Foundry
+    if (cardEl.dataset.coriaSynthetic === "1" && journalEntry?.name) {
+      const h4 = cardEl.querySelector(".comp-card-info h4");
+      if (h4 && h4.textContent !== journalEntry.name) {
+        h4.textContent = journalEntry.name;
+      }
+    }
+
+    const nativeGroup = cardEl.dataset?.coriaNativeGroup || "";
+    const usableNativeGroup =
+      nativeGroup && normalizeSearchText(nativeGroup) !== "outros" ? nativeGroup : "";
 
     const explicitFolder =
       cardEl.dataset?.folderName ||
       cardEl.dataset?.folderPath ||
       cardEl.dataset?.explicitFolder ||
       cardEl.dataset?.groupName ||
-      cardEl.dataset?.category ||
+      (!journalEntry ? usableNativeGroup : "") ||
       "";
 
-    const datasetFolder = cardEl.dataset?.folder || "";
+    // When a JournalEntry sits directly inside root `Handouts`, only infer subfolder from
+    // asset path if the path explicitly lives inside a `handouts/<subfolder>/` directory.
+    const isDirectRootJournal =
+      Boolean(journalEntry) &&
+      Boolean(mainFolder) &&
+      (journalEntry.folder?.id || journalEntry.folder?._id || journalEntry.folder) ===
+        mainFolder.id;
+
+    const effectivePath =
+      isDirectRootJournal && !HANDOUTS_SUBFOLDER_PATH_RE.test(rawAssetPath)
+        ? ""
+        : rawAssetPath;
 
     const hiddenAttr =
       cardEl.dataset?.visible === "false" ||
@@ -521,7 +833,6 @@ export class CoriaHubHandoutsEnhancer {
       cardEl.classList.contains("is-hidden") ||
       cardEl.classList.contains("hidden-from-players");
 
-    const visibilityAttr = cardEl.dataset?.visibility || "";
     const sortAttr = Number(cardEl.dataset?.sort);
 
     const record = {
@@ -529,21 +840,22 @@ export class CoriaHubHandoutsEnhancer {
       id: rawId || rawUuid || journalEntry?.id || "",
       title: decodedTitle,
       name: decodedTitle,
-      path: assetPath,
+      path: effectivePath,
       folderName: explicitFolder || undefined,
-      folder: datasetFolder || journalEntry?.folder || undefined,
+      folder: cardEl.dataset?.folder || journalEntry?.folder || undefined,
       journalEntry: journalEntry || undefined,
       documentName: journalEntry ? "JournalEntry" : undefined,
       visible: cardEl.dataset?.visible === "false" ? false : undefined,
       hidden: hiddenAttr || undefined,
-      visibility: visibilityAttr || undefined,
+      visibility: cardEl.dataset?.visibility || undefined,
       sort: Number.isFinite(sortAttr) ? sortAttr : journalEntry?.sort
     };
 
-    // Pre-compute resolved folder name if needed for debugging/caching
     this._cardMetaCache.set(cardEl, {
       folder: resolveHandoutFolderName(record, {
-        foldersCollection: typeof game !== "undefined" ? game?.folders ?? null : null
+        foldersCollection,
+        defaultFolderName: "Geral",
+        stripRootFolderName: HANDOUTS_ROOT_FOLDER_NAME
       }),
       normalizedTitle: normalizeSearchText(decodedTitle)
     });
@@ -552,10 +864,10 @@ export class CoriaHubHandoutsEnhancer {
   }
 
   /**
-   * Inject the search toolbar once at the top of the Handouts container.
-   * Never recreates the `<input>` so typing focus is continuously preserved.
+   * Inject the search toolbar once (right after GM edit buttons if present).
+   * Never recreates `<input>` so typing focus is continuously preserved.
    */
-  static _ensureToolbar(handoutsView) {
+  static _ensureToolbar(handoutsView, gmControlsRow) {
     let toolbar = handoutsView.querySelector(`#${TOOLBAR_ID}`);
     if (!toolbar) {
       toolbar = document.createElement("div");
@@ -585,7 +897,11 @@ export class CoriaHubHandoutsEnhancer {
         <span class="coria-handouts-total-badge" aria-live="polite"></span>
       `;
 
-      handoutsView.prepend(toolbar);
+      if (gmControlsRow && gmControlsRow.parentElement === handoutsView) {
+        gmControlsRow.insertAdjacentElement("afterend", toolbar);
+      } else {
+        handoutsView.prepend(toolbar);
+      }
 
       const input = toolbar.querySelector(".coria-handouts-search-input");
       const clearBtn = toolbar.querySelector(".coria-handouts-search-clear");
@@ -645,11 +961,36 @@ export class CoriaHubHandoutsEnhancer {
   }
 
   /**
-   * Reparent original card DOM nodes into folder sections matching Coria Hub's
-   * Monsters/NPCs/Entities section aesthetic, without creating extra Region-style cards.
+   * Determine the `data-folder-name` attribute for GM `+ Adicionar` button in a folder header.
+   * Returns `""` for root `"Geral"`, direct child folder name for depth-1 subfolders,
+   * or `null` for deeper nested folders (since `coria-hub`'s `handleCreateItem` only targets depth-1).
    */
-  static _renderGroupedSections(handoutsView, allRecords, grouped, query, user) {
-    // Ensure hidden pool exists for filtered-out / unauthorized cards
+  static _resolveDirectCreateFolderName(folderGroup, mainFolder) {
+    if (normalizeSearchText(folderGroup.name) === "geral") return "";
+    if (!folderGroup.name.includes(" / ")) {
+      if (!mainFolder) return folderGroup.name;
+      const children = mainFolder.children || [];
+      const existsDirect = children.some(
+        (c) => normalizeSearchText(c?.folder?.name) === folderGroup.normalizedName
+      );
+      return existsDirect ? folderGroup.name : null;
+    }
+    return null;
+  }
+
+  /**
+   * Reparent original card DOM nodes into folder sections using `coria-hub`'s native
+   * `.compendium-group-header-wrapper` + `.compendium-group-header` + `.compendium-grid`.
+   */
+  static _renderGroupedSections(
+    handoutsView,
+    allRecords,
+    grouped,
+    query,
+    user,
+    mainFolder,
+    gmControlsRow
+  ) {
     let hiddenPool = handoutsView.querySelector(`.${HIDDEN_POOL_CLASS}`);
     if (!hiddenPool) {
       hiddenPool = document.createElement("div");
@@ -659,7 +1000,6 @@ export class CoriaHubHandoutsEnhancer {
       handoutsView.appendChild(hiddenPool);
     }
 
-    // Ensure folders root exists right after toolbar
     let foldersRoot = handoutsView.querySelector(`.${FOLDERS_ROOT_CLASS}`);
     if (!foldersRoot) {
       foldersRoot = document.createElement("div");
@@ -672,15 +1012,19 @@ export class CoriaHubHandoutsEnhancer {
       }
     }
 
-    // Hide any empty original grid wrappers (never hide handoutsView itself)
-    const originalGrids = handoutsView.querySelectorAll(GRID_CANDIDATE_SELECTORS);
-    for (const grid of originalGrids) {
-      if (grid !== handoutsView && !this._isOwnUiElement(grid)) {
-        grid.classList.add(ORIGINAL_GRID_HIDDEN_CLASS);
+    // Hide only native grids, native group headers, and native empty-text divs (NEVER gmControlsRow!)
+    for (const child of Array.from(handoutsView.children)) {
+      if (this._isOwnUiElement(child)) continue;
+      if (gmControlsRow && child === gmControlsRow) continue;
+      if (
+        child.classList.contains("compendium-grid") ||
+        child.classList.contains("compendium-group-header-wrapper") ||
+        child.textContent?.includes("Não há nenhum registro no momento")
+      ) {
+        child.classList.add(ORIGINAL_GRID_HIDDEN_CLASS);
       }
     }
 
-    // Track which cards are visible in this pass
     const visibleCardSet = new Set();
     for (const folder of grouped.folders) {
       for (const item of folder.items) {
@@ -688,7 +1032,7 @@ export class CoriaHubHandoutsEnhancer {
       }
     }
 
-    // Move non-visible cards to hidden pool (and enforce strict non-GM hiding)
+    // Move filtered-out or unauthorized cards into hiddenPool without destroying listeners
     for (const rec of allRecords) {
       const cardEl = rec.cardEl;
       if (!cardEl) continue;
@@ -708,7 +1052,11 @@ export class CoriaHubHandoutsEnhancer {
       }
     }
 
-    // Rebuild folder sections cleanly using DocumentFragment (cards themselves are reparented, not cloned)
+    const isGM = Boolean(user?.isGM);
+    const isEditingMode = Boolean(
+      typeof game !== "undefined" && game?.coriaHubMenu?._isEditingMode
+    );
+
     const fragment = document.createDocumentFragment();
 
     for (const folder of grouped.folders) {
@@ -718,8 +1066,8 @@ export class CoriaHubHandoutsEnhancer {
       sectionEl.className = FOLDER_SECTION_CLASS;
       sectionEl.dataset.folderName = folder.name;
 
-      const headerEl = document.createElement("header");
-      headerEl.className = FOLDER_HEADER_CLASS;
+      const headerWrap = document.createElement("div");
+      headerWrap.className = "compendium-group-header-wrapper";
 
       const titleWrap = document.createElement("div");
       titleWrap.className = "coria-handouts-folder-title-wrap";
@@ -729,22 +1077,40 @@ export class CoriaHubHandoutsEnhancer {
       iconEl.setAttribute("aria-hidden", "true");
 
       const titleEl = document.createElement("h3");
-      titleEl.className = "coria-handouts-folder-title";
+      titleEl.className = "compendium-group-header";
       titleEl.textContent = folder.name;
 
       titleWrap.appendChild(iconEl);
       titleWrap.appendChild(titleEl);
 
+      const rightWrap = document.createElement("div");
+      rightWrap.className = "coria-handouts-folder-right";
+
       const countEl = document.createElement("span");
       countEl.className = "coria-handouts-folder-count";
       countEl.textContent = String(folder.count);
       countEl.title = `${folder.count} ${folder.count === 1 ? "handout" : "handouts"}`;
+      rightWrap.appendChild(countEl);
 
-      headerEl.appendChild(titleWrap);
-      headerEl.appendChild(countEl);
+      if (isGM && isEditingMode) {
+        const createFolderName = this._resolveDirectCreateFolderName(folder, mainFolder);
+        if (createFolderName !== null) {
+          const addBtn = document.createElement("button");
+          addBtn.type = "button";
+          addBtn.className = "coria-create-btn";
+          addBtn.dataset.folderName = createFolderName;
+          addBtn.dataset.category = "handouts";
+          addBtn.dataset.type = "journal";
+          addBtn.innerHTML = '<i class="fas fa-plus"></i> Adicionar';
+          rightWrap.appendChild(addBtn);
+        }
+      }
+
+      headerWrap.appendChild(titleWrap);
+      headerWrap.appendChild(rightWrap);
 
       const gridEl = document.createElement("div");
-      gridEl.className = FOLDER_GRID_CLASS;
+      gridEl.className = "compendium-grid";
 
       for (const item of folder.items) {
         if (item.cardEl) {
@@ -752,12 +1118,11 @@ export class CoriaHubHandoutsEnhancer {
         }
       }
 
-      sectionEl.appendChild(headerEl);
+      sectionEl.appendChild(headerWrap);
       sectionEl.appendChild(gridEl);
       fragment.appendChild(sectionEl);
     }
 
-    // Empty state if no handouts match or none are visible
     if (grouped.totalCount === 0) {
       const emptyEl = document.createElement("div");
       emptyEl.className = EMPTY_STATE_CLASS;
@@ -787,6 +1152,7 @@ export {
   normalizeSearchText,
   safeDecodePathSegment,
   extractFolderFromAssetPath,
+  isDescendantOfFolder,
   resolveJournalFolderPath,
   isHandoutVisibleToUser,
   resolveHandoutFolderName,

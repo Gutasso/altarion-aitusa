@@ -91,6 +91,11 @@ export function extractFolderFromAssetPath(assetPath) {
   const dirSegments = segments.slice(0, -1);
   let subSegments = dirSegments;
 
+  // Foundry built-in placeholder icons (e.g. `icons/svg/book.svg`) are never user folders
+  if (dirSegments[0].toLowerCase() === "icons") {
+    return "";
+  }
+
   // Find the rightmost known root marker (e.g., `images`, `handouts`, `assets`)
   let markerIdx = -1;
   for (let i = dirSegments.length - 1; i >= 0; i--) {
@@ -140,13 +145,42 @@ function lookupFolderInCollection(folderRef, foldersCollection) {
 }
 
 /**
+ * Check whether `folderRef` is equal to or nested at any depth inside `ancestorFolderId`.
+ * Guards against circular `.folder` references.
+ * @param {object|string|null|undefined} folderRef
+ * @param {string|null|undefined} ancestorFolderId
+ * @param {Map|Array|object|null|undefined} foldersCollection
+ * @returns {boolean}
+ */
+export function isDescendantOfFolder(folderRef, ancestorFolderId, foldersCollection = null) {
+  if (!folderRef || !ancestorFolderId) return false;
+  const visited = new Set();
+  let current = lookupFolderInCollection(folderRef, foldersCollection);
+
+  while (current && typeof current === "object") {
+    const curId = current.id || current._id;
+    if (curId && curId === ancestorFolderId) return true;
+    const refKey = curId || current;
+    if (visited.has(refKey)) break;
+    visited.add(refKey);
+    current = lookupFolderInCollection(current.folder, foldersCollection);
+  }
+  return false;
+}
+
+/**
  * Dynamically resolve the full folder hierarchy path of a Foundry JournalEntry.
  * Uses no hardcoded category list and guards against circular `.folder` references.
+ * When `options.stripRootFolderName` is set (e.g. `"Handouts"`), strips the leading
+ * root folder segment so direct items inside `Handouts` resolve to `""` (falling back to `'Geral'`),
+ * and nested folders like `Handouts / Elnor / Academia` resolve to `"Elnor / Academia"`.
  * @param {object|null|undefined} journalEntry
  * @param {Map|Array|object|null|undefined} foldersCollection
+ * @param {object} [options]
+ * @param {string} [options.stripRootFolderName]
  * @returns {string}
  */
-export function resolveJournalFolderPath(journalEntry, foldersCollection = null) {
+export function resolveJournalFolderPath(journalEntry, foldersCollection = null, options = {}) {
   if (!journalEntry || typeof journalEntry !== "object") return "";
 
   const parts = [];
@@ -164,6 +198,13 @@ export function resolveJournalFolderPath(journalEntry, foldersCollection = null)
     }
 
     current = lookupFolderInCollection(current.folder, foldersCollection);
+  }
+
+  const stripRoot = options?.stripRootFolderName
+    ? normalizeSearchText(options.stripRootFolderName)
+    : "";
+  if (stripRoot && parts.length > 0 && normalizeSearchText(parts[0]) === stripRoot) {
+    parts.shift();
   }
 
   return parts.join(" / ");
@@ -269,13 +310,27 @@ export function isHandoutVisibleToUser(item, user) {
  * @returns {string}
  */
 export function resolveHandoutFolderName(item, context = {}) {
-  const { foldersCollection = null, defaultFolderName = "Geral" } = context || {};
+  const {
+    foldersCollection = null,
+    defaultFolderName = "Geral",
+    stripRootFolderName = ""
+  } = context || {};
   if (!item || typeof item !== "object") return defaultFolderName;
 
-  const cleanFolder = (raw) =>
-    safeDecodePathSegment(String(raw ?? "").trim())
-      .replace(/\s*\/\s*/g, " / ")
-      .trim();
+  const normStripRoot = stripRootFolderName
+    ? normalizeSearchText(stripRootFolderName)
+    : "";
+
+  const cleanFolder = (raw) => {
+    const segments = safeDecodePathSegment(String(raw ?? "").trim())
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (normStripRoot && segments.length > 0 && normalizeSearchText(segments[0]) === normStripRoot) {
+      segments.shift();
+    }
+    return segments.join(" / ");
+  };
 
   // 1. Explicit folder metadata
   const explicitCandidates = [
@@ -305,7 +360,9 @@ export function resolveHandoutFolderName(item, context = {}) {
 
   // 2. Dynamic Foundry JournalEntry folder
   const journalTarget = item.journalEntry || item.document || item;
-  const journalFolder = resolveJournalFolderPath(journalTarget, foldersCollection);
+  const journalFolder = resolveJournalFolderPath(journalTarget, foldersCollection, {
+    stripRootFolderName
+  });
   if (journalFolder) return journalFolder;
 
   // 3. Decoded subfolder from asset path
@@ -354,6 +411,7 @@ function resolveFolderSort(item, foldersCollection) {
  * @param {object|null} [options.user=null]
  * @param {Map|Array|object|null} [options.foldersCollection=null]
  * @param {string} [options.defaultFolderName='Geral']
+ * @param {string} [options.stripRootFolderName='']
  * @returns {{ folders: Array<{ name: string, normalizedName: string, sort: number|null, count: number, matchedByFolder: boolean, items: Array<object> }>, totalCount: number, query: string }}
  */
 export function groupAndFilterHandouts(items, options = {}) {
@@ -361,7 +419,8 @@ export function groupAndFilterHandouts(items, options = {}) {
     query = "",
     user = null,
     foldersCollection = null,
-    defaultFolderName = "Geral"
+    defaultFolderName = "Geral",
+    stripRootFolderName = ""
   } = options || {};
 
   const list = Array.isArray(items) ? items : Array.from(items || []);
@@ -375,7 +434,8 @@ export function groupAndFilterHandouts(items, options = {}) {
 
     const folderName = resolveHandoutFolderName(item, {
       foldersCollection,
-      defaultFolderName
+      defaultFolderName,
+      stripRootFolderName
     });
     const title = getHandoutDisplayTitle(item);
     const folderSort = resolveFolderSort(item, foldersCollection);

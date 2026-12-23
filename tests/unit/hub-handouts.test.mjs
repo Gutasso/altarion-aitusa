@@ -1,14 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   normalizeSearchText,
   safeDecodePathSegment,
   extractFolderFromAssetPath,
+  isDescendantOfFolder,
   resolveJournalFolderPath,
   isHandoutVisibleToUser,
   resolveHandoutFolderName,
   groupAndFilterHandouts
 } from "../../scripts/helpers/hub-handouts-logic.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 test("normalizeSearchText strips diacritics, lowercases, and normalizes whitespace", () => {
   assert.equal(normalizeSearchText("Elnór"), "elnor");
@@ -299,3 +305,98 @@ test("groupAndFilterHandouts handles dynamic folders, strict search, permissions
     ["Zebra", "Alfa", "Geral"]
   );
 });
+
+test("extractFolderFromAssetPath ignores Foundry built-in icons/ placeholders", () => {
+  assert.equal(extractFolderFromAssetPath("icons/svg/book.svg"), "");
+  assert.equal(extractFolderFromAssetPath("icons/svg/mystery-man.svg"), "");
+  assert.equal(extractFolderFromAssetPath("icons/environment/wilderness/mountain-snow.webp"), "");
+});
+
+test("isDescendantOfFolder handles arbitrary depth, non-descendants, and cycles", () => {
+  const fRoot = { id: "f-handouts", name: "Handouts", folder: null };
+  const fElnor = { id: "f-elnor", name: "Elnor", folder: fRoot };
+  const fAcademia = { id: "f-acad", name: "Academia Arcana", folder: fElnor };
+  const fOther = { id: "f-notes", name: "Anotações", folder: null };
+  const folders = new Map([
+    [fRoot.id, fRoot],
+    [fElnor.id, fElnor],
+    [fAcademia.id, fAcademia],
+    [fOther.id, fOther]
+  ]);
+
+  assert.equal(isDescendantOfFolder(fRoot, "f-handouts", folders), true);
+  assert.equal(isDescendantOfFolder(fElnor, "f-handouts", folders), true);
+  assert.equal(isDescendantOfFolder(fAcademia, "f-handouts", folders), true);
+  assert.equal(isDescendantOfFolder("f-acad", "f-handouts", folders), true);
+  assert.equal(isDescendantOfFolder(fOther, "f-handouts", folders), false);
+  assert.equal(isDescendantOfFolder(null, "f-handouts", folders), false);
+
+  const c1 = { id: "c1", name: "C1", folder: null };
+  const c2 = { id: "c2", name: "C2", folder: c1 };
+  c1.folder = c2;
+  assert.equal(isDescendantOfFolder(c2, "f-handouts"), false);
+});
+
+test("stripRootFolderName strips 'Handouts' root so direct items go to 'Geral' and nested subfolders keep full hierarchy", () => {
+  const fRoot = { id: "f-root", name: "Handouts", folder: null };
+  const fCartas = { id: "f-cartas", name: "Cartas", folder: fRoot };
+  const fElnor = { id: "f-elnor", name: "Elnor", folder: fRoot };
+  const fAcademia = { id: "f-acad", name: "Academia Arcana", folder: fElnor };
+  const folders = new Map([
+    [fRoot.id, fRoot],
+    [fCartas.id, fCartas],
+    [fElnor.id, fElnor],
+    [fAcademia.id, fAcademia]
+  ]);
+
+  assert.equal(
+    resolveJournalFolderPath({ folder: fRoot }, folders, { stripRootFolderName: "Handouts" }),
+    ""
+  );
+  assert.equal(
+    resolveJournalFolderPath({ folder: fCartas }, folders, { stripRootFolderName: "Handouts" }),
+    "Cartas"
+  );
+  assert.equal(
+    resolveJournalFolderPath({ folder: fAcademia }, folders, { stripRootFolderName: "Handouts" }),
+    "Elnor / Academia Arcana"
+  );
+
+  const grouped = groupAndFilterHandouts(
+    [
+      { id: "1", name: "Nota Solta", documentName: "JournalEntry", folder: fRoot, path: "icons/svg/book.svg", ownership: { default: 2 } },
+      { id: "2", name: "Carta do Rei", documentName: "JournalEntry", folder: fCartas, ownership: { default: 2 } },
+      { id: "3", name: "Grimório Antigo", documentName: "JournalEntry", folder: fAcademia, ownership: { default: 2 } }
+    ],
+    {
+      user: { id: "p1", isGM: false },
+      foldersCollection: folders,
+      defaultFolderName: "Geral",
+      stripRootFolderName: "Handouts"
+    }
+  );
+
+  assert.deepEqual(
+    grouped.folders.map((f) => f.name),
+    ["Cartas", "Elnor / Academia Arcana", "Geral"]
+  );
+  assert.equal(grouped.totalCount, 3);
+});
+
+test("hub-handouts-ui.js targets real coria-hub v1.1.2 DOM selectors", () => {
+  const uiSrc = fs.readFileSync(
+    path.resolve(__dirname, "../../scripts/ui/hub-handouts-ui.js"),
+    "utf8"
+  );
+  assert.ok(uiSrc.includes("screen-journal"), "must target #screen-journal");
+  assert.ok(
+    uiSrc.includes('.journal-nav-btn.active[data-category="handouts"]'),
+    "must detect active Handouts tab button"
+  );
+  assert.ok(uiSrc.includes("journal-grid-wrapper"), "must target #journal-grid-wrapper");
+  assert.ok(uiSrc.includes(".compendium-card"), "must collect real .compendium-card elements");
+  assert.ok(uiSrc.includes("compendium-group-header-wrapper"), "must reuse native header wrapper class");
+  assert.ok(uiSrc.includes("compendium-grid"), "must reuse native .compendium-grid class");
+  assert.ok(!uiSrc.includes("#coria-handouts-view"), "must not rely on nonexistent legacy selector");
+});
+

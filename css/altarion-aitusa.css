@@ -9176,6 +9176,8 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 /* ============================================================================
  * 10. Coria Hub Handouts — Dynamic Folder Sections & Search Toolbar
  *     Scoped strictly to `#coria-hub-wrapper`; zero `body:has()` selectors.
+ *     Matches native `coria-hub` v1.1.2 `#screen-journal` / `#journal-grid-wrapper`
+ *     `.compendium-group-header-wrapper` + `.compendium-grid` + `.compendium-card`.
  * ============================================================================ */
 
 #coria-hub-wrapper #coria-hub-handouts-search-toolbar {
@@ -9184,11 +9186,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  margin: 0 0 18px 0;
-  background: linear-gradient(135deg, rgba(22, 18, 32, 0.92), rgba(13, 11, 20, 0.96));
-  border: 1px solid rgba(229, 184, 105, 0.28);
-  border-radius: 10px;
+  margin: 0 0 20px 0;
+  background: linear-gradient(135deg, rgba(20, 18, 28, 0.9), rgba(10, 9, 16, 0.94));
+  border: 1px solid rgba(255, 215, 0, 0.28);
+  border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  position: relative;
+  z-index: 12;
 }
 
 #coria-hub-wrapper .coria-handouts-search-box {
@@ -9202,7 +9206,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 #coria-hub-wrapper .coria-handouts-search-icon {
   position: absolute;
   left: 12px;
-  color: rgba(229, 184, 105, 0.78);
+  color: rgba(255, 215, 0, 0.78);
   font-size: 13px;
   pointer-events: none;
 }
@@ -9211,10 +9215,11 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: 100%;
   height: 36px;
   padding: 6px 34px 6px 34px;
-  background: rgba(8, 7, 14, 0.85);
+  background: rgba(8, 7, 14, 0.88);
   color: #f3ead8;
-  border: 1px solid rgba(229, 184, 105, 0.25);
-  border-radius: 7px;
+  border: 1px solid rgba(255, 215, 0, 0.28);
+  border-radius: 6px;
+  font-family: "Inter", sans-serif;
   font-size: 13.5px;
   line-height: 1.4;
   outline: none !important;
@@ -9223,14 +9228,14 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 #coria-hub-wrapper .coria-handouts-search-input::placeholder {
-  color: rgba(212, 198, 172, 0.5);
+  color: rgba(212, 198, 172, 0.55);
 }
 
 #coria-hub-wrapper .coria-handouts-search-input:focus {
-  border-color: rgba(229, 184, 105, 0.72);
+  border-color: rgba(255, 215, 0, 0.78);
   background: rgba(12, 10, 20, 0.96);
   outline: none !important;
-  box-shadow: 0 0 0 2px rgba(229, 184, 105, 0.16) !important;
+  box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.16) !important;
 }
 
 #coria-hub-wrapper .coria-handouts-search-clear {
@@ -9242,9 +9247,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: 24px;
   height: 24px;
   padding: 0;
-  background: rgba(229, 184, 105, 0.12);
-  color: #e5b869;
-  border: 1px solid rgba(229, 184, 105, 0.25);
+  background: rgba(255, 215, 0, 0.14);
+  color: #ffd700;
+  border: 1px solid rgba(255, 215, 0, 0.32);
   border-radius: 50%;
   cursor: pointer;
   outline: none !important;
@@ -9257,17 +9262,18 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 #coria-hub-wrapper .coria-handouts-search-clear:hover {
-  background: rgba(229, 184, 105, 0.26);
+  background: rgba(255, 215, 0, 0.28);
   transform: scale(1.06);
 }
 
 #coria-hub-wrapper .coria-handouts-total-badge {
   flex: 0 0 auto;
   padding: 5px 11px;
-  background: rgba(229, 184, 105, 0.12);
-  border: 1px solid rgba(229, 184, 105, 0.28);
+  background: rgba(255, 215, 0, 0.12);
+  border: 1px solid rgba(255, 215, 0, 0.34);
   border-radius: 999px;
-  color: #e5b869;
+  color: #ffd700;
+  font-family: "Inter", sans-serif;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.03em;
@@ -9293,40 +9299,37 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   gap: 12px;
 }
 
-#coria-hub-wrapper .coria-handouts-folder-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 2px 8px 2px;
-  border-bottom: 1px solid rgba(229, 184, 105, 0.28);
+#coria-hub-wrapper .coria-handouts-folder-section .compendium-group-header-wrapper {
+  margin-top: 4px;
+  margin-bottom: 6px;
+}
+
+#coria-hub-wrapper .coria-handouts-folder-section .compendium-group-header {
+  margin: 0;
+  padding: 0;
+  border-bottom: none;
+  width: auto !important;
 }
 
 #coria-hub-wrapper .coria-handouts-folder-title-wrap {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
 }
 
 #coria-hub-wrapper .coria-handouts-folder-icon {
-  color: #e5b869;
-  font-size: 15px;
+  color: #ffd700;
+  font-size: 16px;
   flex-shrink: 0;
+  opacity: 0.88;
 }
 
-#coria-hub-wrapper .coria-handouts-folder-title {
-  margin: 0;
-  padding: 0;
-  border: none;
-  color: #f5e6c8;
-  font-size: 15.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+#coria-hub-wrapper .coria-handouts-folder-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 #coria-hub-wrapper .coria-handouts-folder-count {
@@ -9336,20 +9339,14 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   min-width: 26px;
   height: 22px;
   padding: 0 8px;
-  background: rgba(229, 184, 105, 0.14);
-  border: 1px solid rgba(229, 184, 105, 0.3);
+  background: rgba(255, 215, 0, 0.14);
+  border: 1px solid rgba(255, 215, 0, 0.34);
   border-radius: 999px;
-  color: #f3d28c;
+  color: #ffd700;
+  font-family: "Inter", sans-serif;
   font-size: 11.5px;
   font-weight: 600;
   flex-shrink: 0;
-}
-
-#coria-hub-wrapper .coria-handouts-folder-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
-  gap: 16px;
-  width: 100%;
 }
 
 #coria-hub-wrapper .coria-handouts-empty-state {
@@ -9361,19 +9358,20 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   padding: 42px 20px;
   text-align: center;
   background: rgba(14, 12, 22, 0.72);
-  border: 1px dashed rgba(229, 184, 105, 0.25);
+  border: 1px dashed rgba(255, 215, 0, 0.28);
   border-radius: 10px;
   color: #d6cbb8;
 }
 
 #coria-hub-wrapper .coria-handouts-empty-icon {
   font-size: 28px;
-  color: rgba(229, 184, 105, 0.55);
+  color: rgba(255, 215, 0, 0.55);
 }
 
 #coria-hub-wrapper .coria-handouts-empty-text {
   margin: 0;
-  font-size: 14px;
+  font-family: "Cinzel", "Cormorant Garamond", serif;
+  font-size: 15px;
   line-height: 1.5;
   color: #e6dcc8;
 }
