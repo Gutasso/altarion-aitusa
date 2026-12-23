@@ -23,6 +23,7 @@ import { CoriaGmButtonDock } from "./gm-button-dock.js";
 import { CoriaShadowHorde } from "./shadow-horde.js";
 import { CoriaSheetEnhancer, ANCESTRAL_ATTACKS_SWORD_SVG } from "./sheet-spellbook-enhancer.js";
 import { CoriaGeminiSidebar } from "./coria-gemini-sidebar.js";
+import { CoriaHubHandoutsEnhancer } from "./ui/hub-handouts-ui.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
 
 function setupCoriaHubFloatingButtonGuard() {
@@ -451,6 +452,7 @@ Hooks.once("init", () => {
   CoriaGmButtonDock.init();
   CoriaSheetEnhancer.init();
   CoriaGeminiSidebar.init();
+  CoriaHubHandoutsEnhancer.init();
   setupCoriaHubFloatingButtonGuard();
 });
 
