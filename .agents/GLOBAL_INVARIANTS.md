@@ -24,6 +24,7 @@ Every agent working in `Gutasso/altarion-aitusa` or `Gutasso/coria-workshop` MUS
 - **Efficient DOM Observation:** Any `MutationObserver` MUST observe narrow subtrees, drain via `takeRecords()`, and throttle with debounce / `requestAnimationFrame`.
 - **Clean Focus Styling:** Custom `ApplicationV2` dialogs MUST NOT show broken red browser/Foundry pre-selection focus outlines on action buttons.
 - **CDN-Free Local Assets:** All module icons and custom sprites live locally inside `altarion-aitusa` or `coria-workshop/assets/custom-animations` (no hotlinked external CDN warnings).
+- **Non-Overwrite Catalog Animations (Additive Variants Only):** Whenever editing or refining an existing animation in the `coriaworkshop.com` catalog (`assets/custom-animations/**` or `manifest.json`), **NEVER overwrite or destructively replace the original animation file or catalog entry**. Always create an **additional new animation** (new distinct filename, new `manifest.json` key, and clear descriptive variant name) containing the requested modifications so the original animation remains preserved in the catalog (removal is performed exclusively by `Altarion` or `Albedo` via the catalog delete control).
 
 ## 5. Release, Contracts & Security Governance
 - **Shared Cross-Repo Contracts:** Any schema change in `contracts/v1/` MUST be updated identically in both repositories with updated `contracts/v1/manifest.json` SHA-256 checksums.
