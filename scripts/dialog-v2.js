@@ -2117,6 +2117,64 @@ export class CoriaWindowThemeManager {
         textColor: "#f8fafc",
         textMutedColor: "#cbd5e1"
       }
+    },
+    "parva-sp-converter": {
+      label: "Conversor de Sorcery Points — Parva",
+      fields: [
+        { key: "windowBg", type: "bg", cssVar: "--cwt-window-bg", label: "Fundo da Janela", hint: "Fundo principal e moldura externa do conversor" },
+        { key: "headerBg", type: "bg", cssVar: "--cwt-header-bg", label: "Barra de Título", hint: "Cabeçalho superior com o título da janela" },
+        { key: "indicatorBg", type: "bg", cssVar: "--cwt-indicator-bg", label: "Cabeçalho / Indicador", hint: "Painel superior e badge de Sorcery Points (atual/max)" },
+        { key: "toggleBg", type: "bg", cssVar: "--cwt-toggle-bg", label: "Toggles / Seleção", hint: "Botões de modo e toggles de nível de Spell Slot" },
+        { key: "toggleActiveBg", type: "bg", cssVar: "--cwt-toggle-active-bg", label: "Toggle Selecionado", hint: "Fundo do modo ou nível atualmente selecionado" },
+        { key: "confirmBtnBg", type: "bg", cssVar: "--cwt-confirm-btn-bg", label: "Botão de Confirmação", hint: "Botão principal Confirmar Conversão no rodapé" },
+        { key: "borderColor", type: "color", cssVar: "--cwt-border", label: "Borda", hint: "Contornos da janela, cartões e toggles" },
+        { key: "accentColor", type: "color", cssVar: "--cwt-accent", label: "Destaque", hint: "Realce de seleção, hover e valores em destaque" },
+        { key: "iconColor", type: "color", cssVar: "--cwt-icon-color", label: "Cor dos Ícones", hint: "Ícones de Sorcery Points e Spell Slots no cabeçalho e modos" },
+        { key: "textColor", type: "color", cssVar: "--cwt-text", label: "Texto Principal", hint: "Títulos, números de slots e rótulos principais" },
+        { key: "textMutedColor", type: "color", cssVar: "--cwt-text-muted", label: "Texto Secundário", hint: "Tabela de taxas, legendas e detalhes auxiliares" }
+      ],
+      defaults: {
+        windowBg: { mode: "gradient", color1: "#140b24", color2: "#0a0714" },
+        headerBg: { mode: "gradient", color1: "#291242", color2: "#160b26" },
+        indicatorBg: { mode: "gradient", color1: "#3b175e", color2: "#581c87" },
+        toggleBg: { mode: "solid", color1: "#180f2b", color2: "#241440" },
+        toggleActiveBg: { mode: "gradient", color1: "#7e22ce", color2: "#be185d" },
+        confirmBtnBg: { mode: "gradient", color1: "#9333ea", color2: "#db2777" },
+        borderColor: "#a855f7",
+        accentColor: "#e879f9",
+        iconColor: "#f472b6",
+        textColor: "#fdf4ff",
+        textMutedColor: "#d8b4fe"
+      }
+    },
+    "altarion-ancestral-recharge": {
+      label: "Recarregar Ancestral Attacks — Altarion",
+      fields: [
+        { key: "windowBg", type: "bg", cssVar: "--cwt-window-bg", label: "Fundo da Janela", hint: "Fundo principal e moldura externa da janela" },
+        { key: "headerBg", type: "bg", cssVar: "--cwt-header-bg", label: "Barra de Título", hint: "Cabeçalho superior com o título da janela" },
+        { key: "indicatorBg", type: "bg", cssVar: "--cwt-indicator-bg", label: "Cabeçalho / Indicador", hint: "Painel superior e badge de usos atuais (atual/max)" },
+        { key: "toggleBg", type: "bg", cssVar: "--cwt-toggle-bg", label: "Toggles / Seleção", hint: "Toggles clicáveis dos Spell Slots disponíveis" },
+        { key: "toggleActiveBg", type: "bg", cssVar: "--cwt-toggle-active-bg", label: "Toggle Selecionado", hint: "Fundo do Spell Slot atualmente selecionado" },
+        { key: "confirmBtnBg", type: "bg", cssVar: "--cwt-confirm-btn-bg", label: "Botão de Confirmação", hint: "Botão principal Confirmar Recarga no rodapé" },
+        { key: "borderColor", type: "color", cssVar: "--cwt-border", label: "Borda", hint: "Contornos da janela, cartões e toggles" },
+        { key: "accentColor", type: "color", cssVar: "--cwt-accent", label: "Destaque", hint: "Realce de seleção, hover e valores em destaque" },
+        { key: "iconColor", type: "color", cssVar: "--cwt-icon-color", label: "Cor dos Ícones", hint: "Ícone SVG de espada arcana e ícones de destaque" },
+        { key: "textColor", type: "color", cssVar: "--cwt-text", label: "Texto Principal", hint: "Títulos, números de slots e rótulos principais" },
+        { key: "textMutedColor", type: "color", cssVar: "--cwt-text-muted", label: "Texto Secundário", hint: "Subtítulos e detalhes da pré-visualização" }
+      ],
+      defaults: {
+        windowBg: { mode: "gradient", color1: "#140b24", color2: "#0a0714" },
+        headerBg: { mode: "gradient", color1: "#291242", color2: "#160b26" },
+        indicatorBg: { mode: "gradient", color1: "#3b175e", color2: "#581c87" },
+        toggleBg: { mode: "solid", color1: "#180f2b", color2: "#241440" },
+        toggleActiveBg: { mode: "gradient", color1: "#7e22ce", color2: "#be185d" },
+        confirmBtnBg: { mode: "gradient", color1: "#9333ea", color2: "#db2777" },
+        borderColor: "#a855f7",
+        accentColor: "#e879f9",
+        iconColor: "#f472b6",
+        textColor: "#fdf4ff",
+        textMutedColor: "#d8b4fe"
+      }
     }
   };
 
@@ -2196,7 +2254,7 @@ export class CoriaWindowThemeManager {
     const preset = this.PRESETS[profileKey];
     const rawEl = dialogRootOrContentEl instanceof HTMLElement ? dialogRootOrContentEl : dialogRootOrContentEl?.[0];
     const el = rawEl?.closest?.(".application, .dialog") || rawEl;
-    if (!preset || !el || !actor || !themeKey) return;
+    if (!preset || !el || !actor || !themeKey || isIgnoredBackupActor(actor)) return;
 
     const label = windowLabel || preset.label;
     const { hasSaved, theme } = this.getSavedSchemaTheme(actor, themeKey, profileKey, fallbackThemeKey);
@@ -2250,7 +2308,7 @@ export class CoriaWindowThemeManager {
     targetDialogEl = null
   } = {}) {
     const preset = this.PRESETS[profileKey];
-    if (!preset || !actor || !themeKey) return;
+    if (!preset || !actor || !themeKey || isIgnoredBackupActor(actor)) return;
 
     const label = windowLabel || preset.label;
     const initial = this.getSavedSchemaTheme(actor, themeKey, profileKey, fallbackThemeKey);
@@ -2332,6 +2390,7 @@ export class CoriaWindowThemeManager {
             icon: '<i class="fas fa-save"></i>',
             label: "Salvar Cores",
             callback: async () => {
+              if (isIgnoredBackupActor(actor)) return;
               committed = true;
               const allThemes = foundry.utils.deepClone(actor.flags?.[MODULE_ID]?.windowThemes || {});
               allThemes[themeKey] = foundry.utils.deepClone(draft);
@@ -2344,6 +2403,7 @@ export class CoriaWindowThemeManager {
             icon: '<i class="fas fa-undo"></i>',
             label: "Restaurar Padrão",
             callback: async () => {
+              if (isIgnoredBackupActor(actor)) return;
               committed = true;
               const allThemes = foundry.utils.deepClone(actor.flags?.[MODULE_ID]?.windowThemes || {});
               delete allThemes[themeKey];

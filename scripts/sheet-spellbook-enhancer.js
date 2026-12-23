@@ -5,8 +5,9 @@
  * Strictly contained inside `altarion-aitusa` (zero modifications to Tidy5e or dnd5e).
  */
 
-import { createV2Dialog, CoriaHeaderColorManager } from "./dialog-v2.js";
+import { createV2Dialog, CoriaHeaderColorManager, CoriaWindowThemeManager } from "./dialog-v2.js";
 import { SecondaryClassManager } from "./secondary-class.js";
+import { isIgnoredBackupActor } from "./sync-guard.js";
 
 const MODULE_ID = "altarion-aitusa";
 const SCALE_SETTING = "spellbookScale";
@@ -22,6 +23,292 @@ export const SORCERY_POINTS_SLOT_COSTS = Object.freeze({
   4: 6,
   5: 7
 });
+
+/** Clean inline SVG of an arcane sword with small stars (inherits `currentColor`). */
+export const ANCESTRAL_ATTACKS_SWORD_SVG = `
+<svg class="coria-ancestral-sword-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M19.5 4.5 14 6.2 7.2 13l3.8 3.8L17.8 10 19.5 4.5Z"/>
+  <path d="M15.8 8.2 10 14"/>
+  <path d="M6.2 12 12 17.8"/>
+  <path d="M7.8 16.2 4.5 19.5"/>
+  <path d="M5.5 4.5v2.4M4.3 5.7h2.4" stroke-width="1.4"/>
+  <path d="M19 14.5v2.2M17.9 15.6h2.2" stroke-width="1.4"/>
+  <circle cx="11.2" cy="4.8" r="0.8" fill="currentColor" stroke="none"/>
+</svg>`.trim();
+
+export function getParvaBlockedPactSlots(actor) {
+  if (!actor || isIgnoredBackupActor(actor)) return 0;
+  const raw = Number(actor.flags?.[MODULE_ID]?.plague?.parvaBlockedPactSlots ?? 0);
+  return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+}
+
+export function computeOwnedSpellSlots(actor, { minLevel = 1, maxLevel = 9, includePact = true } = {}) {
+  if (!actor || isIgnoredBackupActor(actor)) return [];
+  const spells = actor.system?.spells || {};
+  const lo = Math.max(1, Number(minLevel) || 1);
+  const hi = Math.min(9, Number(maxLevel) || 9);
+  const slots = [];
+
+  for (let lvl = lo; lvl <= hi; lvl++) {
+    const key = `spell${lvl}`;
+    const entry = spells[key] || {};
+    const rawMax = Number(entry.override ?? entry.max ?? 0);
+    const max = Number.isFinite(rawMax) ? Math.max(0, Math.floor(rawMax)) : 0;
+    const rawVal = Number(entry.value ?? 0);
+    const value = Number.isFinite(rawVal) ? Math.max(0, Math.floor(rawVal)) : 0;
+    if (max > 0 || value > 0) {
+      slots.push({
+        key,
+        level: lvl,
+        value,
+        max,
+        usable: value,
+        blocked: 0,
+        isPact: false,
+        label: `${lvl}º Nível`
+      });
+    }
+  }
+
+  if (includePact) {
+    const pact = spells.pact || {};
+    const pactLvl = Math.max(0, Math.floor(Number(pact.level ?? 0) || 0));
+    const pactMax = Math.max(0, Math.floor(Number(pact.override ?? pact.max ?? 0) || 0));
+    const pactVal = Math.max(0, Math.floor(Number(pact.value ?? 0) || 0));
+    if (pactLvl >= lo && pactLvl <= hi && (pactMax > 0 || pactVal > 0)) {
+      const blocked = getParvaBlockedPactSlots(actor);
+      const effectiveCap = blocked > 0 ? Math.max(0, pactMax - blocked) : pactVal;
+      const usable = blocked > 0 ? Math.min(pactVal, effectiveCap) : pactVal;
+      slots.push({
+        key: "pact",
+        level: pactLvl,
+        value: pactVal,
+        max: pactMax,
+        usable,
+        blocked,
+        isPact: true,
+        label: `Pact Magic (${pactLvl}º Nv.)`
+      });
+    }
+  }
+
+  return slots;
+}
+
+export function computeParvaSpToSlotConversion({
+  currentSp = 0,
+  maxSp = 0,
+  slotLevel = 1,
+  currentSlotValue = 0,
+  currentSlotMax = 0
+} = {}) {
+  const lvl = Math.floor(Number(slotLevel) || 0);
+  const cost = SORCERY_POINTS_SLOT_COSTS[lvl] || 0;
+  const sp = Math.max(0, Math.floor(Number(currentSp) || 0));
+  const max = Math.max(0, Math.floor(Number(maxSp) || 0));
+  const slotVal = Math.max(0, Math.floor(Number(currentSlotValue) || 0));
+  const slotMax = Math.max(0, Math.floor(Number(currentSlotMax) || 0));
+
+  if (!cost || lvl < 1 || lvl > 5) {
+    return {
+      valid: false,
+      reason: "invalid-level",
+      cost: 0,
+      currentSp: sp,
+      maxSp: max,
+      nextSp: sp,
+      slotLevel: lvl,
+      currentSlotValue: slotVal,
+      nextSlotValue: slotVal,
+      currentSlotMax: slotMax
+    };
+  }
+
+  if (sp < cost) {
+    return {
+      valid: false,
+      reason: "insufficient-sp",
+      cost,
+      currentSp: sp,
+      maxSp: max,
+      nextSp: sp,
+      slotLevel: lvl,
+      currentSlotValue: slotVal,
+      nextSlotValue: slotVal,
+      currentSlotMax: slotMax
+    };
+  }
+
+  return {
+    valid: true,
+    reason: null,
+    cost,
+    currentSp: sp,
+    maxSp: max,
+    nextSp: sp - cost,
+    slotLevel: lvl,
+    currentSlotValue: slotVal,
+    nextSlotValue: slotVal + 1,
+    currentSlotMax: slotMax
+  };
+}
+
+export function computeParvaSlotToSpConversion({
+  currentSp = 0,
+  maxSp = 0,
+  slotLevel = 1,
+  usableSlots = 0,
+  isPact = false,
+  blockedSlots = 0,
+  slotMax = 0
+} = {}) {
+  const lvl = Math.floor(Number(slotLevel) || 0);
+  const sp = Math.max(0, Math.floor(Number(currentSp) || 0));
+  const max = Math.max(0, Math.floor(Number(maxSp) || 0));
+  const usable = Math.max(0, Math.floor(Number(usableSlots) || 0));
+  const blocked = Math.max(0, Math.floor(Number(blockedSlots) || 0));
+  const sMax = Math.max(0, Math.floor(Number(slotMax) || 0));
+
+  if (lvl < 1 || lvl > 9) {
+    return {
+      valid: false,
+      reason: "invalid-level",
+      slotLevel: lvl,
+      usableSlots: usable,
+      nextSlotValue: usable,
+      slotMax: sMax,
+      isPact: Boolean(isPact),
+      blockedSlots: blocked,
+      currentSp: sp,
+      maxSp: max,
+      rawGain: 0,
+      effectiveGain: 0,
+      nextSp: sp,
+      lostSp: 0,
+      hasOverflow: false
+    };
+  }
+
+  if (usable <= 0) {
+    return {
+      valid: false,
+      reason: isPact && blocked > 0 ? "pact-blocked" : "no-slots",
+      slotLevel: lvl,
+      usableSlots: 0,
+      nextSlotValue: 0,
+      slotMax: sMax,
+      isPact: Boolean(isPact),
+      blockedSlots: blocked,
+      currentSp: sp,
+      maxSp: max,
+      rawGain: lvl,
+      effectiveGain: 0,
+      nextSp: sp,
+      lostSp: 0,
+      hasOverflow: false
+    };
+  }
+
+  const rawGain = lvl;
+  const uncapped = sp + rawGain;
+  const nextSp = Math.min(max, uncapped);
+  const effectiveGain = Math.max(0, nextSp - sp);
+  const lostSp = Math.max(0, uncapped - max);
+
+  return {
+    valid: true,
+    reason: null,
+    slotLevel: lvl,
+    usableSlots: usable,
+    nextSlotValue: usable - 1,
+    slotMax: sMax,
+    isPact: Boolean(isPact),
+    blockedSlots: blocked,
+    currentSp: sp,
+    maxSp: max,
+    rawGain,
+    effectiveGain,
+    nextSp,
+    lostSp,
+    hasOverflow: lostSp > 0
+  };
+}
+
+export function computeAltarionAncestralRecharge({
+  currentUses = 0,
+  maxUses = 1,
+  slotLevel = 1,
+  usableSlots = 0,
+  isPact = false,
+  slotMax = 0
+} = {}) {
+  const lvl = Math.floor(Number(slotLevel) || 0);
+  const cur = Math.max(0, Math.floor(Number(currentUses) || 0));
+  const max = Math.max(1, Math.floor(Number(maxUses) || 1));
+  const usable = Math.max(0, Math.floor(Number(usableSlots) || 0));
+  const sMax = Math.max(0, Math.floor(Number(slotMax) || 0));
+
+  if (lvl < 1 || lvl > 9) {
+    return {
+      valid: false,
+      reason: "invalid-level",
+      slotLevel: lvl,
+      usableSlots: usable,
+      nextSlotValue: usable,
+      slotMax: sMax,
+      isPact: Boolean(isPact),
+      currentUses: cur,
+      maxUses: max,
+      rawGain: 0,
+      effectiveGain: 0,
+      nextUses: cur,
+      lostUses: 0,
+      hasOverflow: false
+    };
+  }
+
+  if (usable <= 0) {
+    return {
+      valid: false,
+      reason: "no-slots",
+      slotLevel: lvl,
+      usableSlots: 0,
+      nextSlotValue: 0,
+      slotMax: sMax,
+      isPact: Boolean(isPact),
+      currentUses: cur,
+      maxUses: max,
+      rawGain: lvl,
+      effectiveGain: 0,
+      nextUses: cur,
+      lostUses: 0,
+      hasOverflow: false
+    };
+  }
+
+  const rawGain = lvl;
+  const uncapped = cur + rawGain;
+  const nextUses = Math.min(max, uncapped);
+  const effectiveGain = Math.max(0, nextUses - cur);
+  const lostUses = Math.max(0, uncapped - max);
+
+  return {
+    valid: true,
+    reason: null,
+    slotLevel: lvl,
+    usableSlots: usable,
+    nextSlotValue: usable - 1,
+    slotMax: sMax,
+    isPact: Boolean(isPact),
+    currentUses: cur,
+    maxUses: max,
+    rawGain,
+    effectiveGain,
+    nextUses,
+    lostUses,
+    hasOverflow: lostUses > 0
+  };
+}
 
 const ALTARION_HOMEBREW_KEYS = new Set([
   "essence-harvest",
@@ -1133,25 +1420,68 @@ export class CoriaSheetEnhancer {
   /*  Parva Sorcery Points State & Converter Dialog                             */
   /* -------------------------------------------------------------------------- */
 
+  static getParvaBlockedPactSlots(actor) {
+    return getParvaBlockedPactSlots(actor);
+  }
+
+  static computeOwnedSpellSlots(actor, opts = {}) {
+    return computeOwnedSpellSlots(actor, opts);
+  }
+
+  static computeParvaSpToSlotConversion(opts = {}) {
+    return computeParvaSpToSlotConversion(opts);
+  }
+
+  static computeParvaSlotToSpConversion(opts = {}) {
+    return computeParvaSlotToSpConversion(opts);
+  }
+
+  static computeAltarionAncestralRecharge(opts = {}) {
+    return computeAltarionAncestralRecharge(opts);
+  }
+
+  static getAltarionAncestralState(actor) {
+    if (!actor || isIgnoredBackupActor(actor)) {
+      return { eligible: false, current: 0, max: 0, spent: 0, item: null };
+    }
+    const item =
+      actor.items?.find(
+        i => i.type === "feat" && String(i.name || "").trim().toLowerCase() === "ancestral attacks"
+      ) || null;
+    if (!item) {
+      return { eligible: false, current: 0, max: 0, spent: 0, item: null };
+    }
+    const rawIntMod = actor.system?.abilities?.int?.mod;
+    const max = Math.max(1, Number.isFinite(Number(rawIntMod)) ? Number(rawIntMod) : 3);
+    const spent = Math.max(0, Number(item.system?.uses?.spent ?? 0));
+    const current = Math.max(0, Math.min(max, max - spent));
+    return { eligible: true, current, max, spent, item };
+  }
+
   static getSorceryPointsState(actor) {
-    if (!actor) return { eligible: false, current: 0, max: 0, spent: 0, fontItem: null, sorcererLevel: 0 };
+    if (!actor || isIgnoredBackupActor(actor)) {
+      return { eligible: false, current: 0, max: 0, spent: 0, fontItem: null, sorcererLevel: 0 };
+    }
     const sorcCls = actor.items?.find(
       i =>
         i.type === "class" &&
         (String(i.system?.identifier || "").toLowerCase() === "sorcerer" ||
           String(i.name || "").trim().toLowerCase() === "sorcerer")
     );
-    const sorcererLevel = Number(sorcCls?.system?.levels ?? 0);
+    const sorcererLevel = Math.max(0, Math.floor(Number(sorcCls?.system?.levels ?? 0) || 0));
     const fontItem =
       actor.items?.find(i => i.type === "feat" && String(i.name || "").trim().toLowerCase() === "font of magic") ||
       null;
 
+    // Secondary Class Isolation: Sorcery Points ceiling derives exclusively from Sorcerer class level.
     const rawMax = Number(fontItem?.system?.uses?.max);
     const computedMax =
-      Number.isFinite(rawMax) && rawMax > 0
-        ? rawMax
-        : sorcererLevel >= 2
+      sorcererLevel > 0
+        ? sorcererLevel >= 2
           ? sorcererLevel
+          : 0
+        : Number.isFinite(rawMax) && rawMax > 0
+          ? rawMax
           : 0;
     const eligible = Boolean(fontItem || sorcererLevel >= 2);
     const max = Math.max(0, computedMax);
