@@ -18,3 +18,6 @@ Receive a validated `ticket-spec.json` (`contracts/v1/ticket-spec.schema.json`),
 3. **Disjoint File-Lock Manifest:** Every writable file path is assigned to AT MOST ONE specialist per execution wave.
 4. Explicit rollback/backward-compatibility rollout order when both `coria-workshop` and `altarion-aitusa` are modified (`coria-workshop` merges first).
 5. Objective acceptance & unit test criteria for the QA Gatekeeper.
+6. **Horizontal Megaticket Slicing (Complex Bosses / Multi-Ability / >2 REQs):** Never cram 4+ unrelated files or multiple complex mechanics/dialogs/enemy abilities into a single monolithic specialist task. When a ticket involves >2 `REQ-*` items, large files (>1000 lines), or complex multi-ability bosses/encounters, decompose it into sequential focused waves/tasks with small bounded file scopes (e.g., Wave 1: pure logic/helpers/new dedicated module + unit tests; Wave 2: UI/dialogs/CSS; Wave 3: VFX/catalog integration).
+7. **Non-Overwrite Catalog Animations:** For any ticket requesting edits to an existing `coriaworkshop.com` catalog animation, explicitly instruct `vfx-artist` to create a **new additional animation** (new filename + new `manifest.json` key) and forbid overwriting the original file/entry.
+

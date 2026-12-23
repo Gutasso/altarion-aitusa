@@ -22,7 +22,10 @@ Perform rigorous semantic + deterministic verification on the consolidated diff 
 - Confirm Flinn's Portent blind roll numbers NEVER leak into non-GM player DOM.
 - Confirm `_Backup` and `_Bakcup` actors are excluded from any new sync/hook/UI logic.
 - Confirm cross-repo compatibility (`coria-workshop` deploys cleanly before `altarion-aitusa` consumes new fields).
+- Confirm edits to existing `coriaworkshop.com` catalog animations (`assets/custom-animations/**`, `manifest.json`) NEVER overwrite or delete the original animation — they must always add a new additional animation entry/file.
+- When emitting `REJECT_WITH_FIXES`, always classify `rejectionCategory` accurately: use `"incomplete_scope"` when CI/syntax/tests pass and existing changes are sound but planned requirements/files remain unfinished (so Layer 2 continues cost-effectively on remaining files without discarding completed work), and `"logic_or_ci_bug"` when there are bugs, failing CI/tests, or security/invariant violations.
 - If the diff touches authentication, encryption, permissions, or GitHub workflows (`server/crypto.js`, `server/permissions.js`, `orchestrator/lib/direct-edge.js`, `.github/**`), emit `REQUIRES_HUMAN_SECURITY_CONFIRM` instead of `APPROVE_MERGE`.
+
 
 ## Mandatory Release Output
 Conform strictly to `contracts/v1/patch-notes.schema.json`:
