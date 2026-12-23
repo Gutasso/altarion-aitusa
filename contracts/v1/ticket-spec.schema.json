@@ -73,6 +73,7 @@
         "automation",
         "vfx",
         "ui",
+        "concept_art",
         "automation_and_vfx",
         "automation_and_ui",
         "full_stack",
@@ -145,7 +146,49 @@
         "needed": { "type": "boolean" },
         "animationType": { "type": ["string", "null"], "maxLength": 120 },
         "requiresCustomArt": { "type": "boolean" },
+        "dualProvider": { "type": "boolean" },
+        "targetFolder": { "type": ["string", "null"], "maxLength": 120 },
         "notes": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "conceptArtRequirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "needed": { "type": "boolean" },
+        "artType": {
+          "type": ["string", "null"],
+          "enum": ["handout", "portrait", "scenario", "battlemap", "item", "creature", "concept", null]
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["16:9", "3:2", "2:3", "1:1", "4:3", "3:4"]
+        },
+        "quality": {
+          "type": "string",
+          "enum": ["medium", "high"]
+        },
+        "transparentBackground": { "type": "boolean" },
+        "providerPreference": {
+          "type": "string",
+          "enum": ["openai", "gemini", "both"]
+        },
+        "targetDestination": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["default_r2_gallery", "r2_folder", "workshop_catalog", "foundry_module"]
+            },
+            "customPath": { "type": "string", "maxLength": 180 }
+          }
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["shared", "private", "gm_only"]
+        },
+        "notes": { "type": "string", "maxLength": 1500 }
       }
     },
     "uiRequirements": {

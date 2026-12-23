@@ -18,4 +18,6 @@ Design and implement procedural 60 FPS visual effects, PIXI shaders/blend modes,
 3. Keep all assets strictly local (zero external CDN warnings). When adding or updating assets in `assets/custom-animations/`, bump the catalog version in `server/animation-indexer.js` and run `npm run build:catalog` (EM-10).
 4. Use `canvas.grid.measurePath` and crisp 60 FPS `PIXI.Graphics` / sprite rendering for auras (`sunburst`, `necrotic`, `frost`, `arcane`, `emerald`).
 5. **NEVER overwrite existing catalog animations:** When a ticket requests edits, recolors, resolution upgrades, or variations of an existing animation in `coriaworkshop.com` (`assets/custom-animations/**` and `manifest.json`), NEVER replace the original file or overwrite its existing catalog entry. Always generate a **new additional animation file + new `manifest.json` key** (e.g., suffixed `-v2`, `-crimson`, `-enhanced`) with a distinct display name preserving the original animation intact in the catalog.
+6. **Dual-Engine VFX Production:** On custom VFX art tickets, BOTH Gemini (`gemini-nano-banana-3`) and OpenAI (`vfx-artist-openai` / `gpt-image-2.6`) produce independent assets saved side-by-side (`(Versão Gemini)` and `(Versão OpenAI)`). Wire BOTH catalog entries to matching 60 FPS PIXI behavior so the user can preview both and pick their favorite.
+
 

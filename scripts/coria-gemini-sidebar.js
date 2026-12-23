@@ -54,13 +54,42 @@ function esc(str) {
     .replace(/"/g, "&quot;");
 }
 
-function renderSafeMarkdown(md) {
+function decorateGalleryUrl(rawUrl, jwt) {
+  const clean = String(rawUrl || "").replace(/&amp;/g, "&");
+  if (!jwt) return clean;
+  if (/\/v1\/gallery\/[a-zA-Z0-9_-]+\/file(?:\?|$)/.test(clean) && !/[?&]token=/.test(clean)) {
+    const sep = clean.includes("?") ? "&" : "?";
+    return `${clean}${sep}token=${encodeURIComponent(jwt)}`;
+  }
+  return clean;
+}
+
+function renderSafeMarkdown(md, jwt = "") {
   let html = esc(md || "");
+  const linkPlaceholders = [];
+  const stashLink = fragment => {
+    const idx = linkPlaceholders.length;
+    linkPlaceholders.push(fragment);
+    return `@@CGSLINK${idx}@@`;
+  };
+
   html = html.replace(/```([\s\S]*?)```/g, (_m, code) => `<pre class="cgs-code"><code>${code.trim()}</code></pre>`);
   html = html.replace(/`([^`\n]+)`/g, `<code class="cgs-inline-code">$1</code>`);
+  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label, rawUrl) => {
+    const href = esc(decorateGalleryUrl(rawUrl, jwt));
+    const isGallery = /\/v1\/gallery\/[a-zA-Z0-9_-]+\/file/.test(rawUrl);
+    const preview = isGallery
+      ? `<div style="margin-top:6px;"><a href="${href}" target="_blank" rel="noopener"><img src="${href}" alt="${label}" loading="lazy" style="max-width:100%; max-height:220px; border-radius:6px; border:1px solid rgba(202,169,114,0.4); display:block;" /></a></div>`
+      : "";
+    return stashLink(`<a href="${href}" target="_blank" rel="noopener">${label}</a>${preview}`);
+  });
   html = html.replace(/\*\*([^*]+)\*\*/g, `<strong>$1</strong>`);
   html = html.replace(/\*([^*\n]+)\*/g, `<em>$1</em>`);
-  html = html.replace(/(https?:\/\/[^\s<]+)/g, `<a href="$1" target="_blank" rel="noopener">$1</a>`);
+  html = html.replace(/(https?:\/\/[^\s<]+)/g, rawUrl => {
+    const href = esc(decorateGalleryUrl(rawUrl, jwt));
+    return `<a href="${href}" target="_blank" rel="noopener">${rawUrl}</a>`;
+  });
+  html = html.replace(/@@CGSLINK(\d+)@@/g, (_m, idx) => linkPlaceholders[Number(idx)] || "");
   html = html.replace(/\n/g, "<br/>");
   return html;
 }
@@ -422,7 +451,7 @@ export class CoriaGeminiSidebar {
         const atts = (m.attachments || []).length
           ? `<div class="cgs-msg-atts">${m.attachments.map(a => `<span>📎 ${esc(a.filename || a.attachmentId)}</span>`).join("")}</div>`
           : "";
-        return `<div class="cgs-msg ${cls}"><div>${renderSafeMarkdown(m.content_md)}</div>${atts}</div>`;
+        return `<div class="cgs-msg ${cls}"><div>${renderSafeMarkdown(m.content_md, this._state.jwt)}</div>${atts}</div>`;
       })
       .join("");
     host.scrollTop = host.scrollHeight;
