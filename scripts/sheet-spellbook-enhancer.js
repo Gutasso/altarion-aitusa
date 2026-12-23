@@ -36,6 +36,16 @@ export const ANCESTRAL_ATTACKS_SWORD_SVG = `
   <circle cx="11.2" cy="4.8" r="0.8" fill="currentColor" stroke="none"/>
 </svg>`.trim();
 
+function resolveSlotMax(entry) {
+  if (!entry || typeof entry !== "object") return 0;
+  const ov = entry.override;
+  if (ov !== null && ov !== undefined && ov !== "" && Number.isFinite(Number(ov))) {
+    return Math.max(0, Math.floor(Number(ov)));
+  }
+  const mx = Number(entry.max ?? 0);
+  return Number.isFinite(mx) ? Math.max(0, Math.floor(mx)) : 0;
+}
+
 export function getParvaBlockedPactSlots(actor) {
   if (!actor || isIgnoredBackupActor(actor)) return 0;
   const raw = Number(actor.flags?.[MODULE_ID]?.plague?.parvaBlockedPactSlots ?? 0);
@@ -52,8 +62,7 @@ export function computeOwnedSpellSlots(actor, { minLevel = 1, maxLevel = 9, incl
   for (let lvl = lo; lvl <= hi; lvl++) {
     const key = `spell${lvl}`;
     const entry = spells[key] || {};
-    const rawMax = Number(entry.override ?? entry.max ?? 0);
-    const max = Number.isFinite(rawMax) ? Math.max(0, Math.floor(rawMax)) : 0;
+    const max = resolveSlotMax(entry);
     const rawVal = Number(entry.value ?? 0);
     const value = Number.isFinite(rawVal) ? Math.max(0, Math.floor(rawVal)) : 0;
     if (max > 0 || value > 0) {
@@ -73,7 +82,7 @@ export function computeOwnedSpellSlots(actor, { minLevel = 1, maxLevel = 9, incl
   if (includePact) {
     const pact = spells.pact || {};
     const pactLvl = Math.max(0, Math.floor(Number(pact.level ?? 0) || 0));
-    const pactMax = Math.max(0, Math.floor(Number(pact.override ?? pact.max ?? 0) || 0));
+    const pactMax = resolveSlotMax(pact);
     const pactVal = Math.max(0, Math.floor(Number(pact.value ?? 0) || 0));
     if (pactLvl >= lo && pactLvl <= hi && (pactMax > 0 || pactVal > 0)) {
       const blocked = getParvaBlockedPactSlots(actor);
@@ -1452,7 +1461,8 @@ export class CoriaSheetEnhancer {
       return { eligible: false, current: 0, max: 0, spent: 0, item: null };
     }
     const rawIntMod = actor.system?.abilities?.int?.mod;
-    const max = Math.max(1, Number.isFinite(Number(rawIntMod)) ? Number(rawIntMod) : 3);
+    const hasIntMod = rawIntMod !== null && rawIntMod !== undefined && rawIntMod !== "" && Number.isFinite(Number(rawIntMod));
+    const max = Math.max(1, hasIntMod ? Math.floor(Number(rawIntMod)) : 3);
     const spent = Math.max(0, Number(item.system?.uses?.spent ?? 0));
     const current = Math.max(0, Math.min(max, max - spent));
     return { eligible: true, current, max, spent, item };

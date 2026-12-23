@@ -2181,9 +2181,12 @@ export class CoriaWindowThemeManager {
   static getSavedSchemaTheme(actor, themeKey, profileKey, fallbackThemeKey = null) {
     const preset = this.PRESETS[profileKey];
     if (!preset) return { hasSaved: false, theme: {} };
+    const merged = foundry.utils.deepClone(preset.defaults);
+    if (!actor || isIgnoredBackupActor(actor)) {
+      return { hasSaved: false, theme: merged };
+    }
     const map = actor?.flags?.[MODULE_ID]?.windowThemes || {};
     const raw = (themeKey && map[themeKey]) || (fallbackThemeKey && map[fallbackThemeKey]) || null;
-    const merged = foundry.utils.deepClone(preset.defaults);
     if (!raw || typeof raw !== "object") {
       return { hasSaved: false, theme: merged };
     }
