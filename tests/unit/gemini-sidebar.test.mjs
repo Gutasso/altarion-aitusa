@@ -28,7 +28,11 @@ test("CoriaGeminiSidebar initializes cleanly and never writes to Foundry ChatMes
     "Hydrogen High · sincronizado com a Workshop"
   );
   assert.equal(
+    CoriaGeminiSidebar._formatModelSubtitle({ powerTier: true, primaryModel: "gemini-4-neon", thinkingLevel: "HIGH" }),
+    "Neon High · Alta Diligência"
+  );
+  assert.equal(
     CoriaGeminiSidebar._formatModelSubtitle({ powerTier: true, primaryModel: "gemini-4-neon", thinkingLevel: "XHIGH" }),
-    "Neon Extra High / Carbon High · Alta Diligência"
+    "Neon Extra High · Alta Diligência"
   );
 });

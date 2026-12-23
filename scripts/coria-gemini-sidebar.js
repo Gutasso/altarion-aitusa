@@ -435,11 +435,14 @@ export class CoriaGeminiSidebar {
 
   static _formatModelSubtitle(profile) {
     if (!profile) return "Chat privado · sincronizado com a Workshop";
-    if (profile.powerTier) return "Neon Extra High / Carbon High · Alta Diligência";
     const m = String(profile.primaryModel || "");
-    const lvl = String(profile.thinkingLevel || "");
+    const lvl = String(profile.thinkingLevel || "").toUpperCase();
+    const prettyLvl = lvl === "XHIGH" ? "Extra High" : lvl === "HIGH" ? "High" : lvl === "MEDIUM" ? "Medium" : lvl || "High";
+    if (profile.powerTier) {
+      const modelLabel = /carbon/i.test(m) ? "Carbon" : /hydrogen/i.test(m) ? "Hydrogen" : "Neon";
+      return `${modelLabel} ${prettyLvl} · Alta Diligência`;
+    }
     if (/hydrogen/i.test(m)) {
-      const prettyLvl = lvl === "HIGH" ? "High" : lvl === "MEDIUM" ? "Medium" : lvl || "High";
       return `Hydrogen ${prettyLvl} · sincronizado com a Workshop`;
     }
     return "Chat privado · sincronizado com a Workshop";
@@ -533,26 +536,45 @@ export class CoriaGeminiSidebar {
     return (this._state.tickets || []).some(t => ACTIVE_TICKET_STATES.has(t.status));
   }
 
+  static _bindVisibilitySync() {
+    if (this._visibilityBound) return;
+    this._visibilityBound = true;
+    const trigger = () => {
+      if (!this._isOpen || !this._state.activeConvId || this._state.sending || document.hidden) return;
+      this.loadConversation(this._state.activeConvId, { silent: true }).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", trigger);
+    window.addEventListener("focus", trigger);
+  }
+
   static _syncLivePolling() {
-    const shouldPoll = Boolean(this._isOpen && this._state.activeConvId && this._hasActiveTicket());
+    this._bindVisibilitySync();
+    const shouldPoll = Boolean(this._isOpen && this._state.activeConvId);
     if (!shouldPoll) {
       if (this._pollTimer) {
         clearInterval(this._pollTimer);
         this._pollTimer = null;
+        this._pollIntervalMs = 0;
       }
       return;
     }
-    if (this._pollTimer) return;
+    const desiredMs = this._hasActiveTicket() ? 4000 : 12000;
+    if (this._pollTimer && this._pollIntervalMs === desiredMs) return;
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer);
+      this._pollTimer = null;
+    }
+    this._pollIntervalMs = desiredMs;
     this._pollTimer = setInterval(() => {
       if (!this._isOpen || !this._state.activeConvId || this._state.sending || document.hidden) return;
       this.loadConversation(this._state.activeConvId, { silent: true }).catch(() => {});
-    }, 5000);
+    }, desiredMs);
   }
 
   static async loadConversation(convId, { silent = false } = {}) {
     if (!convId) return;
     const prevKey = silent
-      ? `${this._state.messages.length}|${this._state.activeConversation?.state || ""}|${(this._state.tickets || [])
+      ? `${this._state.messages.length}|${this._state.messages[this._state.messages.length - 1]?.id || ""}|${this._state.activeConversation?.state || ""}|${(this._state.tickets || [])
           .map(t => `${t.id}:${t.status}:${t.updated_at || ""}`)
           .join(",")}`
       : "";
@@ -562,7 +584,7 @@ export class CoriaGeminiSidebar {
     const nextMsgs = data.messages || [];
     const nextTickets = data.tickets || [];
     const nextKey = silent
-      ? `${nextMsgs.length}|${nextConv?.state || ""}|${nextTickets
+      ? `${nextMsgs.length}|${nextMsgs[nextMsgs.length - 1]?.id || ""}|${nextConv?.state || ""}|${nextTickets
           .map(t => `${t.id}:${t.status}:${t.updated_at || ""}`)
           .join(",")}`
       : "";
