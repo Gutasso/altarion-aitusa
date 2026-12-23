@@ -8269,6 +8269,558 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   filter: brightness(1.15);
 }
 
+/* ============================================================================
+ * PARVA SORCERY POINTS CONVERTER & ALTARION ANCESTRAL RECHARGE DIALOGS
+ * Default arcane violet/pink palette + full CoriaWindowThemeManager support
+ * ============================================================================ */
+.coria-dialog.coria-conv-dialog {
+  --cwt-window-bg: linear-gradient(135deg, #140b24 0%, #0a0714 100%);
+  --cwt-header-bg: linear-gradient(135deg, #291242 0%, #160b26 100%);
+  --cwt-indicator-bg: linear-gradient(135deg, #3b175e 0%, #581c87 100%);
+  --cwt-toggle-bg: #180f2b;
+  --cwt-toggle-bg-hover: #241640;
+  --cwt-toggle-active-bg: linear-gradient(135deg, #7e22ce 0%, #be185d 100%);
+  --cwt-toggle-active-bg-hover: linear-gradient(135deg, #9333ea 0%, #db2777 100%);
+  --cwt-confirm-btn-bg: linear-gradient(135deg, #9333ea 0%, #db2777 100%);
+  --cwt-confirm-btn-bg-hover: linear-gradient(135deg, #a855f7 0%, #ec4899 100%);
+  --cwt-border: #a855f7;
+  --cwt-border-rgb: 168, 85, 247;
+  --cwt-accent: #e879f9;
+  --cwt-accent-rgb: 232, 121, 249;
+  --cwt-icon-color: #f472b6;
+  --cwt-icon-color-rgb: 244, 114, 182;
+  --cwt-text: #fdf4ff;
+  --cwt-text-muted: #d8b4fe;
+
+  background: var(--cwt-window-bg) !important;
+  border: 1.5px solid var(--cwt-border) !important;
+  color: var(--cwt-text) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72), 0 0 22px rgba(var(--cwt-border-rgb), 0.25) !important;
+}
+
+.coria-dialog.coria-conv-dialog .window-header {
+  background: var(--cwt-header-bg) !important;
+  border-bottom: 1px solid rgba(var(--cwt-border-rgb), 0.55) !important;
+  color: var(--cwt-text) !important;
+}
+
+.coria-dialog.coria-conv-dialog .window-header .window-title,
+.coria-dialog.coria-conv-dialog .window-header button {
+  color: var(--cwt-text) !important;
+}
+
+.coria-dialog.coria-conv-dialog .window-content {
+  background: transparent !important;
+  color: var(--cwt-text) !important;
+  padding: 10px 12px 12px !important;
+}
+
+.coria-conv-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+/* Header with icon, title, counter badge & palette button */
+.coria-conv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--cwt-indicator-bg);
+  border: 1px solid rgba(var(--cwt-border-rgb), 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 0, 0, 0.35);
+  cursor: context-menu;
+}
+
+.coria-conv-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.coria-conv-icon-box {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 6, 20, 0.45);
+  border: 1px solid rgba(var(--cwt-icon-color-rgb), 0.55);
+  color: var(--cwt-icon-color);
+  font-size: 16px;
+  flex-shrink: 0;
+  box-shadow: 0 0 10px rgba(var(--cwt-icon-color-rgb), 0.25);
+}
+
+.coria-conv-icon-box.is-svg svg,
+.coria-ancestral-sword-svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+  color: var(--cwt-icon-color);
+}
+
+.coria-conv-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--cwt-text);
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coria-conv-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.coria-conv-stat-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(10, 6, 20, 0.52);
+  border: 1px solid rgba(var(--cwt-accent-rgb), 0.6);
+  color: var(--cwt-text);
+  line-height: 1.1;
+}
+
+.coria-conv-stat-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cwt-text-muted);
+}
+
+.coria-conv-stat-val {
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--cwt-text);
+}
+
+.coria-conv-palette-btn {
+  flex: 0 0 auto !important;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 7px !important;
+  border: 1px solid rgba(var(--cwt-border-rgb), 0.55) !important;
+  background: rgba(10, 6, 20, 0.48) !important;
+  color: var(--cwt-accent) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 13px !important;
+  cursor: pointer !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.coria-conv-palette-btn:hover {
+  transform: scale(1.08);
+  border-color: var(--cwt-accent) !important;
+  background: rgba(var(--cwt-accent-rgb), 0.22) !important;
+}
+
+.coria-conv-palette-btn:focus,
+.coria-conv-palette-btn:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Dynamic conversion rate table right below top indicator */
+.coria-conv-rate-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(10, 6, 20, 0.58);
+  border: 1px solid rgba(var(--cwt-border-rgb), 0.38);
+}
+
+.coria-conv-rate-title {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cwt-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.coria-conv-rate-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+
+.coria-conv-rate-cells.is-five {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.coria-conv-rate-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--cwt-toggle-bg);
+  border: 1px solid rgba(var(--cwt-border-rgb), 0.35);
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--cwt-text-muted);
+  white-space: nowrap;
+}
+
+.coria-conv-rate-chip strong {
+  color: var(--cwt-text);
+  font-weight: 800;
+}
+
+.coria-conv-rate-chip.is-selected {
+  border-color: var(--cwt-accent);
+  background: rgba(var(--cwt-accent-rgb), 0.18);
+  color: var(--cwt-text);
+}
+
+.coria-conv-rate-chip.is-low {
+  opacity: 0.62;
+}
+
+/* Mode selector buttons (Parva) */
+.coria-conv-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.coria-conv-mode-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  height: auto !important;
+  min-height: 36px !important;
+  padding: 7px 10px !important;
+  margin: 0 !important;
+  border-radius: 8px !important;
+  background: var(--cwt-toggle-bg) !important;
+  border: 1.5px solid rgba(var(--cwt-border-rgb), 0.45) !important;
+  color: var(--cwt-text-muted) !important;
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+  cursor: pointer !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.coria-conv-mode-btn .coria-conv-icon {
+  color: var(--cwt-icon-color) !important;
+  font-size: 13px;
+}
+
+.coria-conv-mode-btn:hover {
+  background: var(--cwt-toggle-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+  color: var(--cwt-text) !important;
+}
+
+.coria-conv-mode-btn.is-active {
+  background: var(--cwt-toggle-active-bg) !important;
+  border-color: var(--cwt-accent) !important;
+  color: var(--cwt-text) !important;
+  box-shadow: 0 2px 12px rgba(var(--cwt-accent-rgb), 0.34) !important;
+}
+
+.coria-conv-mode-btn:focus,
+.coria-conv-mode-btn:focus-visible {
+  outline: none !important;
+}
+
+/* Toggle selection panel */
+.coria-conv-selection-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.coria-conv-lead {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cwt-text-muted);
+}
+
+.coria-conv-toggles.is-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.coria-conv-toggles.is-owned-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.coria-conv-toggles.is-owned-flow .coria-conv-toggle {
+  flex: 1 1 78px;
+  min-width: 74px;
+  max-width: 112px;
+}
+
+.coria-conv-toggle {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  height: auto !important;
+  min-height: 60px !important;
+  padding: 6px 6px !important;
+  margin: 0 !important;
+  border-radius: 8px !important;
+  background: var(--cwt-toggle-bg) !important;
+  border: 1.5px solid rgba(var(--cwt-border-rgb), 0.45) !important;
+  color: var(--cwt-text) !important;
+  cursor: pointer !important;
+  outline: none !important;
+  box-shadow: none !important;
+  line-height: 1.2 !important;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+}
+
+.coria-conv-toggle:hover {
+  background: var(--cwt-toggle-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+  transform: translateY(-1px);
+}
+
+.coria-conv-toggle.is-active {
+  background: var(--cwt-toggle-active-bg) !important;
+  border-color: var(--cwt-accent) !important;
+  box-shadow: 0 0 0 1px rgba(var(--cwt-accent-rgb), 0.55), 0 4px 12px rgba(var(--cwt-accent-rgb), 0.3) !important;
+}
+
+.coria-conv-toggle.is-active:hover {
+  background: var(--cwt-toggle-active-bg-hover) !important;
+}
+
+.coria-conv-toggle.is-pact {
+  border-style: dashed !important;
+}
+
+.coria-conv-toggle.is-insufficient:not(.is-active),
+.coria-conv-toggle.is-empty:not(.is-active) {
+  opacity: 0.72;
+}
+
+.coria-conv-toggle:focus,
+.coria-conv-toggle:focus-visible {
+  outline: none !important;
+}
+
+.coria-conv-toggle-lvl {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--cwt-text-muted);
+  white-space: nowrap;
+}
+
+.coria-conv-toggle.is-active .coria-conv-toggle-lvl,
+.coria-conv-toggle.is-active .coria-conv-toggle-sub {
+  color: var(--cwt-text);
+}
+
+.coria-conv-toggle-count {
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--cwt-text);
+}
+
+.coria-conv-toggle-count.is-over {
+  color: #fde047;
+}
+
+.coria-conv-toggle-count.is-empty {
+  color: #fca5a5;
+}
+
+.coria-conv-toggle-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--cwt-accent);
+  white-space: nowrap;
+}
+
+.coria-conv-empty {
+  width: 100%;
+  padding: 10px;
+  border-radius: 7px;
+  background: rgba(10, 6, 20, 0.55);
+  border: 1px dashed rgba(var(--cwt-border-rgb), 0.45);
+  color: var(--cwt-text-muted);
+  text-align: center;
+  font-size: 12px;
+}
+
+/* Summary & alerts block */
+.coria-conv-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(10, 6, 20, 0.62);
+  border: 1px solid rgba(var(--cwt-border-rgb), 0.45);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.coria-conv-sum-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coria-conv-sum-row span {
+  color: var(--cwt-text-muted);
+  font-weight: 600;
+}
+
+.coria-conv-sum-row strong {
+  color: var(--cwt-text);
+  font-weight: 800;
+  text-align: right;
+}
+
+.coria-conv-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.coria-conv-alert i {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.coria-conv-alert.is-error {
+  background: rgba(127, 29, 29, 0.48);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
+.coria-conv-alert.is-warn {
+  background: rgba(120, 53, 15, 0.48);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fef08a;
+}
+
+.coria-conv-alert.is-info {
+  background: rgba(var(--cwt-accent-rgb), 0.14);
+  border: 1px solid rgba(var(--cwt-accent-rgb), 0.45);
+  color: var(--cwt-text);
+}
+
+/* Footer buttons */
+.coria-dialog.coria-conv-dialog footer.form-footer,
+.coria-dialog.coria-conv-dialog .dialog-buttons {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  gap: 8px !important;
+  padding-top: 10px !important;
+  margin-top: 4px !important;
+  border-top: 1px solid rgba(var(--cwt-border-rgb), 0.3) !important;
+}
+
+.coria-dialog.coria-conv-dialog footer.form-footer button,
+.coria-dialog.coria-conv-dialog .dialog-buttons button {
+  height: auto !important;
+  min-height: 36px !important;
+  padding: 6px 14px !important;
+  border-radius: 7px !important;
+  font-size: 12.5px !important;
+  font-weight: 800 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-button="confirm"],
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-action="confirm"] {
+  flex: 1 1 auto !important;
+  background: var(--cwt-confirm-btn-bg) !important;
+  border: 1.5px solid var(--cwt-accent) !important;
+  color: var(--cwt-text) !important;
+}
+
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-button="confirm"]:hover:not(:disabled),
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-action="confirm"]:hover:not(:disabled) {
+  background: var(--cwt-confirm-btn-bg-hover) !important;
+  filter: brightness(1.06);
+}
+
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-button="confirm"]:disabled,
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-action="confirm"]:disabled {
+  opacity: 0.42 !important;
+  cursor: not-allowed !important;
+  filter: grayscale(0.45);
+}
+
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-button="cancel"],
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-action="cancel"] {
+  flex: 0 0 auto !important;
+  background: var(--cwt-toggle-bg) !important;
+  border: 1px solid rgba(var(--cwt-border-rgb), 0.5) !important;
+  color: var(--cwt-text-muted) !important;
+}
+
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-button="cancel"]:hover,
+.coria-dialog.coria-conv-dialog .dialog-buttons button[data-action="cancel"]:hover {
+  background: var(--cwt-toggle-bg-hover) !important;
+  border-color: var(--cwt-accent) !important;
+  color: var(--cwt-text) !important;
+}
+
+/* Inline SVG icon inside ChatMessage cards */
+.coria-chat-inline-svg {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.coria-chat-inline-svg svg {
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+}
+
 
 
 

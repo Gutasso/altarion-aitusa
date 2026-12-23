@@ -1517,115 +1517,89 @@ export class CoriaSheetEnhancer {
   }
 
   static openParvaSorceryPointsConverterDialog(actor) {
-    if (!actor) return;
+    if (!actor || isIgnoredBackupActor(actor)) return;
     if (!actor.isOwner && !globalThis.game?.user?.isGM) {
       globalThis.ui?.notifications?.warn?.(`Apenas o jogador de ${actor.name} ou o Mestre pode usar o Conversor de Sorcery Points.`);
       return;
     }
 
-    const spState = this.getSorceryPointsState(actor);
-    if (!spState.eligible || !spState.fontItem) {
+    const initialSp = this.getSorceryPointsState(actor);
+    if (!initialSp.eligible || !initialSp.fontItem) {
       globalThis.ui?.notifications?.warn?.(`${actor.name} precisa da feature Font of Magic (Feiticeiro Nível 2+) para converter Sorcery Points.`);
       return;
     }
 
-    const spells = actor.system?.spells || {};
-    const createSlotRows = [1, 2, 3, 4, 5].map(lvl => {
-      const cost = SORCERY_POINTS_SLOT_COSTS[lvl];
-      const entry = spells[`spell${lvl}`] || {};
-      const cur = Number(entry.value ?? 0);
-      const max = Number(entry.override ?? entry.max ?? 0);
-      const affordable = spState.current >= cost;
-      return { lvl, cost, cur, max, affordable };
-    });
+    const initialOwnedSlots = computeOwnedSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+    const hasInitialAffordable = [1, 2, 3, 4, 5].some(lvl => initialSp.current >= SORCERY_POINTS_SLOT_COSTS[lvl]);
+    const hasInitialUsableSlot = initialOwnedSlots.some(s => s.usable > 0);
 
-    const sacrificeSlots = this.getAvailableSpellSlots(actor, { minLevel: 1, maxLevel: 5, includePact: true });
-    const hasHighLevelSlots = [6, 7, 8, 9].some(lvl => Number(spells[`spell${lvl}`]?.value ?? 0) > 0) ||
-      (Number(spells.pact?.value ?? 0) > 0 && Number(spells.pact?.level ?? 0) >= 6);
+    let currentMode = hasInitialAffordable ? "sp-to-slot" : hasInitialUsableSlot ? "slot-to-sp" : "sp-to-slot";
+    let selectedCreateLvl = [1, 2, 3, 4, 5].find(lvl => initialSp.current >= SORCERY_POINTS_SLOT_COSTS[lvl]) || 1;
+    let selectedSacrificeKey =
+      initialOwnedSlots.find(s => s.usable > 0)?.key || initialOwnedSlots[0]?.key || "";
+    let isSubmitting = false;
 
-    const canSpToSlot = createSlotRows.some(r => r.affordable);
-    const canSlotToSp = sacrificeSlots.length > 0 && spState.current < spState.max;
-    const defaultMode = canSpToSlot ? "sp-to-slot" : sacrificeSlots.length > 0 ? "slot-to-sp" : "sp-to-slot";
+    let actorUpdateHookId = null;
+    let itemUpdateHookId = null;
 
-    const createSelectHtml = createSlotRows
-      .map(r => {
-        const stateHint = r.max > 0 ? `Atual: ${r.cur}/${r.max}` : `Atual: ${r.cur} (extra)`;
-        const disAttr = r.affordable ? "" : "disabled";
-        const insufTag = r.affordable ? "" : " — SP insuficiente";
-        return `<option value="${r.lvl}" ${disAttr}>${getOrdinalLevelPt(r.lvl)} — Custa ${r.cost} Sorcery Points (${stateHint})${insufTag}</option>`;
-      })
-      .join("");
-
-    const sacrificeSelectHtml = sacrificeSlots.length
-      ? sacrificeSlots
-          .map(s => {
-            const spGain = Math.min(s.level, Math.max(0, spState.max - spState.current));
-            const capNote = spGain < s.level ? ` (teto máx. ${spState.max} SP → +${spGain} efetivo)` : "";
-            return `<option value="${escapeHtml(s.key)}" data-level="${s.level}">${escapeHtml(s.label)} → +${s.level} SP${escapeHtml(capNote)}</option>`;
-          })
-          .join("")
-      : `<option value="">Nenhum Spell Slot de 1º a 5º nível disponível</option>`;
+    const cleanupHooks = () => {
+      if (actorUpdateHookId !== null) {
+        try {
+          Hooks.off("updateActor", actorUpdateHookId);
+        } catch (_e) {}
+        actorUpdateHookId = null;
+      }
+      if (itemUpdateHookId !== null) {
+        try {
+          Hooks.off("updateItem", itemUpdateHookId);
+        } catch (_e) {}
+        itemUpdateHookId = null;
+      }
+    };
 
     const content = `
-      <div class="coria-arcane-box coria-sp-converter-box" style="text-align:left; padding:12px 14px;">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border-radius:8px; background:rgba(15,23,42,0.86); border:1px solid rgba(168,85,247,0.45); margin-bottom:12px;">
-          <div>
-            <div style="font-size:0.95rem; font-weight:800; color:#f8fafc;">
-              <i class="fas fa-fire-flame-curved" style="color:#c084fc;"></i> Font of Magic — ${escapeHtml(actor.name)}
+      <div class="coria-conv-box coria-sp-converter-box">
+        <div class="coria-conv-header" title="Clique no ícone de paleta ou com o botão direito para personalizar as cores desta janela">
+          <div class="coria-conv-title-wrap">
+            <span class="coria-conv-icon-box" aria-hidden="true">
+              <i class="fas fa-fire-flame-curved"></i>
+            </span>
+            <span class="coria-conv-title">Sorcery Points</span>
+          </div>
+          <div class="coria-conv-header-right">
+            <div class="coria-conv-stat-pill" data-coria-sp-counter>
+              <span class="coria-conv-stat-lbl">SP</span>
+              <strong class="coria-conv-stat-val">${initialSp.current}/${initialSp.max}</strong>
             </div>
-            <div style="font-size:0.75rem; color:#94a3b8;">Conversão válida apenas para espaços de 1º ao 5º nível.</div>
-          </div>
-          <div style="text-align:right; padding:4px 10px; border-radius:7px; background:rgba(88,28,135,0.45); border:1px solid rgba(192,132,252,0.55);">
-            <div style="font-size:0.66rem; text-transform:uppercase; letter-spacing:0.6px; color:#d8b4fe;">Sorcery Points</div>
-            <div style="font-size:1.15rem; font-weight:900; color:#f8fafc;">${spState.current} / ${spState.max}</div>
+            <button type="button" class="coria-conv-palette-btn" title="Personalizar cores desta janela" aria-label="Personalizar cores">
+              <i class="fas fa-palette"></i>
+            </button>
           </div>
         </div>
 
-        <div style="display:flex; gap:8px; margin-bottom:12px;">
-          <label style="flex:1; display:flex; align-items:center; gap:7px; padding:8px 10px; border-radius:7px; background:rgba(15,23,42,0.82); border:1px solid rgba(56,189,248,0.48); cursor:pointer; font-size:0.81rem; font-weight:700; color:#e0f2fe;">
-            <input type="radio" name="coriaSpMode" value="sp-to-slot" ${defaultMode === "sp-to-slot" ? "checked" : ""} />
-            <span><i class="fas fa-arrow-right"></i> Sorcery Points &rarr; Spell Slot</span>
-          </label>
-          <label style="flex:1; display:flex; align-items:center; gap:7px; padding:8px 10px; border-radius:7px; background:rgba(15,23,42,0.82); border:1px solid rgba(192,132,252,0.48); cursor:pointer; font-size:0.81rem; font-weight:700; color:#f3e8ff;">
-            <input type="radio" name="coriaSpMode" value="slot-to-sp" ${defaultMode === "slot-to-sp" ? "checked" : ""} />
-            <span><i class="fas fa-arrow-left"></i> Spell Slot &rarr; Sorcery Points</span>
-          </label>
+        <div class="coria-conv-rate-bar" data-coria-rate-bar></div>
+
+        <div class="coria-conv-mode-bar" role="tablist" aria-label="Modo de conversão">
+          <button type="button" class="coria-conv-mode-btn" data-mode="sp-to-slot" role="tab" aria-selected="${currentMode === "sp-to-slot" ? "true" : "false"}">
+            <i class="fas fa-sparkles coria-conv-icon" aria-hidden="true"></i>
+            <span>Spell Slots</span>
+          </button>
+          <button type="button" class="coria-conv-mode-btn" data-mode="slot-to-sp" role="tab" aria-selected="${currentMode === "slot-to-sp" ? "true" : "false"}">
+            <i class="fas fa-fire-flame-curved coria-conv-icon" aria-hidden="true"></i>
+            <span>Sorcery Points</span>
+          </button>
         </div>
 
-        <div id="coria-sp-panel-create" style="display:${defaultMode === "sp-to-slot" ? "block" : "none"};">
-          <label style="display:block; font-size:0.8rem; font-weight:700; color:#bae6fd; margin-bottom:6px;">
-            Escolha o nível do Spell Slot para recuperar/criar:
-          </label>
-          <select id="coria-sp-create-select" style="width:100%; padding:6px 8px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid rgba(56,189,248,0.5); font-size:0.83rem; margin-bottom:10px;">
-            ${createSelectHtml}
-          </select>
-          <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; margin-bottom:10px; font-size:0.72rem; text-align:center;">
-            ${[1, 2, 3, 4, 5]
-              .map(
-                lvl => `<div style="padding:4px 3px; border-radius:5px; background:rgba(15,23,42,0.75); border:1px solid rgba(148,163,184,0.22); color:#cbd5e1;">
-                  <div style="font-weight:800; color:#7dd3fc;">${lvl}º Nv.</div>
-                  <div>${SORCERY_POINTS_SLOT_COSTS[lvl]} SP</div>
-                </div>`
-              )
-              .join("")}
-          </div>
+        <div class="coria-conv-selection-panel">
+          <div class="coria-conv-lead" data-coria-lead></div>
+          <div class="coria-conv-toggles" data-coria-toggles></div>
         </div>
 
-        <div id="coria-sp-panel-sacrifice" style="display:${defaultMode === "slot-to-sp" ? "block" : "none"};">
-          <label style="display:block; font-size:0.8rem; font-weight:700; color:#e9d5ff; margin-bottom:6px;">
-            Escolha o Spell Slot (1º ao 5º nível) para gastar e recuperar Sorcery Points:
-          </label>
-          <select id="coria-sp-sacrifice-select" ${sacrificeSlots.length === 0 ? "disabled" : ""} style="width:100%; padding:6px 8px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid rgba(192,132,252,0.5); font-size:0.83rem; margin-bottom:8px;">
-            ${sacrificeSelectHtml}
-          </select>
-          <div style="font-size:0.74rem; color:#94a3b8; margin-bottom:8px;">
-            Pela regra original (<em>Font of Magic</em>), sacrificar um espaço de magia (incluindo Pact Magic de 1º ao 5º nível) recupera Sorcery Points iguais ao nível do espaço gasto (até o máximo de ${spState.max} SP).${hasHighLevelSlots ? " Espaços de 6º nível ou superior foram ocultados por não serem conversíveis." : ""}
-          </div>
-        </div>
-
-        <div id="coria-sp-preview" style="padding:9px 11px; border-radius:7px; background:rgba(7,10,18,0.88); border:1px solid rgba(148,163,184,0.28); font-size:0.82rem; color:#e2e8f0; line-height:1.45;"></div>
+        <div class="coria-conv-summary" data-coria-summary></div>
       </div>
     `;
+
+    let dialogRootEl = null;
 
     const d = createV2Dialog(
       {
@@ -1635,80 +1609,109 @@ export class CoriaSheetEnhancer {
           confirm: {
             icon: '<i class="fas fa-check"></i>',
             label: "Confirmar Conversão",
-            callback: async (html) => {
-              const root = html instanceof HTMLElement ? html : html?.[0];
-              const mode = root?.querySelector('input[name="coriaSpMode"]:checked')?.value || defaultMode;
+            callback: async () => {
+              if (isSubmitting || isIgnoredBackupActor(actor)) return;
               const liveState = this.getSorceryPointsState(actor);
+              if (!liveState.eligible || !liveState.fontItem) return;
 
-              if (mode === "sp-to-slot") {
-                const lvl = Number(root?.querySelector("#coria-sp-create-select")?.value || 0);
-                const cost = SORCERY_POINTS_SLOT_COSTS[lvl];
-                if (!cost || lvl < 1 || lvl > 5) {
-                  globalThis.ui?.notifications?.warn?.("Apenas espaços de magia do 1º ao 5º nível podem ser recuperados/criados.");
+              const confirmBtn = dialogRootEl?.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
+              isSubmitting = true;
+              if (confirmBtn) confirmBtn.disabled = true;
+
+              try {
+                if (currentMode === "sp-to-slot") {
+                  const slotKey = `spell${selectedCreateLvl}`;
+                  const entry = actor.system?.spells?.[slotKey] || {};
+                  const curSlot = Math.max(0, Math.floor(Number(entry.value ?? 0) || 0));
+                  const maxSlot = resolveSlotMax(entry);
+                  const calc = computeParvaSpToSlotConversion({
+                    currentSp: liveState.current,
+                    maxSp: liveState.max,
+                    slotLevel: selectedCreateLvl,
+                    currentSlotValue: curSlot,
+                    currentSlotMax: maxSlot
+                  });
+
+                  if (!calc.valid) {
+                    globalThis.ui?.notifications?.warn?.(
+                      calc.reason === "insufficient-sp"
+                        ? `${actor.name} precisa de ${calc.cost} Sorcery Points (possui apenas ${calc.currentSp}).`
+                        : "Apenas espaços de magia do 1º ao 5º nível podem ser criados/recuperados."
+                    );
+                    return;
+                  }
+
+                  await this.setParvaSorceryPoints(actor, calc.nextSp);
+                  await actor.update({ [`system.spells.${slotKey}.value`]: calc.nextSlotValue });
+
+                  const extraTag =
+                    calc.nextSlotValue > calc.currentSlotMax && calc.currentSlotMax > 0
+                      ? " <em>(slot extra até Descanso Longo)</em>"
+                      : "";
+                  await ChatMessage.create({
+                    speaker: ChatMessage.getSpeaker({ actor }),
+                    content: `
+                      <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
+                        <div class="altarion-ward-header"><i class="fas fa-fire-flame-curved"></i> <span>Font of Magic — Conversão de Sorcery Points</span></div>
+                        <div class="altarion-ward-body">
+                          <strong>${escapeHtml(actor.name)}</strong> gastou <strong>${calc.cost} Sorcery Points</strong> (${calc.currentSp} &rarr; ${calc.nextSp}/${calc.maxSp}) e criou/recuperou <strong>+1 Spell Slot de ${escapeHtml(getOrdinalLevelPt(calc.slotLevel))}</strong> (${calc.currentSlotValue} &rarr; ${calc.nextSlotValue}/${calc.currentSlotMax})${extraTag}.
+                        </div>
+                      </div>
+                    `
+                  });
                   return;
                 }
-                if (liveState.current < cost) {
+
+                // Mode: slot-to-sp (1st–9th + Pact Magic with Arcane Plague block & non-blocking overflow clamp)
+                const ownedSlots = computeOwnedSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+                const chosenSlot = ownedSlots.find(s => s.key === selectedSacrificeKey);
+                if (!chosenSlot) {
+                  globalThis.ui?.notifications?.warn?.("Selecione um espaço de magia válido para converter.");
+                  return;
+                }
+
+                const calc = computeParvaSlotToSpConversion({
+                  currentSp: liveState.current,
+                  maxSp: liveState.max,
+                  slotLevel: chosenSlot.level,
+                  usableSlots: chosenSlot.usable,
+                  isPact: chosenSlot.isPact,
+                  blockedSlots: chosenSlot.blocked,
+                  slotMax: chosenSlot.max
+                });
+
+                if (!calc.valid) {
                   globalThis.ui?.notifications?.warn?.(
-                    `${actor.name} precisa de ${cost} Sorcery Points (possui apenas ${liveState.current}).`
+                    calc.reason === "pact-blocked"
+                      ? "Espaço de Pact Magic bloqueado pela Praga Arcana (O Dízimo Arcano)."
+                      : "O nível de Spell Slot selecionado não possui espaços disponíveis."
                   );
                   return;
                 }
-                const slotKey = `spell${lvl}`;
-                const curSlot = Number(actor.system?.spells?.[slotKey]?.value ?? 0);
-                const maxSlot = Number(actor.system?.spells?.[slotKey]?.override ?? actor.system?.spells?.[slotKey]?.max ?? 0);
-                await this.setParvaSorceryPoints(actor, liveState.current - cost);
-                await actor.update({ [`system.spells.${slotKey}.value`]: curSlot + 1 });
 
-                const nextSp = liveState.current - cost;
+                await actor.update({ [`system.spells.${chosenSlot.key}.value`]: calc.nextSlotValue });
+                await this.setParvaSorceryPoints(actor, calc.nextSp);
+
+                const slotDesc = chosenSlot.isPact
+                  ? `Pact Magic (${getOrdinalLevelPt(chosenSlot.level)})`
+                  : `Spell Slot de ${getOrdinalLevelPt(chosenSlot.level)}`;
+                const overflowNote = calc.hasOverflow
+                  ? ` <em>(${calc.lostSp} SP excedente${calc.lostSp > 1 ? "s" : ""} perdido${calc.lostSp > 1 ? "s" : ""} no teto de ${calc.maxSp} SP)</em>`
+                  : "";
                 await ChatMessage.create({
                   speaker: ChatMessage.getSpeaker({ actor }),
                   content: `
                     <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
-                      <div class="altarion-ward-header"><i class="fas fa-fire-flame-curved"></i> <span>Font of Magic — Conversão de Sorcery Points</span></div>
+                      <div class="altarion-ward-header"><i class="fas fa-fire-flame-curved"></i> <span>Font of Magic — Conversão de Espaço de Magia</span></div>
                       <div class="altarion-ward-body">
-                        <strong>${escapeHtml(actor.name)}</strong> gastou <strong>${cost} Sorcery Points</strong> (${liveState.current} &rarr; ${nextSp}/${liveState.max}) e recuperou <strong>+1 Spell Slot de ${escapeHtml(getOrdinalLevelPt(lvl))}</strong> (${curSlot} &rarr; ${curSlot + 1}${maxSlot > 0 ? `/${maxSlot}` : ""}).
+                        <strong>${escapeHtml(actor.name)}</strong> gastou <strong>1 ${escapeHtml(slotDesc)}</strong> (${chosenSlot.usable} &rarr; ${calc.nextSlotValue}/${chosenSlot.max}) e recuperou <strong>+${calc.effectiveGain} Sorcery Points</strong> (${calc.currentSp} &rarr; ${calc.nextSp}/${calc.maxSp})${overflowNote}.
                       </div>
                     </div>
                   `
                 });
-                return;
+              } finally {
+                isSubmitting = false;
               }
-
-              // Mode: slot-to-sp
-              const slotKey = root?.querySelector("#coria-sp-sacrifice-select")?.value || "";
-              const slotEntry = actor.system?.spells?.[slotKey];
-              const curVal = Number(slotEntry?.value ?? 0);
-              const slotLvl =
-                slotKey === "pact"
-                  ? Number(slotEntry?.level ?? 0)
-                  : Number(slotKey.replace("spell", "")) || 0;
-              if (!slotKey || curVal <= 0 || slotLvl < 1 || slotLvl > 5) {
-                globalThis.ui?.notifications?.warn?.("Selecione um espaço de magia disponível entre 1º e 5º nível.");
-                return;
-              }
-              if (liveState.current >= liveState.max) {
-                globalThis.ui?.notifications?.warn?.(`${actor.name} já está com Sorcery Points no máximo (${liveState.current}/${liveState.max}).`);
-                return;
-              }
-
-              const nextSp = Math.min(liveState.max, liveState.current + slotLvl);
-              const gained = nextSp - liveState.current;
-              const maxSlot = Number(slotEntry?.override ?? slotEntry?.max ?? curVal);
-              await actor.update({ [`system.spells.${slotKey}.value`]: Math.max(0, curVal - 1) });
-              await this.setParvaSorceryPoints(actor, nextSp);
-
-              const slotDesc = slotKey === "pact" ? `Pact Magic (${getOrdinalLevelPt(slotLvl)})` : `Spell Slot de ${getOrdinalLevelPt(slotLvl)}`;
-              await ChatMessage.create({
-                speaker: ChatMessage.getSpeaker({ actor }),
-                content: `
-                  <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
-                    <div class="altarion-ward-header"><i class="fas fa-fire-flame-curved"></i> <span>Font of Magic — Conversão de Espaço de Magia</span></div>
-                    <div class="altarion-ward-body">
-                      <strong>${escapeHtml(actor.name)}</strong> gastou <strong>1 ${escapeHtml(slotDesc)}</strong> (${curVal} &rarr; ${Math.max(0, curVal - 1)}/${maxSlot}) e recuperou <strong>+${gained} Sorcery Points</strong> (${liveState.current} &rarr; ${nextSp}/${liveState.max}).
-                    </div>
-                  </div>
-                `
-              });
             }
           },
           cancel: {
@@ -1720,86 +1723,267 @@ export class CoriaSheetEnhancer {
         render: (html) => {
           const root = html instanceof HTMLElement ? html : html?.[0];
           if (!root) return;
+          dialogRootEl = root;
+
+          const dialogEl = root.closest(".application, .dialog") || root;
           const confirmBtn = root.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
-          confirmBtn?.classList.add("btn-arcane");
+          confirmBtn?.classList.add("btn-arcane", "coria-conv-confirm-btn");
 
-          const panelCreate = root.querySelector("#coria-sp-panel-create");
-          const panelSac = root.querySelector("#coria-sp-panel-sacrifice");
-          const selCreate = root.querySelector("#coria-sp-create-select");
-          const selSac = root.querySelector("#coria-sp-sacrifice-select");
-          const preview = root.querySelector("#coria-sp-preview");
+          const themeOpts = {
+            themeKey: "parva-sp-converter",
+            profileKey: "parva-sp-converter",
+            windowLabel: "Conversor de Sorcery Points"
+          };
+          CoriaWindowThemeManager.bindCustomTheme(actor, dialogEl, themeOpts);
 
-          // Select first affordable level if default option is disabled
-          if (selCreate) {
-            const firstEnabled = Array.from(selCreate.options).find(o => !o.disabled);
-            if (firstEnabled) selCreate.value = firstEnabled.value;
-          }
+          const openPalette = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (!actor.isOwner && !globalThis.game?.user?.isGM) return;
+            CoriaWindowThemeManager.openSchemaThemePicker({
+              actor,
+              ...themeOpts,
+              targetDialogEl: dialogEl
+            });
+          };
+          root.querySelector(".coria-conv-palette-btn")?.addEventListener("click", openPalette);
+          root.querySelector(".coria-conv-header")?.addEventListener("contextmenu", openPalette);
 
-          const updatePreview = () => {
-            const mode = root.querySelector('input[name="coriaSpMode"]:checked')?.value || defaultMode;
-            if (panelCreate) panelCreate.style.display = mode === "sp-to-slot" ? "block" : "none";
-            if (panelSac) panelSac.style.display = mode === "slot-to-sp" ? "block" : "none";
+          const spCounterValEl = root.querySelector("[data-coria-sp-counter] .coria-conv-stat-val");
+          const rateBarEl = root.querySelector("[data-coria-rate-bar]");
+          const leadEl = root.querySelector("[data-coria-lead]");
+          const togglesEl = root.querySelector("[data-coria-toggles]");
+          const summaryEl = root.querySelector("[data-coria-summary]");
+          const modeBtns = Array.from(root.querySelectorAll(".coria-conv-mode-btn"));
 
-            if (mode === "sp-to-slot") {
-              const lvl = Number(selCreate?.value || 1);
-              const row = createSlotRows.find(r => r.lvl === lvl);
-              if (!row || !row.affordable) {
-                if (preview) {
-                  preview.innerHTML = `<span style="color:#fca5a5;"><i class="fas fa-exclamation-triangle"></i> Sorcery Points insuficientes (${spState.current}/${spState.max}) para criar/recuperar um espaço de ${escapeHtml(getOrdinalLevelPt(lvl))} (custa ${SORCERY_POINTS_SLOT_COSTS[lvl]} SP).</span>`;
-                }
-                if (confirmBtn) confirmBtn.disabled = true;
-                return;
-              }
-              const nextSp = spState.current - row.cost;
-              const nextSlot = row.cur + 1;
-              const extraNote = row.cur >= row.max ? ` <span style="color:#fde047;">(slot extra temporário até Descanso Longo)</span>` : "";
-              if (preview) {
-                preview.innerHTML = `
-                  <div><strong style="color:#c4b5fd;">Gastar:</strong> ${row.cost} Sorcery Points (${spState.current} &rarr; <strong>${nextSp}/${spState.max}</strong>)</div>
-                  <div><strong style="color:#7dd3fc;">Recuperar:</strong> +1 Spell Slot de ${escapeHtml(getOrdinalLevelPt(row.lvl))} (${row.cur} &rarr; <strong>${nextSlot}${row.max > 0 ? `/${row.max}` : ""}</strong>)${extraNote}</div>
-                `;
-              }
-              if (confirmBtn) confirmBtn.disabled = false;
-            } else {
-              const key = selSac?.value || "";
-              const s = sacrificeSlots.find(x => x.key === key);
-              if (!s) {
-                if (preview) {
-                  preview.innerHTML = `<span style="color:#fca5a5;"><i class="fas fa-exclamation-triangle"></i> Nenhum espaço de magia de 1º ao 5º nível disponível para converter.</span>`;
-                }
-                if (confirmBtn) confirmBtn.disabled = true;
-                return;
-              }
-              if (spState.current >= spState.max) {
-                if (preview) {
-                  preview.innerHTML = `<span style="color:#fde047;"><i class="fas fa-info-circle"></i> Seus Sorcery Points já estão no máximo (${spState.current}/${spState.max}).</span>`;
-                }
-                if (confirmBtn) confirmBtn.disabled = true;
-                return;
-              }
-              const nextSp = Math.min(spState.max, spState.current + s.level);
-              const gained = nextSp - spState.current;
-              const capWarn = gained < s.level ? ` <span style="color:#fde047;">(limitado ao máximo de ${spState.max} SP)</span>` : "";
-              const slotName = s.isPact ? `Pact Magic (${getOrdinalLevelPt(s.level)})` : `Spell Slot de ${getOrdinalLevelPt(s.level)}`;
-              if (preview) {
-                preview.innerHTML = `
-                  <div><strong style="color:#7dd3fc;">Gastar:</strong> 1 ${escapeHtml(slotName)} (${s.value} &rarr; <strong>${s.value - 1}/${s.max}</strong>)</div>
-                  <div><strong style="color:#c4b5fd;">Recuperar:</strong> +${gained} Sorcery Points (${spState.current} &rarr; <strong>${nextSp}/${spState.max}</strong>)${capWarn}</div>
-                `;
-              }
-              if (confirmBtn) confirmBtn.disabled = false;
+          const syncView = () => {
+            if (!root.isConnected) return;
+            const liveSp = this.getSorceryPointsState(actor);
+            const spells = actor.system?.spells || {};
+            const ownedSlots = computeOwnedSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+
+            if (spCounterValEl) {
+              spCounterValEl.textContent = `${liveSp.current}/${liveSp.max}`;
             }
+
+            // Update mode tab states
+            for (const btn of modeBtns) {
+              const isAct = btn.getAttribute("data-mode") === currentMode;
+              btn.classList.toggle("is-active", isAct);
+              btn.setAttribute("aria-selected", isAct ? "true" : "false");
+            }
+
+            // Dynamic top rate table
+            if (rateBarEl) {
+              if (currentMode === "sp-to-slot") {
+                const cells = [1, 2, 3, 4, 5]
+                  .map(lvl => {
+                    const cost = SORCERY_POINTS_SLOT_COSTS[lvl];
+                    const isSel = lvl === selectedCreateLvl;
+                    const isLow = liveSp.current < cost;
+                    return `<div class="coria-conv-rate-chip${isSel ? " is-selected" : ""}${isLow ? " is-low" : ""}">
+                      <span>${lvl}º</span><strong>${cost} SP</strong>
+                    </div>`;
+                  })
+                  .join("");
+                rateBarEl.innerHTML = `<span class="coria-conv-rate-title">Taxas</span><div class="coria-conv-rate-cells is-five">${cells}</div>`;
+              } else {
+                const rateItems = ownedSlots.length
+                  ? ownedSlots
+                      .map(s => {
+                        const isSel = s.key === selectedSacrificeKey;
+                        const label = s.isPact ? `Pact ${s.level}º` : `${s.level}º`;
+                        return `<div class="coria-conv-rate-chip${isSel ? " is-selected" : ""}${s.isPact ? " is-pact" : ""}${s.usable <= 0 ? " is-low" : ""}">
+                          <span>${escapeHtml(label)}</span><strong>+${s.level} SP</strong>
+                        </div>`;
+                      })
+                      .join("")
+                  : `<div class="coria-conv-rate-chip"><span>1º–9º &amp; Pact</span><strong>1 SP / nível</strong></div>`;
+                rateBarEl.innerHTML = `<span class="coria-conv-rate-title">1 SP / Nv.</span><div class="coria-conv-rate-cells">${rateItems}</div>`;
+              }
+            }
+
+            if (currentMode === "sp-to-slot") {
+              if (leadEl) leadEl.textContent = "Escolha o nível do Spell Slot para criar:";
+
+              if (togglesEl) {
+                togglesEl.className = "coria-conv-toggles is-grid-5";
+                togglesEl.innerHTML = [1, 2, 3, 4, 5]
+                  .map(lvl => {
+                    const entry = spells[`spell${lvl}`] || {};
+                    const cur = Math.max(0, Math.floor(Number(entry.value ?? 0) || 0));
+                    const max = resolveSlotMax(entry);
+                    const cost = SORCERY_POINTS_SLOT_COSTS[lvl];
+                    const isAct = lvl === selectedCreateLvl;
+                    const isInsuf = liveSp.current < cost;
+                    const isOver = cur > max && max > 0;
+                    return `
+                      <button type="button" class="coria-conv-toggle${isAct ? " is-active" : ""}${isInsuf ? " is-insufficient" : ""}" data-create-lvl="${lvl}" aria-pressed="${isAct ? "true" : "false"}" title="${lvl}º Nível — Custo: ${cost} SP (Atual: ${cur}/${max})">
+                        <span class="coria-conv-toggle-lvl">${lvl}º Nv.</span>
+                        <strong class="coria-conv-toggle-count${isOver ? " is-over" : ""}">${cur}/${max}</strong>
+                        <span class="coria-conv-toggle-sub">${cost} SP</span>
+                      </button>
+                    `;
+                  })
+                  .join("");
+
+                for (const tBtn of togglesEl.querySelectorAll("[data-create-lvl]")) {
+                  tBtn.addEventListener("click", (ev) => {
+                    ev.preventDefault();
+                    selectedCreateLvl = Number(tBtn.getAttribute("data-create-lvl") || 1);
+                    syncView();
+                  });
+                }
+              }
+
+              const entry = spells[`spell${selectedCreateLvl}`] || {};
+              const curSlot = Math.max(0, Math.floor(Number(entry.value ?? 0) || 0));
+              const maxSlot = resolveSlotMax(entry);
+              const calc = computeParvaSpToSlotConversion({
+                currentSp: liveSp.current,
+                maxSp: liveSp.max,
+                slotLevel: selectedCreateLvl,
+                currentSlotValue: curSlot,
+                currentSlotMax: maxSlot
+              });
+
+              if (summaryEl) {
+                const costRow = `<div class="coria-conv-sum-row"><span>Custo em Sorcery Points</span><strong>${calc.cost} SP (${calc.currentSp} &rarr; ${calc.valid ? calc.nextSp : calc.currentSp}/${calc.maxSp})</strong></div>`;
+                const slotRow = `<div class="coria-conv-sum-row"><span>Spell Slot (${calc.slotLevel}º Nível)</span><strong>${calc.currentSlotValue}/${calc.currentSlotMax} &rarr; ${calc.valid ? calc.nextSlotValue : calc.currentSlotValue}/${calc.currentSlotMax}</strong></div>`;
+                const extraAlert =
+                  calc.valid && calc.nextSlotValue > calc.currentSlotMax
+                    ? `<div class="coria-conv-alert is-info"><i class="fas fa-sparkles"></i> Cria slot extra temporário acima do máximo até o próximo Descanso Longo.</div>`
+                    : "";
+                const errAlert = !calc.valid
+                  ? `<div class="coria-conv-alert is-error"><i class="fas fa-exclamation-triangle"></i> Sorcery Points insuficientes (${calc.currentSp}/${calc.maxSp}) — necessário ${calc.cost} SP para ${calc.slotLevel}º nível.</div>`
+                  : "";
+                summaryEl.innerHTML = `${costRow}${slotRow}${extraAlert}${errAlert}`;
+              }
+
+              if (confirmBtn) confirmBtn.disabled = isSubmitting || !calc.valid;
+              return;
+            }
+
+            // Mode: slot-to-sp
+            if (leadEl) leadEl.textContent = "Escolha o Spell Slot a gastar:";
+
+            // Keep selectedSacrificeKey valid against live owned slots
+            if (!ownedSlots.some(s => s.key === selectedSacrificeKey)) {
+              selectedSacrificeKey =
+                ownedSlots.find(s => s.usable > 0)?.key || ownedSlots[0]?.key || "";
+            }
+
+            if (togglesEl) {
+              togglesEl.className = "coria-conv-toggles is-owned-flow";
+              if (ownedSlots.length === 0) {
+                togglesEl.innerHTML = `<div class="coria-conv-empty">Nenhum Spell Slot possuído.</div>`;
+              } else {
+                togglesEl.innerHTML = ownedSlots
+                  .map(s => {
+                    const isAct = s.key === selectedSacrificeKey;
+                    const isOver = !s.isPact && s.value > s.max && s.max > 0;
+                    const isEmpty = s.usable <= 0;
+                    const lvlLabel = s.isPact
+                      ? `<i class="fas fa-eye" aria-hidden="true"></i> Pact ${s.level}º`
+                      : `${s.level}º Nv.`;
+                    const countText = `${s.usable}/${s.max}`;
+                    const subText =
+                      s.isPact && s.blocked > 0
+                        ? `<i class="fas fa-lock" aria-hidden="true"></i> ${s.blocked} bloq.`
+                        : `+${s.level} SP`;
+                    const titleNote = s.isPact && s.blocked > 0
+                      ? `Pact Magic (${s.level}º Nível): ${s.usable}/${s.max} utilizáveis (${s.blocked} bloqueado pela Praga Arcana)`
+                      : `${s.label}: ${s.usable}/${s.max} disponíveis (+${s.level} SP)`;
+                    return `
+                      <button type="button" class="coria-conv-toggle${isAct ? " is-active" : ""}${s.isPact ? " is-pact" : ""}${isEmpty ? " is-empty" : ""}" data-sac-key="${escapeHtml(s.key)}" aria-pressed="${isAct ? "true" : "false"}" title="${escapeHtml(titleNote)}">
+                        <span class="coria-conv-toggle-lvl">${lvlLabel}</span>
+                        <strong class="coria-conv-toggle-count${isOver ? " is-over" : ""}${isEmpty ? " is-empty" : ""}">${countText}</strong>
+                        <span class="coria-conv-toggle-sub">${subText}</span>
+                      </button>
+                    `;
+                  })
+                  .join("");
+
+                for (const tBtn of togglesEl.querySelectorAll("[data-sac-key]")) {
+                  tBtn.addEventListener("click", (ev) => {
+                    ev.preventDefault();
+                    selectedSacrificeKey = tBtn.getAttribute("data-sac-key") || "";
+                    syncView();
+                  });
+                }
+              }
+            }
+
+            const chosen = ownedSlots.find(s => s.key === selectedSacrificeKey) || null;
+            if (!chosen) {
+              if (summaryEl) {
+                summaryEl.innerHTML = `<div class="coria-conv-alert is-error"><i class="fas fa-exclamation-triangle"></i> Nenhum Spell Slot possuído para converter.</div>`;
+              }
+              if (confirmBtn) confirmBtn.disabled = true;
+              return;
+            }
+
+            const calc = computeParvaSlotToSpConversion({
+              currentSp: liveSp.current,
+              maxSp: liveSp.max,
+              slotLevel: chosen.level,
+              usableSlots: chosen.usable,
+              isPact: chosen.isPact,
+              blockedSlots: chosen.blocked,
+              slotMax: chosen.max
+            });
+
+            const slotDesc = chosen.isPact
+              ? `Pact Magic (${chosen.level}º Nv.)`
+              : `Spell Slot de ${chosen.level}º Nv.`;
+
+            if (summaryEl) {
+              if (!calc.valid) {
+                const msg =
+                  calc.reason === "pact-blocked"
+                    ? `<i class="fas fa-lock"></i> Pact Slot bloqueado pela Praga Arcana (<strong>O Dízimo Arcano</strong>) — 0 utilizáveis (${chosen.blocked} bloqueado${chosen.blocked > 1 ? "s" : ""}).`
+                    : `<i class="fas fa-exclamation-triangle"></i> Nenhum ${escapeHtml(slotDesc)} disponível (0/${chosen.max}).`;
+                summaryEl.innerHTML = `<div class="coria-conv-alert is-error">${msg}</div>`;
+              } else {
+                const spendRow = `<div class="coria-conv-sum-row"><span>Spell Slot a gastar</span><strong>1x ${escapeHtml(slotDesc)} (${chosen.usable} &rarr; ${calc.nextSlotValue}/${chosen.max})</strong></div>`;
+                const gainRow = `<div class="coria-conv-sum-row"><span>Sorcery Points ganhos</span><strong>+${calc.effectiveGain} SP (${calc.currentSp} &rarr; ${calc.nextSp}/${calc.maxSp})</strong></div>`;
+                const overflowWarn = calc.hasOverflow
+                  ? `<div class="coria-conv-alert is-warn"><i class="fas fa-exclamation-circle"></i> Excedente: <strong>${calc.lostSp} Sorcery Point${calc.lostSp > 1 ? "s" : ""}</strong> ${calc.lostSp > 1 ? "serão perdidos" : "será perdido"} (teto máximo: ${calc.maxSp} SP).</div>`
+                  : "";
+                summaryEl.innerHTML = `${spendRow}${gainRow}${overflowWarn}`;
+              }
+            }
+
+            if (confirmBtn) confirmBtn.disabled = isSubmitting || !calc.valid;
           };
 
-          for (const r of root.querySelectorAll('input[name="coriaSpMode"]')) {
-            r.addEventListener("change", updatePreview);
+          for (const btn of modeBtns) {
+            btn.addEventListener("click", (ev) => {
+              ev.preventDefault();
+              const nextMode = btn.getAttribute("data-mode");
+              if (nextMode && nextMode !== currentMode) {
+                currentMode = nextMode;
+                syncView();
+              }
+            });
           }
-          selCreate?.addEventListener("change", updatePreview);
-          selSac?.addEventListener("change", updatePreview);
-          updatePreview();
+
+          cleanupHooks();
+          actorUpdateHookId = Hooks.on("updateActor", (updatedActor) => {
+            if (updatedActor?.id === actor.id) syncView();
+          });
+          itemUpdateHookId = Hooks.on("updateItem", (updatedItem) => {
+            if (updatedItem?.parent?.id === actor.id) syncView();
+          });
+
+          syncView();
+        },
+        close: () => {
+          cleanupHooks();
+          dialogRootEl = null;
         }
       },
-      { classes: ["coria-dialog", "coria-sp-converter-dialog"], width: 490 }
+      { classes: ["coria-dialog", "coria-conv-dialog", "coria-sp-converter-dialog"], width: 510 }
     );
     d.render(true);
   }
@@ -1809,115 +1993,143 @@ export class CoriaSheetEnhancer {
   /* -------------------------------------------------------------------------- */
 
   static openAltarionAncestralRechargeDialog(actor) {
-    if (!actor) return;
+    if (!actor || isIgnoredBackupActor(actor)) return;
     if (!actor.isOwner && !globalThis.game?.user?.isGM) {
       globalThis.ui?.notifications?.warn?.(`Apenas o jogador de ${actor.name} ou o Mestre pode recarregar Ancestral Attacks.`);
       return;
     }
 
-    const ancestralItem = actor.items?.find(
-      i => i.type === "feat" && String(i.name || "").trim().toLowerCase() === "ancestral attacks"
-    );
-    if (!ancestralItem) {
+    const initialAncestral = this.getAltarionAncestralState(actor);
+    if (!initialAncestral.eligible || !initialAncestral.item) {
       globalThis.ui?.notifications?.warn?.(`Feature "Ancestral Attacks" não encontrada em ${actor.name}.`);
       return;
     }
 
-    const maxAttacks = Math.max(1, Number(actor.system?.abilities?.int?.mod ?? 3));
-    const spentAttacks = Math.max(0, Number(ancestralItem.system?.uses?.spent ?? 0));
-    const remainingAttacks = Math.max(0, Math.min(maxAttacks, maxAttacks - spentAttacks));
-    const slots = this.getAvailableSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+    const initialOwnedSlots = computeOwnedSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+    let selectedSlotKey =
+      initialOwnedSlots.find(s => s.usable > 0)?.key || initialOwnedSlots[0]?.key || "";
+    let isSubmitting = false;
 
-    const slotOptionsHtml = slots.length
-      ? slots
-          .map(s => `<option value="${escapeHtml(s.key)}" data-level="${s.level}">${escapeHtml(s.label)} &rarr; +${s.level} uso${s.level > 1 ? "s" : ""}</option>`)
-          .join("")
-      : `<option value="">Nenhum Spell Slot disponível</option>`;
+    let actorUpdateHookId = null;
+    let itemUpdateHookId = null;
+
+    const cleanupHooks = () => {
+      if (actorUpdateHookId !== null) {
+        try {
+          Hooks.off("updateActor", actorUpdateHookId);
+        } catch (_e) {}
+        actorUpdateHookId = null;
+      }
+      if (itemUpdateHookId !== null) {
+        try {
+          Hooks.off("updateItem", itemUpdateHookId);
+        } catch (_e) {}
+        itemUpdateHookId = null;
+      }
+    };
 
     const content = `
-      <div class="coria-arcane-box coria-ancestral-recharge-box" style="text-align:left; padding:12px 14px;">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border-radius:8px; background:rgba(15,23,42,0.86); border:1px solid rgba(59,130,246,0.5); margin-bottom:12px;">
-          <div>
-            <div style="font-size:0.95rem; font-weight:800; color:#f8fafc;">
-              <i class="fas fa-bolt" style="color:#60a5fa;"></i> Recarregar Ancestral Attacks
-            </div>
-            <div style="font-size:0.75rem; color:#94a3b8;">Gaste um Spell Slot para recuperar usos iguais ao nível do espaço gasto.</div>
+      <div class="coria-conv-box coria-ancestral-recharge-box">
+        <div class="coria-conv-header" title="Clique no ícone de paleta ou com o botão direito para personalizar as cores desta janela">
+          <div class="coria-conv-title-wrap">
+            <span class="coria-conv-icon-box is-svg" aria-hidden="true">
+              ${ANCESTRAL_ATTACKS_SWORD_SVG}
+            </span>
+            <span class="coria-conv-title">Recarregar Ancestral Attacks</span>
           </div>
-          <div style="text-align:right; padding:4px 10px; border-radius:7px; background:rgba(30,58,138,0.55); border:1px solid rgba(96,165,250,0.55);">
-            <div style="font-size:0.66rem; text-transform:uppercase; letter-spacing:0.6px; color:#bfdbfe;">Usos Atuais</div>
-            <div style="font-size:1.15rem; font-weight:900; color:#f8fafc;">${remainingAttacks} / ${maxAttacks}</div>
+          <div class="coria-conv-header-right">
+            <div class="coria-conv-stat-pill" data-coria-ancestral-counter>
+              <span class="coria-conv-stat-lbl">Usos</span>
+              <strong class="coria-conv-stat-val">${initialAncestral.current}/${initialAncestral.max}</strong>
+            </div>
+            <button type="button" class="coria-conv-palette-btn" title="Personalizar cores desta janela" aria-label="Personalizar cores">
+              <i class="fas fa-palette"></i>
+            </button>
           </div>
         </div>
 
-        <label style="display:block; font-size:0.8rem; font-weight:700; color:#bae6fd; margin-bottom:6px;">
-          Escolha o Spell Slot a gastar:
-        </label>
-        <select id="coria-ancestral-slot-select" ${slots.length === 0 ? "disabled" : ""} style="width:100%; padding:6px 8px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid rgba(59,130,246,0.55); font-size:0.83rem; margin-bottom:10px;">
-          ${slotOptionsHtml}
-        </select>
+        <div class="coria-conv-selection-panel">
+          <div class="coria-conv-lead">Escolha o Spell Slot a gastar (1 uso por nível):</div>
+          <div class="coria-conv-toggles" data-coria-toggles></div>
+        </div>
 
-        <div id="coria-ancestral-preview" style="padding:9px 11px; border-radius:7px; background:rgba(7,10,18,0.88); border:1px solid rgba(148,163,184,0.28); font-size:0.82rem; color:#e2e8f0; line-height:1.45;"></div>
+        <div class="coria-conv-summary" data-coria-summary></div>
       </div>
     `;
 
+    let dialogRootEl = null;
+
     const d = createV2Dialog(
       {
-        title: `Ancestral Attacks — ${actor.name}`,
+        title: `Recarregar Ancestral Attacks — ${actor.name}`,
         content,
         buttons: {
           confirm: {
-            icon: '<i class="fas fa-bolt"></i>',
+            icon: '<i class="fas fa-check"></i>',
             label: "Confirmar Recarga",
-            callback: async (html) => {
-              const root = html instanceof HTMLElement ? html : html?.[0];
-              const slotKey = root?.querySelector("#coria-ancestral-slot-select")?.value || "";
-              const slotEntry = actor.system?.spells?.[slotKey];
-              const curVal = Number(slotEntry?.value ?? 0);
-              const slotLvl =
-                slotKey === "pact"
-                  ? Number(slotEntry?.level ?? 0)
-                  : Number(slotKey.replace("spell", "")) || 0;
+            callback: async () => {
+              if (isSubmitting || isIgnoredBackupActor(actor)) return;
+              const liveAnc = this.getAltarionAncestralState(actor);
+              if (!liveAnc.eligible || !liveAnc.item) return;
 
-              if (!slotKey || curVal <= 0 || slotLvl <= 0) {
-                globalThis.ui?.notifications?.warn?.("Nenhum Spell Slot disponível selecionado.");
+              const ownedSlots = computeOwnedSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+              const chosenSlot = ownedSlots.find(s => s.key === selectedSlotKey);
+              if (!chosenSlot) {
+                globalThis.ui?.notifications?.warn?.("Selecione um Spell Slot válido para gastar.");
                 return;
               }
 
-              const liveItem = actor.items.get(ancestralItem.id) || ancestralItem;
-              const liveMax = Math.max(1, Number(actor.system?.abilities?.int?.mod ?? 3));
-              const liveSpent = Math.max(0, Number(liveItem.system?.uses?.spent ?? 0));
-              const liveRem = Math.max(0, Math.min(liveMax, liveMax - liveSpent));
-              if (liveRem >= liveMax) {
-                globalThis.ui?.notifications?.info?.(`Ancestral Attacks já está no máximo (${liveRem}/${liveMax}).`);
-                return;
-              }
-
-              const nextRem = Math.min(liveMax, liveRem + slotLvl);
-              const gained = nextRem - liveRem;
-              const nextSpent = Math.max(0, liveMax - nextRem);
-              const maxSlot = Number(slotEntry?.override ?? slotEntry?.max ?? curVal);
-
-              await actor.update({
-                [`system.spells.${slotKey}.value`]: Math.max(0, curVal - 1),
-                "system.resources.primary.label": "Ancestral Attacks",
-                "system.resources.primary.value": nextRem,
-                "system.resources.primary.max": liveMax,
-                "system.resources.primary.lr": true
+              const calc = computeAltarionAncestralRecharge({
+                currentUses: liveAnc.current,
+                maxUses: liveAnc.max,
+                slotLevel: chosenSlot.level,
+                usableSlots: chosenSlot.usable,
+                isPact: chosenSlot.isPact,
+                slotMax: chosenSlot.max
               });
-              await liveItem.update({ "system.uses.spent": nextSpent });
 
-              const slotDesc = slotKey === "pact" ? `Pact Magic (${getOrdinalLevelPt(slotLvl)})` : `Spell Slot de ${getOrdinalLevelPt(slotLvl)}`;
-              await ChatMessage.create({
-                speaker: ChatMessage.getSpeaker({ actor }),
-                content: `
-                  <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
-                    <div class="altarion-ward-header"><i class="fas fa-bolt"></i> <span>Ancestral Attacks — Recarga Arcana</span></div>
-                    <div class="altarion-ward-body">
-                      <strong>${escapeHtml(actor.name)}</strong> gastou <strong>1 ${escapeHtml(slotDesc)}</strong> (${curVal} &rarr; ${Math.max(0, curVal - 1)}/${maxSlot}) e recuperou <strong>+${gained} uso${gained > 1 ? "s" : ""} de Ancestral Attacks</strong> (${liveRem} &rarr; ${nextRem}/${liveMax}).
+              if (!calc.valid) {
+                globalThis.ui?.notifications?.warn?.("Nenhum Spell Slot disponível no nível selecionado.");
+                return;
+              }
+
+              const confirmBtn = dialogRootEl?.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
+              isSubmitting = true;
+              if (confirmBtn) confirmBtn.disabled = true;
+
+              try {
+                const nextSpent = Math.max(0, calc.maxUses - calc.nextUses);
+
+                // Official actor.update path preserves Aitusa spell-slot mirroring hooks
+                await actor.update({
+                  [`system.spells.${chosenSlot.key}.value`]: calc.nextSlotValue,
+                  "system.resources.primary.label": "Ancestral Attacks",
+                  "system.resources.primary.value": calc.nextUses,
+                  "system.resources.primary.max": calc.maxUses,
+                  "system.resources.primary.lr": true
+                });
+                await liveAnc.item.update({ "system.uses.spent": nextSpent });
+
+                const slotDesc = chosenSlot.isPact
+                  ? `Pact Magic (${getOrdinalLevelPt(chosenSlot.level)})`
+                  : `Spell Slot de ${getOrdinalLevelPt(chosenSlot.level)}`;
+                const overflowNote = calc.hasOverflow
+                  ? ` <em>(${calc.lostUses} uso${calc.lostUses > 1 ? "s" : ""} excedente${calc.lostUses > 1 ? "s" : ""} perdido${calc.lostUses > 1 ? "s" : ""} no teto de ${calc.maxUses})</em>`
+                  : "";
+                await ChatMessage.create({
+                  speaker: ChatMessage.getSpeaker({ actor }),
+                  content: `
+                    <div class="altarion-aitusa-ward-chat-tag altarion-arcane-armor-chat-card">
+                      <div class="altarion-ward-header"><span class="coria-chat-inline-svg">${ANCESTRAL_ATTACKS_SWORD_SVG}</span> <span>Ancestral Attacks — Recarga Arcana</span></div>
+                      <div class="altarion-ward-body">
+                        <strong>${escapeHtml(actor.name)}</strong> gastou <strong>1 ${escapeHtml(slotDesc)}</strong> (${chosenSlot.usable} &rarr; ${calc.nextSlotValue}/${chosenSlot.max}) e recuperou <strong>+${calc.effectiveGain} uso${calc.effectiveGain === 1 ? "" : "s"} de Ancestral Attacks</strong> (${calc.currentUses} &rarr; ${calc.nextUses}/${calc.maxUses})${overflowNote}.
+                      </div>
                     </div>
-                  </div>
-                `
-              });
+                  `
+                });
+              } finally {
+                isSubmitting = false;
+              }
             }
           },
           cancel: {
@@ -1929,49 +2141,135 @@ export class CoriaSheetEnhancer {
         render: (html) => {
           const root = html instanceof HTMLElement ? html : html?.[0];
           if (!root) return;
-          const confirmBtn = root.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
-          confirmBtn?.classList.add("btn-arcane");
-          const sel = root.querySelector("#coria-ancestral-slot-select");
-          const preview = root.querySelector("#coria-ancestral-preview");
+          dialogRootEl = root;
 
-          const updatePreview = () => {
-            const key = sel?.value || "";
-            const s = slots.find(x => x.key === key);
-            if (remainingAttacks >= maxAttacks) {
-              if (preview) {
-                preview.innerHTML = `<span style="color:#fde047;"><i class="fas fa-info-circle"></i> Ancestral Attacks já está no máximo (${remainingAttacks}/${maxAttacks}).</span>`;
+          const dialogEl = root.closest(".application, .dialog") || root;
+          const confirmBtn = root.querySelector('button[data-button="confirm"], button[data-action="confirm"]');
+          confirmBtn?.classList.add("btn-arcane", "coria-conv-confirm-btn");
+
+          const themeOpts = {
+            themeKey: "altarion-ancestral-recharge",
+            profileKey: "altarion-ancestral-recharge",
+            windowLabel: "Recarregar Ancestral Attacks"
+          };
+          CoriaWindowThemeManager.bindCustomTheme(actor, dialogEl, themeOpts);
+
+          const openPalette = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (!actor.isOwner && !globalThis.game?.user?.isGM) return;
+            CoriaWindowThemeManager.openSchemaThemePicker({
+              actor,
+              ...themeOpts,
+              targetDialogEl: dialogEl
+            });
+          };
+          root.querySelector(".coria-conv-palette-btn")?.addEventListener("click", openPalette);
+          root.querySelector(".coria-conv-header")?.addEventListener("contextmenu", openPalette);
+
+          const counterValEl = root.querySelector("[data-coria-ancestral-counter] .coria-conv-stat-val");
+          const togglesEl = root.querySelector("[data-coria-toggles]");
+          const summaryEl = root.querySelector("[data-coria-summary]");
+
+          const syncView = () => {
+            if (!root.isConnected) return;
+            const liveAnc = this.getAltarionAncestralState(actor);
+            const ownedSlots = computeOwnedSpellSlots(actor, { minLevel: 1, maxLevel: 9, includePact: true });
+
+            if (counterValEl) {
+              counterValEl.textContent = `${liveAnc.current}/${liveAnc.max}`;
+            }
+
+            if (!ownedSlots.some(s => s.key === selectedSlotKey)) {
+              selectedSlotKey =
+                ownedSlots.find(s => s.usable > 0)?.key || ownedSlots[0]?.key || "";
+            }
+
+            if (togglesEl) {
+              togglesEl.className = "coria-conv-toggles is-owned-flow";
+              if (ownedSlots.length === 0) {
+                togglesEl.innerHTML = `<div class="coria-conv-empty">Nenhum Spell Slot possuído.</div>`;
+              } else {
+                togglesEl.innerHTML = ownedSlots
+                  .map(s => {
+                    const isAct = s.key === selectedSlotKey;
+                    const isOver = !s.isPact && s.value > s.max && s.max > 0;
+                    const isEmpty = s.usable <= 0;
+                    const lvlLabel = s.isPact ? `Pact ${s.level}º` : `${s.level}º Nv.`;
+                    return `
+                      <button type="button" class="coria-conv-toggle${isAct ? " is-active" : ""}${s.isPact ? " is-pact" : ""}${isEmpty ? " is-empty" : ""}" data-slot-key="${escapeHtml(s.key)}" aria-pressed="${isAct ? "true" : "false"}" title="${escapeHtml(s.label)}: ${s.usable}/${s.max} disponíveis (+${s.level} uso${s.level > 1 ? "s" : ""})">
+                        <span class="coria-conv-toggle-lvl">${lvlLabel}</span>
+                        <strong class="coria-conv-toggle-count${isOver ? " is-over" : ""}${isEmpty ? " is-empty" : ""}">${s.usable}/${s.max}</strong>
+                        <span class="coria-conv-toggle-sub">+${s.level} uso${s.level > 1 ? "s" : ""}</span>
+                      </button>
+                    `;
+                  })
+                  .join("");
+
+                for (const tBtn of togglesEl.querySelectorAll("[data-slot-key]")) {
+                  tBtn.addEventListener("click", (ev) => {
+                    ev.preventDefault();
+                    selectedSlotKey = tBtn.getAttribute("data-slot-key") || "";
+                    syncView();
+                  });
+                }
+              }
+            }
+
+            const chosen = ownedSlots.find(s => s.key === selectedSlotKey) || null;
+            if (!chosen) {
+              if (summaryEl) {
+                summaryEl.innerHTML = `<div class="coria-conv-alert is-error"><i class="fas fa-exclamation-triangle"></i> Nenhum Spell Slot possuído para gastar.</div>`;
               }
               if (confirmBtn) confirmBtn.disabled = true;
               return;
             }
-            if (!s) {
-              if (preview) {
-                preview.innerHTML = `<span style="color:#fca5a5;"><i class="fas fa-exclamation-triangle"></i> Nenhum Spell Slot disponível para gastar.</span>`;
+
+            const calc = computeAltarionAncestralRecharge({
+              currentUses: liveAnc.current,
+              maxUses: liveAnc.max,
+              slotLevel: chosen.level,
+              usableSlots: chosen.usable,
+              isPact: chosen.isPact,
+              slotMax: chosen.max
+            });
+
+            const slotDesc = chosen.isPact
+              ? `Pact Magic (${chosen.level}º Nv.)`
+              : `Spell Slot de ${chosen.level}º Nv.`;
+
+            if (summaryEl) {
+              if (!calc.valid) {
+                summaryEl.innerHTML = `<div class="coria-conv-alert is-error"><i class="fas fa-exclamation-triangle"></i> Nenhum ${escapeHtml(slotDesc)} disponível (0/${chosen.max}).</div>`;
+              } else {
+                const spendRow = `<div class="coria-conv-sum-row"><span>Spell Slot a gastar</span><strong>1x ${escapeHtml(slotDesc)} (${chosen.usable} &rarr; ${calc.nextSlotValue}/${chosen.max})</strong></div>`;
+                const gainRow = `<div class="coria-conv-sum-row"><span>Ancestral Attacks recuperados</span><strong>+${calc.effectiveGain} uso${calc.effectiveGain === 1 ? "" : "s"} (${calc.currentUses} &rarr; ${calc.nextUses}/${calc.maxUses})</strong></div>`;
+                const overflowWarn = calc.hasOverflow
+                  ? `<div class="coria-conv-alert is-warn"><i class="fas fa-exclamation-circle"></i> Excedente: <strong>${calc.lostUses} uso${calc.lostUses > 1 ? "s" : ""}</strong> ${calc.lostUses > 1 ? "serão perdidos" : "será perdido"} (teto máximo: ${calc.maxUses}).</div>`
+                  : "";
+                summaryEl.innerHTML = `${spendRow}${gainRow}${overflowWarn}`;
               }
-              if (confirmBtn) confirmBtn.disabled = true;
-              return;
             }
-            const nextRem = Math.min(maxAttacks, remainingAttacks + s.level);
-            const gained = nextRem - remainingAttacks;
-            const capNote =
-              remainingAttacks + s.level > maxAttacks
-                ? ` <span style="color:#fde047;">(slot de ${getOrdinalLevelPt(s.level)} recupera até ${s.level}, limitado ao máximo de ${maxAttacks})</span>`
-                : "";
-            const slotDesc = s.isPact ? `Pact Magic (${getOrdinalLevelPt(s.level)})` : `Spell Slot de ${getOrdinalLevelPt(s.level)}`;
-            if (preview) {
-              preview.innerHTML = `
-                <div><strong style="color:#93c5fd;">Espaço gasto:</strong> 1 ${escapeHtml(slotDesc)} (${s.value} &rarr; <strong>${s.value - 1}/${s.max}</strong>)</div>
-                <div><strong style="color:#fde047;">Usos recuperados:</strong> +${gained} uso${gained > 1 ? "s" : ""} de Ancestral Attacks (${remainingAttacks} &rarr; <strong>${nextRem}/${maxAttacks}</strong>)${capNote}</div>
-              `;
-            }
-            if (confirmBtn) confirmBtn.disabled = false;
+
+            if (confirmBtn) confirmBtn.disabled = isSubmitting || !calc.valid;
           };
 
-          sel?.addEventListener("change", updatePreview);
-          updatePreview();
+          cleanupHooks();
+          actorUpdateHookId = Hooks.on("updateActor", (updatedActor) => {
+            if (updatedActor?.id === actor.id) syncView();
+          });
+          itemUpdateHookId = Hooks.on("updateItem", (updatedItem) => {
+            if (updatedItem?.parent?.id === actor.id) syncView();
+          });
+
+          syncView();
+        },
+        close: () => {
+          cleanupHooks();
+          dialogRootEl = null;
         }
       },
-      { classes: ["coria-dialog", "coria-ancestral-recharge-dialog"], width: 460 }
+      { classes: ["coria-dialog", "coria-conv-dialog", "coria-ancestral-recharge-dialog"], width: 490 }
     );
     d.render(true);
   }
