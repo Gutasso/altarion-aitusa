@@ -17,6 +17,7 @@
  */
 
 import { isIgnoredBackupActor } from "./sync-guard.js";
+import { ArcaneWardVfxController } from "./vfx/arcane-ward-vfx.js";
 import {
   MODULE_ID,
   DEFAULT_WORKSHOP_URL,
@@ -33,6 +34,16 @@ import {
   computeDualAnchorGeometry
 } from "./vfx/vfx-shaders-and-geometry.js";
 import { VfxPlaybackAndLoopsMixin } from "./vfx/vfx-playback-and-loops.js";
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / Math.max(1e-6, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+const WARD_LOOP_DUR = 3.2;
+const WARD_OMEGA_MAIN = (Math.PI / 4) / WARD_LOOP_DUR;
+const WARD_OMEGA_E1 = -(Math.PI / 2) / WARD_LOOP_DUR;
+const WARD_OMEGA_E2 = (Math.PI / 4) / WARD_LOOP_DUR;
 
 function applyStaticMixins(targetClass, mixins) {
   for (const mixin of mixins) {
@@ -192,6 +203,7 @@ export class CoriaWorkshopVfx {
               try {
                 globalThis.CoriaAuraEngine?.syncAllSceneAuras?.();
                 this.syncAllSummonTokens();
+                ArcaneWardVfxController.handleCacheRefreshed?.(this);
               } catch (_e) {}
             }
             if (notify) {
@@ -212,7 +224,14 @@ export class CoriaWorkshopVfx {
         if (res.ok) {
           const fallbackData = await res.json();
           if (fallbackData?.characters) {
+            const prevJson = this._cache ? JSON.stringify(this._cache) : "";
+            const nextJson = JSON.stringify(fallbackData);
             this._cache = fallbackData;
+            if (prevJson !== nextJson) {
+              try {
+                ArcaneWardVfxController.handleCacheRefreshed?.(this);
+              } catch (_e3) {}
+            }
           }
         }
       } catch (_e2) {
@@ -502,7 +521,15 @@ export class CoriaWorkshopVfx {
     actorId = "",
     targetTokenId = "",
     targetActorId = "",
-    itemSlug = ""
+    itemSlug = "",
+    fadeInMs = 0,
+    initialRotationRad = null,
+    initialEcho1RotRad = null,
+    initialEcho2RotRad = null,
+    nearEndLeadMs = 0,
+    onNearEnd = null,
+    onReady = null,
+    onComplete = null
   }) {
     if (!this.isVfxEnabled() || !canvas?.ready || !config) return null;
     const ticker = canvas.app?.ticker;
@@ -650,6 +677,62 @@ export class CoriaWorkshopVfx {
     const mountedParent = this._mountVfxHolder(holder, { belowTokens, anchorToken: primaryMountToken });
     if (!mountedParent) return null;
 
+    const safeFadeInMs = Math.max(0, Number(fadeInMs || 0) || 0);
+    const safeNearEndLeadMs = Math.max(0, Number(nearEndLeadMs || 0) || 0);
+    const initRotVal =
+      initialRotationRad !== null && initialRotationRad !== undefined && Number.isFinite(Number(initialRotationRad))
+        ? Number(initialRotationRad)
+        : 0;
+    const initE1Val =
+      initialEcho1RotRad !== null && initialEcho1RotRad !== undefined && Number.isFinite(Number(initialEcho1RotRad))
+        ? Number(initialEcho1RotRad)
+        : 0;
+    const initE2Val =
+      initialEcho2RotRad !== null && initialEcho2RotRad !== undefined && Number.isFinite(Number(initialEcho2RotRad))
+        ? Number(initialEcho2RotRad)
+        : 0;
+
+    let destroyed = false;
+    let videoEl = null;
+    let videoBaseTex = null;
+    let videoTex = null;
+    let videoReady = false;
+    let sprite = null;
+    let graphics = null;
+    let choreo = null;
+    let elapsedSec = 0;
+    let realElapsedMs = 0;
+    let fadingOut = false;
+    let fadeOutTotalMs = 0;
+    let fadeOutElapsedMs = 0;
+    let isReady = false;
+    let nearEndFired = false;
+    let completeFired = false;
+    const visualState = {
+      rotationRad: initRotVal,
+      echo1RotRad: initE1Val,
+      echo2RotRad: initE2Val,
+      scale: 1,
+      alpha: safeFadeInMs > 0 ? 0 : effOpacity,
+      elapsedSec: 0
+    };
+
+    const computeEnvelopeAlpha = () => {
+      let fadeInMult = 1;
+      if (safeFadeInMs > 0) {
+        const tIn = Math.min(1, Math.max(0, realElapsedMs / safeFadeInMs));
+        fadeInMult = 1 - (1 - tIn) * (1 - tIn);
+      }
+      let fadeOutMult = 1;
+      if (fadingOut && fadeOutTotalMs > 0) {
+        const tOut = Math.min(1, Math.max(0, fadeOutElapsedMs / fadeOutTotalMs));
+        fadeOutMult = (1 - tOut) * (1 - tOut);
+      }
+      const nextAlpha = effOpacity * fadeInMult * fadeOutMult;
+      visualState.alpha = nextAlpha;
+      return nextAlpha;
+    };
+
     const applyHolderPos = (moveT = 0) => {
       const geom = getGeom();
       dx = geom.dx;
@@ -665,19 +748,40 @@ export class CoriaWorkshopVfx {
         holder.y = geom.pStart.y;
       }
       holder.rotation = baseAngle + (effRot * Math.PI) / 180;
-      holder.alpha = effOpacity;
+      holder.alpha = computeEnvelopeAlpha();
     };
     applyHolderPos(0);
 
-    let destroyed = false;
-    let videoEl = null;
-    let videoBaseTex = null;
-    let videoTex = null;
-    let videoReady = false;
-    let sprite = null;
-    let graphics = null;
-    let choreo = null;
-    let elapsedSec = 0;
+    let handle = null;
+    const markReadyOnce = () => {
+      if (isReady || destroyed) return;
+      isReady = true;
+      if (typeof onReady === "function") {
+        try {
+          onReady(handle);
+        } catch (_e) {}
+      }
+    };
+
+    const fireNearEndOnce = () => {
+      if (nearEndFired || destroyed || fadingOut || isLoop) return;
+      nearEndFired = true;
+      if (typeof onNearEnd === "function") {
+        try {
+          onNearEnd(handle);
+        } catch (_e) {}
+      }
+    };
+
+    const fireCompleteOnce = () => {
+      if (completeFired || destroyed || fadingOut || isLoop) return;
+      completeFired = true;
+      if (typeof onComplete === "function") {
+        try {
+          onComplete(handle);
+        } catch (_e) {}
+      }
+    };
 
     const isChoreoImage = Boolean(
       config.mediaType === "image" &&
@@ -722,11 +826,11 @@ export class CoriaWorkshopVfx {
                       : mode === "abyssal-smash"
                         ? 0.92
                         : mode === "arcane-ward-activate"
-                          ? 0.92
+                          ? 0.96
                           : mode === "arcane-ward-loop"
-                            ? 3.2
+                            ? WARD_LOOP_DUR
                             : mode === "arcane-ward-break"
-                              ? 0.9
+                              ? 0.92
                               : channel === "trail"
                                 ? 0.85
                                 : 1.35;
@@ -790,6 +894,7 @@ export class CoriaWorkshopVfx {
         sprite.visible = true;
         if (videoEl.readyState >= 2) baseTex.update();
         syncLocalSpriteScale();
+        markReadyOnce();
       } catch (_err) {
         try {
           const fallbackTex = PIXI.Texture.from(videoEl);
@@ -798,6 +903,7 @@ export class CoriaWorkshopVfx {
           sprite.texture = fallbackTex;
           sprite.visible = true;
           syncLocalSpriteScale();
+          markReadyOnce();
         } catch (_e2) {}
       }
     };
@@ -821,12 +927,15 @@ export class CoriaWorkshopVfx {
       let swordGlowSp = null;
       let spectralHd = null;
       let shadowHandsRig = null;
+      let loopRefSp = null;
       const isDarkShadowFlame =
         mode === "dark-impact" || mode === "dark-explosion" || mode === "shadow-portal" || mode === "shadow-hands" || mode === "shadow-claw";
-      const mainSp = makeLayerSprite(tex, null, !isDarkShadowFlame);
+      const isArcaneWard =
+        mode === "arcane-ward-activate" || mode === "arcane-ward-loop" || mode === "arcane-ward-break";
+      const mainSp = makeLayerSprite(tex, null, !isDarkShadowFlame && !isArcaneWard);
       const echo1 = makeLayerSprite(
         tex,
-        mode === "horizontal-slash" || mode === "arcane-thrust" || mode === "vertical-slash"
+        mode === "horizontal-slash" || mode === "arcane-thrust" || mode === "vertical-slash" || isArcaneWard
           ? 0xf472b6
           : mode === "spectral-ray"
             ? 0x38bdf8
@@ -839,11 +948,24 @@ export class CoriaWorkshopVfx {
       const echo2 =
         mode === "horizontal-slash" || mode === "arcane-thrust" || mode === "vertical-slash"
           ? makeLayerSprite(tex, 0x9333ea)
-          : mode === "spectral-ray"
-            ? makeLayerSprite(tex, 0xfde047)
-            : isDarkShadowFlame
-              ? makeLayerSprite(tex, 0xc026d3)
-              : null;
+          : isArcaneWard
+            ? makeLayerSprite(tex, 0xa855f7)
+            : mode === "spectral-ray"
+              ? makeLayerSprite(tex, 0xfde047)
+              : isDarkShadowFlame
+                ? makeLayerSprite(tex, 0xc026d3)
+                : null;
+      if (
+        (mode === "arcane-ward-activate" || mode === "arcane-ward-break") &&
+        (config.secondaryMediaUrl || config.secondaryFoundryFallbackUrl)
+      ) {
+        const loopRefUrl = this.resolveMediaUrl(config.secondaryMediaUrl, config.secondaryFoundryFallbackUrl);
+        if (loopRefUrl) {
+          const loopRefTex = PIXI.Texture.from(loopRefUrl);
+          loopRefSp = makeLayerSprite(loopRefTex, null, false);
+          loopRefSp.alpha = 0;
+        }
+      }
       const fxG = new PIXI.Graphics();
       if (PIXI.BLEND_MODES?.ADD !== undefined) fxG.blendMode = PIXI.BLEND_MODES.ADD;
 
@@ -945,6 +1067,12 @@ export class CoriaWorkshopVfx {
         swordSp.anchor.set(0.5, 0.88);
         rig.addChild(swordGlowSp);
         rig.addChild(swordSp);
+      } else if (isArcaneWard) {
+        if (echo2) rig.addChild(echo2);
+        rig.addChild(mainSp);
+        if (loopRefSp) rig.addChild(loopRefSp);
+        rig.addChild(echo1);
+        rig.addChild(fxG);
       } else if (isDarkShadowFlame) {
         if (echo2) rig.addChild(echo2);
         rig.addChild(mainSp);
@@ -986,7 +1114,23 @@ export class CoriaWorkshopVfx {
           isPink: i % 2 === 0
         });
       }
-      choreo = { rig, mainSp, echo1, echo2, fxG, sparks, mode, trailWrap, trailMask, swordSp, swordGlowSp, spectralHd, shadowHandsRig };
+      choreo = {
+        rig,
+        mainSp,
+        loopRefSp,
+        echo1,
+        echo2,
+        fxG,
+        sparks,
+        mode,
+        isArcaneWard,
+        trailWrap,
+        trailMask,
+        swordSp,
+        swordGlowSp,
+        spectralHd,
+        shadowHandsRig
+      };
     } else if ((config.mediaType === "image" || config.mediaType === "video") && mediaUrl) {
       if (config.mediaType === "video") {
         sprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
@@ -1025,11 +1169,7 @@ export class CoriaWorkshopVfx {
       holder.addChild(graphics);
     }
 
-    let handle = null;
-    const stop = () => {
-      if (destroyed) return;
-      destroyed = true;
-      ticker.remove(onTick);
+    const detachLoopRegistration = () => {
       if (isLoop && loopGroupKey && handle) {
         const list = this._activeLoops.get(loopGroupKey);
         if (Array.isArray(list)) {
@@ -1038,6 +1178,14 @@ export class CoriaWorkshopVfx {
           else this._activeLoops.delete(loopGroupKey);
         }
       }
+    };
+
+    const destroyNow = () => {
+      if (destroyed) return;
+      destroyed = true;
+      fadingOut = false;
+      ticker.remove(onTick);
+      detachLoopRegistration();
       if (videoEl) {
         try {
           videoEl.pause();
@@ -1055,7 +1203,27 @@ export class CoriaWorkshopVfx {
       holder.filters = null;
       this._belowVfxHolders.delete(holder);
       if (holder.parent) holder.parent.removeChild(holder);
-      holder.destroy({ children: true });
+      if (!holder.destroyed) holder.destroy({ children: true });
+    };
+
+    const stop = ({ fadeOutMs = 0 } = {}) => {
+      if (destroyed) return;
+      detachLoopRegistration();
+      const reqFade = Math.max(0, Number(fadeOutMs || 0) || 0);
+      if (reqFade > 0) {
+        if (!fadingOut) {
+          fadingOut = true;
+          fadeOutTotalMs = reqFade;
+          fadeOutElapsedMs = 0;
+        } else {
+          const remaining = Math.max(0, fadeOutTotalMs - fadeOutElapsedMs);
+          if (reqFade < remaining) {
+            fadeOutTotalMs = fadeOutElapsedMs + reqFade;
+          }
+        }
+        return;
+      }
+      destroyNow();
     };
 
     const customTint = !gradingFilter && config.tint ? hexToPixiInt(config.tint, 0xffffff) : null;
@@ -1066,27 +1234,70 @@ export class CoriaWorkshopVfx {
     const coreColor = brightenHexInt(colorInt, 0.72);
     const darkColor = darkenHexInt(colorInt, 0.45);
 
+    const checkChoreoNearEnd = () => {
+      if (!isLoop && !fadingOut && safeNearEndLeadMs > 0) {
+        const remMs = ((baseDurationSec - elapsedSec) / effSpeed) * 1000;
+        if (remMs <= safeNearEndLeadMs) fireNearEndOnce();
+      }
+    };
+
     const onTick = (delta) => {
       if (destroyed) return;
-      if (followTargetLive && isLoop && targetTokenMissingFrames > 15) {
-        stop();
+      if (!canvas?.ready || holder.destroyed) {
+        destroyNow();
         return;
       }
+      if (followTargetLive && isLoop && !fadingOut && targetTokenMissingFrames > 15) {
+        destroyNow();
+        return;
+      }
+      const dtMs = (delta / 60) * 1000;
+      realElapsedMs += dtMs;
+      if (fadingOut) {
+        fadeOutElapsedMs += dtMs;
+        if (fadeOutElapsedMs >= fadeOutTotalMs) {
+          destroyNow();
+          return;
+        }
+      }
       elapsedSec += (delta / 60) * effSpeed;
+      visualState.elapsedSec = elapsedSec;
 
       if (choreo) {
         const normT = elapsedSec / baseDurationSec;
-        if (!isLoop && normT >= 1) {
-          stop();
+        if (!isLoop && !fadingOut && normT >= 1) {
+          fireNearEndOnce();
+          if (!destroyed && !fadingOut) {
+            fireCompleteOnce();
+            destroyNow();
+          }
           return;
         }
         const moveT = isLoop ? normT % 1 : Math.min(1, normT);
         applyHolderPos(moveT);
-        const { rig, mainSp, echo1, echo2, fxG, sparks, mode: cMode, trailMask, swordSp, swordGlowSp, spectralHd, shadowHandsRig } = choreo;
+        const {
+          rig,
+          mainSp,
+          loopRefSp,
+          echo1,
+          echo2,
+          fxG,
+          sparks,
+          mode: cMode,
+          isArcaneWard: isWardMode,
+          trailMask,
+          swordSp,
+          swordGlowSp,
+          spectralHd,
+          shadowHandsRig
+        } = choreo;
         const texW =
           mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 256 ? mainSp.texture.width : 1024;
         const p = isLoop ? normT % 1 : Math.min(1, Math.max(0, normT));
         fxG.clear();
+        if (!isWardMode) {
+          checkChoreoNearEnd();
+        }
 
         if (cMode === "horizontal-slash") {
           const slashDist = isStretch ? dist : 0;
@@ -1683,85 +1894,243 @@ export class CoriaWorkshopVfx {
         }
 
         if (cMode === "arcane-ward-activate") {
-          // Pure HD painted Arcane Ward materialization sprite -> lands smoothly on exact Loop Base diameter (148px)
+          // Continuous Arcane Ward materialization -> locks seamlessly into exact Loop Base diameter (148px), rotation velocity & alpha
           const targetPx = 148 * effScale;
           const baseScale = targetPx / texW;
           rig.x = 0;
           rig.y = 0;
-          const easeOut = 1 - Math.pow(1 - p, 3);
-          const settle = p < 0.72 ? 0.36 + 0.7 * (p / 0.72) : 1.06 - 0.06 * ((p - 0.72) / 0.28);
-          const alphaIn = p < 0.16 ? p / 0.16 : p > 0.88 ? 1 - 0.08 * ((p - 0.88) / 0.12) : 1;
 
-          mainSp.scale.set(baseScale * settle);
-          mainSp.rotation = (1 - easeOut) * -0.55;
-          mainSp.alpha = alphaIn;
+          const settleT = Math.min(1, p / 0.72);
+          const settleEase = 1 - Math.pow(1 - settleT, 3);
+          const fadeIn = Math.min(1, p / 0.16);
+          const lockDist = Math.abs(p - 0.66) / 0.16;
+          const lockPulse = lockDist < 1 ? Math.pow(Math.cos((lockDist * Math.PI) / 2), 2) : 0;
+          const tailMask = 1 - smoothstep(0.74, 0.92, p);
+          const echoTailMask = 1 - smoothstep(0.76, 0.96, p);
+          const scaleMult = 1.24 - 0.24 * settleEase + lockPulse * 0.038 * tailMask;
+
+          const coastSec = Math.max(0, elapsedSec - 0.72 * baseDurationSec);
+          const curRot = initRotVal - 0.52 * (1 - settleEase) + coastSec * WARD_OMEGA_MAIN;
+          const e1Rot = initE1Val + 0.64 * (1 - settleEase) + coastSec * WARD_OMEGA_E1;
+          const e2Rot = initE2Val - 0.38 * (1 - settleEase) + coastSec * WARD_OMEGA_E2;
+
+          mainSp.scale.set(baseScale * scaleMult);
+          mainSp.rotation = curRot;
           mainSp.tint = customTint || 0xffffff;
 
-          echo1.scale.set(baseScale * (0.28 + 0.82 * easeOut));
-          echo1.rotation = easeOut * 0.68;
-          echo1.alpha = Math.sin(p * Math.PI) * 0.45;
-          echo1.tint = customTint ? brightenHexInt(customTint, 0.22) : 0xe879f9;
+          if (loopRefSp) {
+            const loopTexW =
+              loopRefSp.texture?.baseTexture?.valid && loopRefSp.texture.width >= 256 ? loopRefSp.texture.width : 1024;
+            const loopBaseScale = targetPx / loopTexW;
+            const morphT = smoothstep(0.54, 0.94, p);
+            mainSp.alpha = (0.2 + 0.72 * fadeIn + lockPulse * 0.08) * (1 - morphT);
+            loopRefSp.scale.set(loopBaseScale * scaleMult);
+            loopRefSp.rotation = curRot;
+            loopRefSp.alpha = 0.92 * morphT;
+            loopRefSp.tint = customTint || 0xffffff;
+          } else {
+            mainSp.alpha = 0.2 + 0.72 * fadeIn + lockPulse * 0.08;
+          }
+
+          const cPink = customTint ? brightenHexInt(customTint, 0.22) : 0xf472b6;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.82) : 0xa855f7;
+
+          echo1.scale.set(baseScale * (1.025 * scaleMult + lockPulse * 0.04 * echoTailMask));
+          echo1.rotation = e1Rot;
+          echo1.alpha = fadeIn * (0.28 + lockPulse * 0.28 * echoTailMask);
+          echo1.tint = cPink;
 
           if (echo2) {
-            echo2.scale.set(baseScale * (0.55 + 0.55 * easeOut));
-            echo2.rotation = -easeOut * 0.42;
-            echo2.alpha = Math.sin(p * Math.PI) * 0.25;
-            echo2.tint = customTint || 0xa855f7;
+            echo2.scale.set(baseScale * (1.06 * scaleMult + lockPulse * 0.03 * echoTailMask));
+            echo2.rotation = e2Rot;
+            echo2.alpha = fadeIn * (0.24 + lockPulse * 0.20 * echoTailMask);
+            echo2.tint = cViolet;
           }
+
+          // Subtle perimeter runic lock halo & converging outer motes strictly on outer ring (r >= 58*effScale, 100% hollow center)
+          if (lockPulse > 0.01 && echoTailMask > 0.01) {
+            const haloR = Math.max(58, 66 + (1 - lockPulse) * 9) * effScale;
+            fxG.lineStyle(Math.max(1.2, 2.2 * effScale), cPink, lockPulse * 0.55 * echoTailMask);
+            fxG.drawCircle(0, 0, haloR);
+            fxG.lineStyle(0);
+          }
+          const moteCount = Math.min(10, sparks.length);
+          for (let i = 0; i < moteCount; i++) {
+            const s = sparks[i];
+            const orbitDir = s.isPink ? 1 : -1;
+            const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25) - (1 - settleEase) * orbitDir * 0.45;
+            const r = Math.max(58, 62 + s.f2 * 10 + (1 - settleEase) * (18 + s.f3 * 16)) * effScale;
+            const sa = fadeIn * (0.34 + lockPulse * 0.34 * echoTailMask) * (0.62 + 0.38 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
+            const sr = Math.max(1.1, (1.2 + s.f3 * 1.4) * effScale);
+            fxG.beginFill(s.isPink ? cPink : cViolet, sa);
+            fxG.drawCircle(Math.cos(a) * r, Math.sin(a) * r, sr);
+            fxG.endFill();
+          }
+
+          visualState.rotationRad = curRot;
+          visualState.echo1RotRad = e1Rot;
+          visualState.echo2RotRad = e2Rot;
+          visualState.scale = scaleMult;
+          checkChoreoNearEnd();
           return;
         }
 
         if (cMode === "arcane-ward-loop") {
-          // Pure HD painted Arcane Ward persistent loop (seamless 2*PI cycle, zero flicker on wrap)
+          // Continuous Arcane Ward persistent loop (monotonic rotation — zero wrap jump, 100% hollow center)
           const targetPx = 148 * effScale;
           const baseScale = targetPx / texW;
           rig.x = 0;
           rig.y = 0;
-          const angle = p * Math.PI * 2;
-          const breathe = 1 + 0.032 * Math.sin(angle);
-          const shimmer = 0.88 + 0.12 * Math.sin(angle * 2);
 
-          mainSp.scale.set(baseScale * breathe);
-          mainSp.rotation = angle * 0.12;
-          mainSp.alpha = shimmer;
+          const curRot = initRotVal + elapsedSec * WARD_OMEGA_MAIN;
+          const e1Rot = initE1Val + elapsedSec * WARD_OMEGA_E1;
+          const e2Rot = initE2Val + elapsedSec * WARD_OMEGA_E2;
+          const angle = p * Math.PI * 2;
+          const breath = 1 + 0.024 * Math.sin(angle);
+
+          mainSp.scale.set(baseScale * breath);
+          mainSp.rotation = curRot;
+          mainSp.alpha = 0.92;
           mainSp.tint = customTint || 0xffffff;
 
-          echo1.scale.set(baseScale * (1.03 - 0.025 * Math.sin(angle)));
-          echo1.rotation = -angle * 0.18;
-          echo1.alpha = 0.3 + 0.12 * Math.cos(angle);
-          echo1.tint = customTint ? brightenHexInt(customTint, 0.2) : 0xd946ef;
+          const cPink = customTint ? brightenHexInt(customTint, 0.22) : 0xf472b6;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.82) : 0xa855f7;
+
+          echo1.scale.set(baseScale * (1.025 + 0.02 * Math.sin(angle)));
+          echo1.rotation = e1Rot;
+          echo1.alpha = 0.28 + 0.07 * Math.sin(angle);
+          echo1.tint = cPink;
 
           if (echo2) {
-            echo2.alpha = 0;
+            echo2.scale.set(baseScale * (1.04 + 0.02 * Math.cos(angle)));
+            echo2.rotation = e2Rot;
+            echo2.alpha = 0.24 + 0.06 * Math.sin(angle);
+            echo2.tint = cViolet;
           }
+
+          // Gentle orbiting perimeter sparks strictly on outer ring (r = 62..72 * effScale, hollow center)
+          const moteCount = Math.min(10, sparks.length);
+          for (let i = 0; i < moteCount; i++) {
+            const s = sparks[i];
+            const orbitDir = s.isPink ? 1 : -1;
+            const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25);
+            const r = (62 + s.f2 * 10) * effScale;
+            const sa = 0.32 + 0.3 * (0.5 + 0.5 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
+            const sr = Math.max(1.1, (1.2 + s.f3 * 1.4) * effScale);
+            const sx = Math.cos(a) * r;
+            const sy = Math.sin(a) * r;
+            fxG.beginFill(s.isPink ? cPink : cViolet, sa);
+            fxG.drawCircle(sx, sy, sr);
+            fxG.endFill();
+            if (s.f2 > 0.6) {
+              fxG.beginFill(0xffffff, sa * 0.72);
+              fxG.drawCircle(sx, sy, sr * 0.42);
+              fxG.endFill();
+            }
+          }
+
+          visualState.rotationRad = curRot;
+          visualState.echo1RotRad = e1Rot;
+          visualState.echo2RotRad = e2Rot;
+          visualState.scale = breath;
           return;
         }
 
         if (cMode === "arcane-ward-break") {
-          // Pure HD painted Arcane Ward shatter & dissipation burst
-          const targetPx = 152 * effScale;
+          // Continuous Arcane Ward shatter: starts pixel-identical to Loop at p=0, flashes & fractures outward
+          const targetPx = 148 * effScale;
           const baseScale = targetPx / texW;
-          rig.x = 0;
-          rig.y = 0;
-          const burst = Math.pow(p, 0.44);
-          const fadeOut = p < 0.2 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.2) / 0.8), 1.38);
 
-          mainSp.scale.set(baseScale * (0.96 + 0.34 * burst));
-          mainSp.rotation = p * 0.42;
-          mainSp.alpha = fadeOut;
-          mainSp.tint = customTint || 0xffffff;
+          const inFlash = p < 0.14;
+          const flash = inFlash ? Math.sin((p / 0.14) * Math.PI) : Math.max(0, 1 - (p - 0.14) / 0.16) * 0.5;
+          const shP = inFlash ? 0 : Math.min(1, (p - 0.14) / 0.86);
+          const shEase = Math.pow(shP, 0.52);
+          const fade = inFlash ? 1 : Math.pow(Math.max(0, 1 - shP), 1.38);
 
-          echo1.scale.set(baseScale * (1.02 + 0.46 * burst));
-          echo1.rotation = -p * 0.65;
-          echo1.alpha = fadeOut * 0.56;
-          echo1.tint = customTint ? brightenHexInt(customTint, 0.28) : 0xf0abfc;
+          if (p < 0.15) {
+            const tremEnv = Math.sin((p / 0.15) * Math.PI);
+            const tremAmp = 3.2 * effScale * tremEnv;
+            rig.x = Math.sin(p * 190) * tremAmp;
+            rig.y = Math.cos(p * 230) * tremAmp;
+          } else {
+            rig.x = 0;
+            rig.y = 0;
+          }
+
+          const curRot = initRotVal + shEase * 0.34;
+          const e1Rot = initE1Val - shEase * 0.58;
+          const e2Rot = initE2Val + shEase * 0.72;
+
+          const cWhite = 0xffffff;
+          const cPink = customTint ? brightenHexInt(customTint, 0.25) : 0xf472b6;
+          const cViolet = customTint ? darkenHexInt(customTint, 0.82) : 0xa855f7;
+
+          if (loopRefSp) {
+            const loopTexW =
+              loopRefSp.texture?.baseTexture?.valid && loopRefSp.texture.width >= 256 ? loopRefSp.texture.width : 1024;
+            const loopBaseScale = targetPx / loopTexW;
+            const fractureT = smoothstep(0.06, 0.20, p);
+            loopRefSp.scale.set(loopBaseScale * (1.0 + 0.12 * shEase));
+            loopRefSp.rotation = curRot;
+            loopRefSp.alpha = (0.92 + flash * 0.08) * (1 - fractureT) * fade;
+            loopRefSp.tint = inFlash && flash > 0.45 ? cWhite : (customTint || 0xffffff);
+
+            mainSp.scale.set(baseScale * (1.0 + 0.44 * shEase));
+            mainSp.rotation = curRot;
+            mainSp.alpha = (0.92 + flash * 0.08) * fractureT * fade;
+            mainSp.tint = inFlash && flash > 0.55 ? cWhite : (customTint || 0xffffff);
+          } else {
+            mainSp.scale.set(baseScale * (1.0 + 0.44 * shEase));
+            mainSp.rotation = curRot;
+            mainSp.alpha = (0.92 + flash * 0.08) * fade;
+            mainSp.tint = inFlash && flash > 0.55 ? cWhite : (customTint || 0xffffff);
+          }
+
+          echo1.scale.set(baseScale * (1.025 + 0.52 * shEase));
+          echo1.rotation = e1Rot;
+          echo1.alpha = (0.28 + flash * 0.34) * fade;
+          echo1.tint = inFlash && flash > 0.5 ? cWhite : cPink;
 
           if (echo2) {
-            echo2.scale.set(baseScale * (0.9 + 0.58 * burst));
-            echo2.rotation = p * 0.85;
-            echo2.alpha = fadeOut * 0.32;
-            echo2.tint = customTint || 0x9333ea;
+            echo2.scale.set(baseScale * (1.04 + 0.62 * shEase));
+            echo2.rotation = e2Rot;
+            echo2.alpha = (0.24 + flash * 0.24) * fade;
+            echo2.tint = cViolet;
           }
+
+          // Outward shockwave ring & crystalline shards strictly radiating from outer ring (r >= 62*effScale, hollow center)
+          if (p > 0.08 && fade > 0.01) {
+            const ringP = Math.min(1, (p - 0.08) / 0.72);
+            const ringR = Math.max(62, 66 + Math.pow(ringP, 0.5) * 44) * effScale;
+            fxG.lineStyle(Math.max(1.2, 2.8 * effScale * (1 - ringP * 0.65)), cPink, (1 - ringP) * 0.72 * fade);
+            fxG.drawCircle(0, 0, ringR);
+            fxG.lineStyle(0);
+          }
+          const shardCount = Math.min(14, sparks.length);
+          for (let i = 0; i < shardCount; i++) {
+            const s = sparks[i];
+            const ang = s.f1 * Math.PI * 2 + shEase * (s.isPink ? 0.18 : -0.16);
+            const distR = Math.max(62, 62 + s.f2 * 10 + shEase * (26 + s.f3 * 36)) * effScale;
+            const sx = Math.cos(ang) * distR;
+            const sy = Math.sin(ang) * distR;
+            const len = Math.max(1.8, (3.0 + s.f3 * 3.8) * effScale * (1 - shP * 0.45));
+            const wid = len * 0.44;
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            fxG.beginFill(s.isPink ? cPink : cViolet, fade * 0.88);
+            fxG.moveTo(sx + ca * len, sy + sa * len);
+            fxG.lineTo(sx - sa * wid, sy + ca * wid);
+            fxG.lineTo(sx - ca * len * 0.75, sy - sa * len * 0.75);
+            fxG.lineTo(sx + sa * wid, sy - ca * wid);
+            fxG.closePath();
+            fxG.endFill();
+          }
+
+          visualState.rotationRad = curRot;
+          visualState.echo1RotRad = e1Rot;
+          visualState.echo2RotRad = e2Rot;
+          visualState.scale = 1.0 + 0.44 * shEase;
+          checkChoreoNearEnd();
           return;
         }
 
@@ -2253,13 +2622,29 @@ export class CoriaWorkshopVfx {
               : 0;
           applyHolderPos(moveT);
           syncLocalSpriteScale();
-          if (!isLoop && videoEl.ended) stop();
-          else if (!videoReady && elapsedSec > 12) stop();
+          if (!isLoop && !fadingOut && safeNearEndLeadMs > 0 && videoEl.duration > 0 && Number.isFinite(videoEl.duration)) {
+            const rate = Math.max(0.2, Number(videoEl.playbackRate || effSpeed) || effSpeed);
+            const remMs = ((videoEl.duration - videoEl.currentTime) / rate) * 1000;
+            if (remMs <= safeNearEndLeadMs) fireNearEndOnce();
+          }
+          if (!isLoop && !fadingOut && videoEl.ended) {
+            fireNearEndOnce();
+            if (!destroyed && !fadingOut) {
+              fireCompleteOnce();
+              destroyNow();
+            }
+          } else if (!videoReady && !fadingOut && elapsedSec > 12) {
+            destroyNow();
+          }
         } else {
           const imgDur = baseDurationSec * 1.4;
           const normT = elapsedSec / imgDur;
-          if (!isLoop && normT >= 1) {
-            stop();
+          if (!isLoop && !fadingOut && normT >= 1) {
+            fireNearEndOnce();
+            if (!destroyed && !fadingOut) {
+              fireCompleteOnce();
+              destroyNow();
+            }
             return;
           }
           const moveT = isLoop ? normT % 1 : Math.min(1, normT);
@@ -2269,6 +2654,9 @@ export class CoriaWorkshopVfx {
             const pulse = 0.96 + 0.04 * Math.sin(elapsedSec * 3.2);
             sprite.scale.x *= pulse;
             sprite.scale.y *= pulse;
+          } else if (!fadingOut && safeNearEndLeadMs > 0) {
+            const remMs = ((imgDur - elapsedSec) / effSpeed) * 1000;
+            if (remMs <= safeNearEndLeadMs) fireNearEndOnce();
           }
         }
         return;
@@ -2276,13 +2664,17 @@ export class CoriaWorkshopVfx {
 
       if (graphics) {
         const normT = elapsedSec / baseDurationSec;
-        if (!isLoop && normT >= 1) {
-          stop();
+        if (!isLoop && !fadingOut && normT >= 1) {
+          fireNearEndOnce();
+          if (!destroyed && !fadingOut) {
+            fireCompleteOnce();
+            destroyNow();
+          }
           return;
         }
-        const cycleT = isLoop ? normT % 1 : normT;
+        const cycleT = isLoop ? normT % 1 : Math.min(1, normT);
         applyHolderPos(cycleT);
-        const t = isLoop ? (normT * 0.65) % 1 : normT;
+        const t = isLoop ? (normT * 0.65) % 1 : Math.min(1, normT);
         this._drawProceduralFrame(
           graphics,
           isStretch ? "trail" : "area",
@@ -2295,7 +2687,22 @@ export class CoriaWorkshopVfx {
           darkColor,
           isLoop
         );
+        if (!isLoop && !fadingOut && safeNearEndLeadMs > 0) {
+          const remMs = ((baseDurationSec - elapsedSec) / effSpeed) * 1000;
+          if (remMs <= safeNearEndLeadMs) fireNearEndOnce();
+        }
       }
+    };
+
+    const getDurationMs = () => {
+      if (videoEl && videoEl.duration > 0 && Number.isFinite(videoEl.duration)) {
+        const rate = Math.max(0.2, Number(videoEl.playbackRate || effSpeed) || effSpeed);
+        return Math.round((videoEl.duration / rate) * 1000);
+      }
+      if (sprite && !videoEl) {
+        return Math.round(((baseDurationSec * 1.4) / effSpeed) * 1000);
+      }
+      return Math.round((baseDurationSec / effSpeed) * 1000);
     };
 
     ticker.add(onTick);
@@ -2306,7 +2713,10 @@ export class CoriaWorkshopVfx {
       targetActorId: targetActorId || "",
       targetTokenId: targetTokenId || "",
       itemSlug: itemSlug || "",
-      isPerTarget: Boolean(config.followTarget || config.applyToAffectedTokens)
+      isPerTarget: Boolean(config.followTarget || config.applyToAffectedTokens),
+      getVisualState: () => ({ ...visualState, isReady, destroyed }),
+      getDurationMs,
+      isFadingOut: () => fadingOut
     };
     if (isLoop && loopGroupKey) {
       const list = this._activeLoops.get(loopGroupKey) || [];
@@ -2314,6 +2724,27 @@ export class CoriaWorkshopVfx {
       this._activeLoops.set(loopGroupKey, list);
     }
     onTick(1);
+    if (!destroyed) {
+      if (choreo) {
+        const bt = choreo.mainSp?.texture?.baseTexture;
+        if (bt?.valid || typeof bt?.once !== "function") {
+          markReadyOnce();
+        } else {
+          bt.once("loaded", markReadyOnce);
+          bt.once("error", markReadyOnce);
+        }
+      } else if (sprite && !videoEl) {
+        const bt = sprite.texture?.baseTexture;
+        if (bt?.valid || typeof bt?.once !== "function") {
+          markReadyOnce();
+        } else {
+          bt.once("loaded", markReadyOnce);
+          bt.once("error", markReadyOnce);
+        }
+      } else if (graphics) {
+        markReadyOnce();
+      }
+    }
     return handle;
   }
 

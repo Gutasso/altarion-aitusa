@@ -159,11 +159,15 @@ export class VfxPlaybackAndLoopsMixin {
     }
   }
 
-  static stopLoopsByKey(loopGroupKey) {
+  static stopLoopsByKey(loopGroupKey, { fadeOutMs = 0 } = {}) {
     if (!loopGroupKey) return;
     const handles = this._activeLoops.get(loopGroupKey);
     if (handles) {
-      for (const h of Array.from(handles)) h.stop();
+      const reqFade = Math.max(0, Number(fadeOutMs || 0) || 0);
+      for (const h of Array.from(handles)) {
+        if (reqFade > 0) h.stop({ fadeOutMs: reqFade });
+        else h.stop();
+      }
       this._activeLoops.delete(loopGroupKey);
     }
     this._activeLoopPayloads.delete(loopGroupKey);
