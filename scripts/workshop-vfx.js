@@ -694,7 +694,10 @@ export class CoriaWorkshopVfx {
           "shadow-hands",
           "shadow-claw",
           "spectral-ray",
-          "abyssal-smash"
+          "abyssal-smash",
+          "arcane-ward-activate",
+          "arcane-ward-loop",
+          "arcane-ward-break"
         ].includes(mode)
     );
     const baseDurationSec =
@@ -718,9 +721,15 @@ export class CoriaWorkshopVfx {
                       ? 0.98
                       : mode === "abyssal-smash"
                         ? 0.92
-                        : channel === "trail"
-                          ? 0.85
-                          : 1.35;
+                        : mode === "arcane-ward-activate"
+                          ? 0.92
+                          : mode === "arcane-ward-loop"
+                            ? 3.2
+                            : mode === "arcane-ward-break"
+                              ? 0.9
+                              : channel === "trail"
+                                ? 0.85
+                                : 1.35;
 
     const syncLocalSpriteScale = () => {
       if (!sprite) return;
@@ -1669,6 +1678,89 @@ export class CoriaWorkshopVfx {
             echo2.rotation = p * 1.65;
             echo2.alpha = closeFade * 0.3;
             echo2.tint = cDeep;
+          }
+          return;
+        }
+
+        if (cMode === "arcane-ward-activate") {
+          // Pure HD painted Arcane Ward materialization sprite -> lands smoothly on exact Loop Base diameter (148px)
+          const targetPx = 148 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+          const easeOut = 1 - Math.pow(1 - p, 3);
+          const settle = p < 0.72 ? 0.36 + 0.7 * (p / 0.72) : 1.06 - 0.06 * ((p - 0.72) / 0.28);
+          const alphaIn = p < 0.16 ? p / 0.16 : p > 0.88 ? 1 - 0.08 * ((p - 0.88) / 0.12) : 1;
+
+          mainSp.scale.set(baseScale * settle);
+          mainSp.rotation = (1 - easeOut) * -0.55;
+          mainSp.alpha = alphaIn;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.scale.set(baseScale * (0.28 + 0.82 * easeOut));
+          echo1.rotation = easeOut * 0.68;
+          echo1.alpha = Math.sin(p * Math.PI) * 0.45;
+          echo1.tint = customTint ? brightenHexInt(customTint, 0.22) : 0xe879f9;
+
+          if (echo2) {
+            echo2.scale.set(baseScale * (0.55 + 0.55 * easeOut));
+            echo2.rotation = -easeOut * 0.42;
+            echo2.alpha = Math.sin(p * Math.PI) * 0.25;
+            echo2.tint = customTint || 0xa855f7;
+          }
+          return;
+        }
+
+        if (cMode === "arcane-ward-loop") {
+          // Pure HD painted Arcane Ward persistent loop (seamless 2*PI cycle, zero flicker on wrap)
+          const targetPx = 148 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+          const angle = p * Math.PI * 2;
+          const breathe = 1 + 0.032 * Math.sin(angle);
+          const shimmer = 0.88 + 0.12 * Math.sin(angle * 2);
+
+          mainSp.scale.set(baseScale * breathe);
+          mainSp.rotation = angle * 0.12;
+          mainSp.alpha = shimmer;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.scale.set(baseScale * (1.03 - 0.025 * Math.sin(angle)));
+          echo1.rotation = -angle * 0.18;
+          echo1.alpha = 0.3 + 0.12 * Math.cos(angle);
+          echo1.tint = customTint ? brightenHexInt(customTint, 0.2) : 0xd946ef;
+
+          if (echo2) {
+            echo2.alpha = 0;
+          }
+          return;
+        }
+
+        if (cMode === "arcane-ward-break") {
+          // Pure HD painted Arcane Ward shatter & dissipation burst
+          const targetPx = 152 * effScale;
+          const baseScale = targetPx / texW;
+          rig.x = 0;
+          rig.y = 0;
+          const burst = Math.pow(p, 0.44);
+          const fadeOut = p < 0.2 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.2) / 0.8), 1.38);
+
+          mainSp.scale.set(baseScale * (0.96 + 0.34 * burst));
+          mainSp.rotation = p * 0.42;
+          mainSp.alpha = fadeOut;
+          mainSp.tint = customTint || 0xffffff;
+
+          echo1.scale.set(baseScale * (1.02 + 0.46 * burst));
+          echo1.rotation = -p * 0.65;
+          echo1.alpha = fadeOut * 0.56;
+          echo1.tint = customTint ? brightenHexInt(customTint, 0.28) : 0xf0abfc;
+
+          if (echo2) {
+            echo2.scale.set(baseScale * (0.9 + 0.58 * burst));
+            echo2.rotation = p * 0.85;
+            echo2.alpha = fadeOut * 0.32;
+            echo2.tint = customTint || 0x9333ea;
           }
           return;
         }

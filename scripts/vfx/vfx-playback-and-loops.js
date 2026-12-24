@@ -3,6 +3,7 @@
  */
 
 import { isIgnoredBackupActor } from "../sync-guard.js";
+import { ArcaneWardVfxController } from "./arcane-ward-vfx.js";
 import {
   MODULE_ID,
   SOCKET_NAME,
@@ -1898,6 +1899,7 @@ export class VfxPlaybackAndLoopsMixin {
       this._hydrateCacheFromLocalStorage();
       setTimeout(() => this.refreshCache({ notify: false }), 3500);
       setTimeout(() => this.syncAllSummonTokens(), 600);
+      setTimeout(() => ArcaneWardVfxController.syncAllSceneTokens(this), 750);
 
       // Listen for multi-client VFX broadcast on existing module socket
       if (game.socket) {
@@ -1921,6 +1923,8 @@ export class VfxPlaybackAndLoopsMixin {
         });
       }
     });
+
+    ArcaneWardVfxController.registerHooks(this);
 
     Hooks.on("canvasReady", () => {
       this._summonLayer = null;

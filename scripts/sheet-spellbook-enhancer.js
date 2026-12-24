@@ -11,9 +11,32 @@ import { isIgnoredBackupActor } from "./sync-guard.js";
 
 const MODULE_ID = "altarion-aitusa";
 const SCALE_SETTING = "spellbookScale";
-const SCALE_MIN = 0.7;
-const SCALE_MAX = 1.5;
-const SCALE_STEP = 0.1;
+const HEADER_SCALE_SETTING = "spellbookHeaderScale";
+
+export const SPELLBOOK_SCALE_MIN = 0.7;
+export const SPELLBOOK_SCALE_MAX = 1.5;
+export const SPELLBOOK_SCALE_STEP = 0.1;
+export const SPELLBOOK_HEADER_BASE_MULTIPLIER = 1.2;
+
+const SCALE_MIN = SPELLBOOK_SCALE_MIN;
+const SCALE_MAX = SPELLBOOK_SCALE_MAX;
+const SCALE_STEP = SPELLBOOK_SCALE_STEP;
+
+export function clampSpellbookScale(value, fallback = 1.0) {
+  if (value === null || value === undefined || value === "") {
+    return Math.round(Math.min(SPELLBOOK_SCALE_MAX, Math.max(SPELLBOOK_SCALE_MIN, fallback)) * 100) / 100;
+  }
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return Math.round(Math.min(SPELLBOOK_SCALE_MAX, Math.max(SPELLBOOK_SCALE_MIN, fallback)) * 100) / 100;
+  }
+  return Math.round(Math.min(SPELLBOOK_SCALE_MAX, Math.max(SPELLBOOK_SCALE_MIN, numeric)) * 100) / 100;
+}
+
+export function computeEffectiveHeaderScale(headerScale = 1.0) {
+  const clamped = clampSpellbookScale(headerScale, 1.0);
+  return Math.round(SPELLBOOK_HEADER_BASE_MULTIPLIER * clamped * 1000) / 1000;
+}
 
 /** Official 5e PHB Flexible Casting table: Creating Spell Slots (1st–5th level only). */
 export const SORCERY_POINTS_SLOT_COSTS = Object.freeze({
@@ -467,6 +490,8 @@ function resolveColorConfig(actor, colorKey, defaultCfg) {
 
 export class CoriaSheetEnhancer {
   static _initialized = false;
+  static _expandedScalePanels = new Set();
+  static _globalScaleEscapeBound = false;
 
   static init() {
     if (this._initialized) return;
@@ -496,7 +521,8 @@ export class CoriaSheetEnhancer {
     for (const hookName of ["renderTidy5eCharacterSheet", "renderActorSheetV2", "tidy5e-sheet.selectTab"]) {
       Hooks.on(hookName, (sheet, html) => {
         const actor = sheet?.actor || sheet?.document;
-        if (!actor || actor.type !== "character") return;
+        if (!actor || isIgnoredBackupActor(actor)) return;
+        if (actor.type !== "character") return;
         const charKey = CoriaHeaderColorManager.getCharacterKey(actor);
         if (charKey !== "other") return; // Campaign PCs run via main.js / OtherPlayersBase.js guarded observers
         const rootEl = html instanceof HTMLElement ? html : html?.[0] || sheet?.element;
@@ -511,52 +537,124 @@ export class CoriaSheetEnhancer {
   }
 
   /* -------------------------------------------------------------------------- */
-  /*  Spellbook Scale Persistence                                               */
+  /*  Spellbook Scale Persistence (Spells & Header — Independent per User)      */
   /* -------------------------------------------------------------------------- */
 
+  static _getLocalStorage() {
+    try {
+      return globalThis.window?.localStorage || globalThis.localStorage || null;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  static _getCurrentUserId() {
+    return String(globalThis.game?.user?.id || "anon");
+  }
+
   static _getScaleStorageKey() {
-    const userId = globalThis.game?.user?.id || "anon";
-    return `coria_spellbook_scale_v1:${userId}`;
+    return `coria_spellbook_scale_v1:${this._getCurrentUserId()}`;
+  }
+
+  static _getHeaderScaleStorageKey() {
+    return `coria_spellbook_header_scale_v1:${this._getCurrentUserId()}`;
+  }
+
+  static _readPersistedScale({ storageKey, ownerKey, settingKey }) {
+    const userId = this._getCurrentUserId();
+    const storage = this._getLocalStorage();
+    let val = null;
+
+    try {
+      const raw = storage?.getItem?.(storageKey);
+      if (raw !== null && raw !== undefined && raw !== "") {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0) val = parsed;
+      }
+    } catch (_e) {
+      // ignore
+    }
+
+    if (val === null) {
+      let settingsOwner = null;
+      try {
+        settingsOwner = storage?.getItem?.(ownerKey) || null;
+      } catch (_e) {
+        // ignore
+      }
+      if (!settingsOwner || settingsOwner === userId) {
+        try {
+          if (globalThis.game?.settings?.settings?.has(`${MODULE_ID}.${settingKey}`)) {
+            const sVal = Number(globalThis.game.settings.get(MODULE_ID, settingKey));
+            if (Number.isFinite(sVal) && sVal > 0) val = sVal;
+          }
+        } catch (_e) {
+          // ignore
+        }
+      }
+    }
+
+    return clampSpellbookScale(val, 1.0);
+  }
+
+  static _writePersistedScale({ storageKey, ownerKey, settingKey, nextScale }) {
+    const clamped = clampSpellbookScale(nextScale, 1.0);
+    const userId = this._getCurrentUserId();
+    const storage = this._getLocalStorage();
+
+    try {
+      storage?.setItem?.(storageKey, String(clamped));
+      storage?.setItem?.(ownerKey, userId);
+    } catch (_e) {
+      // ignore
+    }
+
+    try {
+      if (
+        globalThis.game?.settings?.settings?.has(`${MODULE_ID}.${settingKey}`) &&
+        typeof globalThis.game.settings.set === "function"
+      ) {
+        globalThis.game.settings.set(MODULE_ID, settingKey, clamped)?.catch?.(() => {});
+      }
+    } catch (_e) {
+      // ignore
+    }
+
+    return clamped;
   }
 
   static getSpellbookScale() {
-    let val = null;
-    try {
-      const raw = globalThis.window?.localStorage?.getItem(this._getScaleStorageKey());
-      if (raw !== null && raw !== undefined && raw !== "") {
-        const parsed = Number(raw);
-        if (Number.isFinite(parsed)) val = parsed;
-      }
-    } catch (_e) {
-      // ignore
-    }
-    try {
-      if (globalThis.game?.settings?.settings?.has(`${MODULE_ID}.${SCALE_SETTING}`)) {
-        const sVal = Number(globalThis.game.settings.get(MODULE_ID, SCALE_SETTING));
-        if (Number.isFinite(sVal) && sVal > 0 && val === null) val = sVal;
-      }
-    } catch (_e) {
-      // ignore
-    }
-    const clamped = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, val ?? 1.0)) * 100) / 100;
-    return clamped;
+    return this._readPersistedScale({
+      storageKey: this._getScaleStorageKey(),
+      ownerKey: "coria_spellbook_scale_owner_v1",
+      settingKey: SCALE_SETTING
+    });
   }
 
   static setSpellbookScale(nextScale) {
-    const clamped = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, Number(nextScale) || 1.0)) * 100) / 100;
-    try {
-      globalThis.window?.localStorage?.setItem(this._getScaleStorageKey(), String(clamped));
-    } catch (_e) {
-      // ignore
-    }
-    try {
-      if (globalThis.game?.settings?.settings?.has(`${MODULE_ID}.${SCALE_SETTING}`)) {
-        globalThis.game.settings.set(MODULE_ID, SCALE_SETTING, clamped).catch?.(() => {});
-      }
-    } catch (_e) {
-      // ignore
-    }
-    return clamped;
+    return this._writePersistedScale({
+      storageKey: this._getScaleStorageKey(),
+      ownerKey: "coria_spellbook_scale_owner_v1",
+      settingKey: SCALE_SETTING,
+      nextScale
+    });
+  }
+
+  static getSpellbookHeaderScale() {
+    return this._readPersistedScale({
+      storageKey: this._getHeaderScaleStorageKey(),
+      ownerKey: "coria_spellbook_header_scale_owner_v1",
+      settingKey: HEADER_SCALE_SETTING
+    });
+  }
+
+  static setSpellbookHeaderScale(nextScale) {
+    return this._writePersistedScale({
+      storageKey: this._getHeaderScaleStorageKey(),
+      ownerKey: "coria_spellbook_header_scale_owner_v1",
+      settingKey: HEADER_SCALE_SETTING,
+      nextScale
+    });
   }
 
   /* -------------------------------------------------------------------------- */
@@ -751,7 +849,7 @@ export class CoriaSheetEnhancer {
     if (!activity || usageConfig?._coriaInnateChoiceResolved) return;
     const item = activity.item;
     const actor = item?.actor;
-    if (!item || !actor || item.type !== "spell") return;
+    if (!item || !actor || isIgnoredBackupActor(actor) || item.type !== "spell") return;
     if (!actor.isOwner && !globalThis.game?.user?.isGM) return;
 
     const spellLevel = Number(item.system?.level ?? 0);
@@ -1212,7 +1310,8 @@ export class CoriaSheetEnhancer {
   /* -------------------------------------------------------------------------- */
 
   static onPrepareTidySheetContext(actor, app, context) {
-    if (!actor || actor.type !== "character" || !context) return;
+    if (!actor || isIgnoredBackupActor(actor)) return;
+    if (actor.type !== "character" || !context) return;
 
     // A. Rework Spellbook sections: ONLY Cantrip + 1st..9th level, NO slot trackers in headers
     if (Array.isArray(context.spellbook)) {
@@ -2245,7 +2344,8 @@ export class CoriaSheetEnhancer {
   /* -------------------------------------------------------------------------- */
 
   static decorateSheet(actor, rootEl) {
-    if (!actor || !rootEl) return;
+    if (!actor || isIgnoredBackupActor(actor)) return;
+    if (!rootEl) return;
     CoriaHeaderColorManager.applyClassCssVarsToElement(actor, rootEl);
     this.decorateSpellbookTab(actor, rootEl);
     this.decorateFeaturesTab(actor, rootEl);
@@ -2261,6 +2361,8 @@ export class CoriaSheetEnhancer {
   }
 
   static decorateSpellbookTab(actor, rootEl) {
+    if (!actor || isIgnoredBackupActor(actor)) return;
+    if (!rootEl) return;
     const spellbookTab = this._findTabRoot(rootEl, "spellbook");
     if (!spellbookTab) return;
 
@@ -2287,8 +2389,8 @@ export class CoriaSheetEnhancer {
     // 3. Inject Parva's "Conversor de Sorcery Points" button next to "Importar Magias"
     this.ensureParvaSorceryButton(actor, toolbar);
 
-    // 4. Inject Spellbook Scale (+/-) controls in toolbar & apply CSS scale variable
-    this.ensureSpellbookScaleControls(spellbookTab, toolbar);
+    // 4. Inject expandable Spellbook Scale controls (Spells + Header) in toolbar & apply CSS scale variables
+    this.ensureSpellbookScaleControls(spellbookTab, toolbar, actor);
 
     // 5. Decorate Innate Spellcasting tags & editable row highlights across ALL spells
     this.decorateInnateSpellRows(actor, spellbookTab);
@@ -2428,62 +2530,362 @@ export class CoriaSheetEnhancer {
     }
   }
 
-  static ensureSpellbookScaleControls(spellbookTab, toolbar) {
-    const currentScale = this.getSpellbookScale();
-    const pct = Math.round(currentScale * 100);
-    spellbookTab.classList.add("coria-sb-scaled");
-    if (spellbookTab.style.getPropertyValue("--coria-sb-scale") !== String(currentScale)) {
-      spellbookTab.style.setProperty("--coria-sb-scale", String(currentScale));
+  static _getScalePanelKey(actor) {
+    return String(actor?.id || "default");
+  }
+
+  static _ensureGlobalScaleEscapeHandler() {
+    if (this._globalScaleEscapeBound) return;
+    if (typeof globalThis.document?.addEventListener !== "function") return;
+    this._globalScaleEscapeBound = true;
+    globalThis.document.addEventListener("keydown", (ev) => {
+      if (ev?.key !== "Escape") return;
+      const openPanels = Array.from(globalThis.document.querySelectorAll?.(".coria-sb-scale-panel") || []).filter(
+        p => p && !p.hidden
+      );
+      if (openPanels.length === 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      for (const panel of openPanels) {
+        const key = panel.getAttribute("data-scale-panel-key") || "default";
+        this._expandedScalePanels.delete(key);
+        const tab = panel.closest?.(".coria-sb-scaled") || panel.parentElement;
+        this._syncScalePanelVisibility(tab, key);
+      }
+    });
+  }
+
+  static _formatScaleBadgeText(spellsScale, headerScale) {
+    const spellsPct = Math.round(spellsScale * 100);
+    const headerPct = Math.round(headerScale * 100);
+    const spellsCustom = spellsPct !== 100;
+    const headerCustom = headerPct !== 100;
+    if (!spellsCustom && !headerCustom) return "";
+    if (spellsCustom && headerCustom) return `${spellsPct}% / ${headerPct}%`;
+    if (spellsCustom) return `M ${spellsPct}%`;
+    return `C ${headerPct}%`;
+  }
+
+  static _syncScalePanelVisibility(spellbookTab, panelKey) {
+    if (!spellbookTab) return;
+    const isExpanded = this._expandedScalePanels.has(panelKey);
+    const toggleBtn = spellbookTab.querySelector(".coria-sb-scale-toggle-btn");
+    const panel = spellbookTab.querySelector(".coria-sb-scale-panel");
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+      toggleBtn.classList.toggle("is-open", isExpanded);
+    }
+    if (panel) {
+      panel.hidden = !isExpanded;
+      panel.classList.toggle("is-open", isExpanded);
+    }
+  }
+
+  static _syncScaleWidgetsInTab(spellbookTab, spellsScale, headerScale) {
+    if (!spellbookTab) return;
+    const spellsPct = Math.round(spellsScale * 100);
+    const headerPct = Math.round(headerScale * 100);
+    const anyCustom = spellsPct !== 100 || headerPct !== 100;
+
+    const toggleBtn = spellbookTab.querySelector(".coria-sb-scale-toggle-btn");
+    if (toggleBtn) {
+      toggleBtn.classList.toggle("has-custom-scale", anyCustom);
+      toggleBtn.title = `Escala das Magias: ${spellsPct}% | Escala do Cabeçalho: ${headerPct}% (Base +20%) — Clique para expandir ou recolher`;
+      const badge = toggleBtn.querySelector(".coria-sb-scale-badge");
+      if (badge) {
+        const badgeText = this._formatScaleBadgeText(spellsScale, headerScale);
+        badge.hidden = !badgeText;
+        if (badge.textContent !== badgeText) badge.textContent = badgeText;
+      }
     }
 
+    const panel = spellbookTab.querySelector(".coria-sb-scale-panel");
+    if (!panel) return;
+
+    const resetAllBtn = panel.querySelector(".coria-sb-scale-reset-all-btn");
+    if (resetAllBtn) resetAllBtn.disabled = !anyCustom;
+
+    const syncRow = (target, value, pct) => {
+      const row = panel.querySelector(`.coria-sb-scale-row[data-scale-target="${target}"]`);
+      if (!row) return;
+      const slider = row.querySelector(".coria-sb-scale-slider");
+      if (slider && String(slider.value) !== String(pct)) slider.value = String(pct);
+      const valBtn = row.querySelector(".coria-sb-scale-val");
+      if (valBtn) {
+        if (valBtn.textContent !== `${pct}%`) valBtn.textContent = `${pct}%`;
+        valBtn.classList.toggle("is-modified", pct !== 100);
+      }
+      const minusBtn = row.querySelector('.coria-sb-scale-btn[data-delta="-1"]');
+      const plusBtn = row.querySelector('.coria-sb-scale-btn[data-delta="1"]');
+      if (minusBtn) minusBtn.disabled = value <= SCALE_MIN + 0.001;
+      if (plusBtn) plusBtn.disabled = value >= SCALE_MAX - 0.001;
+    };
+
+    syncRow("spells", spellsScale, spellsPct);
+    syncRow("header", headerScale, headerPct);
+  }
+
+  static _collectOpenSpellbookTabs(primaryTab) {
+    const tabs = new Set();
+    if (primaryTab) tabs.add(primaryTab);
+    try {
+      for (const el of globalThis.document?.querySelectorAll?.(".coria-sb-scaled") || []) {
+        if (el) tabs.add(el);
+      }
+    } catch (_e) {
+      // ignore
+    }
+    return Array.from(tabs);
+  }
+
+  static _applySpellsScaleAcrossSheets(primaryTab, nextScale) {
+    const saved = this.setSpellbookScale(nextScale);
+    const currentHeader = this.getSpellbookHeaderScale();
+    for (const tab of this._collectOpenSpellbookTabs(primaryTab)) {
+      tab.style.setProperty("--coria-sb-scale", String(saved));
+      this._syncScaleWidgetsInTab(tab, saved, currentHeader);
+    }
+    return saved;
+  }
+
+  static _applyHeaderScaleAcrossSheets(primaryTab, nextScale) {
+    const saved = this.setSpellbookHeaderScale(nextScale);
+    const eff = computeEffectiveHeaderScale(saved);
+    const currentSpells = this.getSpellbookScale();
+    for (const tab of this._collectOpenSpellbookTabs(primaryTab)) {
+      tab.style.setProperty("--coria-sb-header-scale", String(saved));
+      tab.style.setProperty("--coria-sb-header-eff-scale", String(eff));
+      this._syncScaleWidgetsInTab(tab, currentSpells, saved);
+    }
+    return saved;
+  }
+
+  static ensureSpellbookScaleControls(spellbookTab, toolbar, actor = null) {
+    if (!spellbookTab || !toolbar) return;
+    if (actor && isIgnoredBackupActor(actor)) return;
+
+    this._ensureGlobalScaleEscapeHandler();
+
+    const panelKey = this._getScalePanelKey(actor);
+    const currentSpellsScale = this.getSpellbookScale();
+    const currentHeaderScale = this.getSpellbookHeaderScale();
+    const currentHeaderEffScale = computeEffectiveHeaderScale(currentHeaderScale);
+    const spellsPct = Math.round(currentSpellsScale * 100);
+    const headerPct = Math.round(currentHeaderScale * 100);
+
+    spellbookTab.classList.add("coria-sb-scaled");
+    if (spellbookTab.style.getPropertyValue("--coria-sb-scale") !== String(currentSpellsScale)) {
+      spellbookTab.style.setProperty("--coria-sb-scale", String(currentSpellsScale));
+    }
+    if (spellbookTab.style.getPropertyValue("--coria-sb-header-scale") !== String(currentHeaderScale)) {
+      spellbookTab.style.setProperty("--coria-sb-header-scale", String(currentHeaderScale));
+    }
+    if (spellbookTab.style.getPropertyValue("--coria-sb-header-eff-scale") !== String(currentHeaderEffScale)) {
+      spellbookTab.style.setProperty("--coria-sb-header-eff-scale", String(currentHeaderEffScale));
+    }
+
+    const getLivePanelKey = () =>
+      spellbookTab.querySelector(".coria-sb-scale-panel")?.getAttribute("data-scale-panel-key") ||
+      spellbookTab.querySelector(".coria-sb-scale-controls")?.getAttribute("data-scale-panel-key") ||
+      panelKey;
+
+    const closePanel = ({ restoreFocus = false } = {}) => {
+      const key = getLivePanelKey();
+      if (!this._expandedScalePanels.has(key)) return;
+      this._expandedScalePanels.delete(key);
+      this._syncScalePanelVisibility(spellbookTab, key);
+      if (restoreFocus) {
+        spellbookTab.querySelector(".coria-sb-scale-toggle-btn")?.focus?.();
+      }
+    };
+
+    const togglePanel = () => {
+      const key = getLivePanelKey();
+      if (this._expandedScalePanels.has(key)) {
+        this._expandedScalePanels.delete(key);
+      } else {
+        this._expandedScalePanels.add(key);
+      }
+      this._syncScalePanelVisibility(spellbookTab, key);
+    };
+
+    // 1. Toolbar wrapper (.coria-sb-scale-controls) with clickable "Escala" toggle button
     let ctrl = toolbar.querySelector(".coria-sb-scale-controls");
-    if (!ctrl) {
-      ctrl = document.createElement("div");
-      ctrl.className = "coria-sb-scale-controls";
+    if (!ctrl || !ctrl.querySelector(".coria-sb-scale-toggle-btn")) {
+      if (!ctrl) {
+        ctrl = document.createElement("div");
+        ctrl.className = "coria-sb-scale-controls";
+      }
+      ctrl.setAttribute("data-scale-panel-key", panelKey);
       ctrl.innerHTML = `
-        <span class="coria-sb-scale-label">Escala:</span>
-        <button type="button" class="coria-sb-scale-btn" data-delta="-1" title="Diminuir escala das magias">−</button>
-        <button type="button" class="coria-sb-scale-val" title="Clique para restaurar 100%">${pct}%</button>
-        <button type="button" class="coria-sb-scale-btn" data-delta="1" title="Aumentar escala das magias">+</button>
+        <button type="button"
+                class="coria-sb-scale-toggle-btn"
+                data-coria-color-key="coria-btn-spellbook-scale"
+                data-coria-color-label="Botão Escala"
+                aria-expanded="false"
+                aria-haspopup="true"
+                title="Ajustar escala das magias e do cabeçalho do Spellbook">
+          <i class="fas fa-sliders-h coria-sb-scale-icon" aria-hidden="true"></i>
+          <span class="coria-sb-scale-btn-label">Escala</span>
+          <span class="coria-sb-scale-badge" hidden></span>
+          <i class="fas fa-chevron-down coria-sb-scale-caret" aria-hidden="true"></i>
+        </button>
       `;
 
-      const applyScale = (next) => {
-        const saved = this.setSpellbookScale(next);
-        const nextPct = Math.round(saved * 100);
-        spellbookTab.style.setProperty("--coria-sb-scale", String(saved));
-        const valEl = ctrl.querySelector(".coria-sb-scale-val");
-        if (valEl) valEl.textContent = `${nextPct}%`;
-        const minusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="-1"]');
-        const plusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="1"]');
-        if (minusBtn) minusBtn.disabled = saved <= SCALE_MIN + 0.001;
-        if (plusBtn) plusBtn.disabled = saved >= SCALE_MAX - 0.001;
-      };
-
-      for (const b of ctrl.querySelectorAll(".coria-sb-scale-btn")) {
-        b.addEventListener("click", (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          const dir = Number(b.getAttribute("data-delta") || 0);
-          applyScale(this.getSpellbookScale() + dir * SCALE_STEP);
-        });
-      }
-      ctrl.querySelector(".coria-sb-scale-val")?.addEventListener("click", (ev) => {
+      const toggleBtn = ctrl.querySelector(".coria-sb-scale-toggle-btn");
+      toggleBtn?.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        applyScale(1.0);
+        togglePanel();
+      });
+      toggleBtn?.addEventListener("keydown", (ev) => {
+        if (ev?.key === "Escape" && this._expandedScalePanels.has(getLivePanelKey())) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closePanel();
+        }
       });
 
       toolbar.appendChild(ctrl);
-    } else if (ctrl !== toolbar.lastElementChild) {
-      toolbar.appendChild(ctrl);
+    } else {
+      ctrl.setAttribute("data-scale-panel-key", panelKey);
+      if (ctrl !== toolbar.lastElementChild) {
+        toolbar.appendChild(ctrl);
+      }
     }
 
-    const valEl = ctrl.querySelector(".coria-sb-scale-val");
-    if (valEl && valEl.textContent !== `${pct}%`) valEl.textContent = `${pct}%`;
-    const minusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="-1"]');
-    const plusBtn = ctrl.querySelector('.coria-sb-scale-btn[data-delta="1"]');
-    if (minusBtn) minusBtn.disabled = currentScale <= SCALE_MIN + 0.001;
-    if (plusBtn) plusBtn.disabled = currentScale >= SCALE_MAX - 0.001;
+    // 2. Inline collapsible panel (.coria-sb-scale-panel) positioned right below .flinn-spellbook-toolbar
+    let panel = spellbookTab.querySelector(".coria-sb-scale-panel");
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.className = "coria-sb-scale-panel";
+      panel.setAttribute("role", "region");
+      panel.setAttribute("aria-label", "Controles de Escala do Spellbook");
+      panel.setAttribute("data-scale-panel-key", panelKey);
+      panel.hidden = true;
+      panel.innerHTML = `
+        <div class="coria-sb-scale-panel-header">
+          <span class="coria-sb-scale-panel-title">
+            <i class="fas fa-sliders-h" aria-hidden="true"></i>
+            <span>Ajuste de Escala</span>
+          </span>
+          <div class="coria-sb-scale-panel-header-actions">
+            <button type="button" class="coria-sb-scale-reset-all-btn" title="Restaurar ambas as escalas para 100%">
+              <i class="fas fa-undo" aria-hidden="true"></i> 100%
+            </button>
+            <button type="button" class="coria-sb-scale-close-btn" aria-label="Fechar painel de escala" title="Fechar (Esc)">✕</button>
+          </div>
+        </div>
+        <div class="coria-sb-scale-panel-body">
+          <div class="coria-sb-scale-row" data-scale-target="spells">
+            <div class="coria-sb-scale-row-info">
+              <span class="coria-sb-scale-row-label">
+                <i class="fas fa-sparkles" aria-hidden="true"></i> Escala das Magias
+              </span>
+              <span class="coria-sb-scale-row-hint">Lista de magias</span>
+            </div>
+            <div class="coria-sb-scale-row-controls">
+              <button type="button" class="coria-sb-scale-btn" data-scale-target="spells" data-delta="-1" aria-label="Diminuir escala das magias" title="Diminuir escala das magias (−10%)">−</button>
+              <input type="range" class="coria-sb-scale-slider" data-scale-target="spells" min="70" max="150" step="10" value="${spellsPct}" aria-label="Escala das Magias" />
+              <button type="button" class="coria-sb-scale-val" data-scale-target="spells" title="Clique para restaurar 100%">${spellsPct}%</button>
+              <button type="button" class="coria-sb-scale-btn" data-scale-target="spells" data-delta="1" aria-label="Aumentar escala das magias" title="Aumentar escala das magias (+10%)">+</button>
+            </div>
+          </div>
+
+          <div class="coria-sb-scale-row" data-scale-target="header">
+            <div class="coria-sb-scale-row-info">
+              <span class="coria-sb-scale-row-label">
+                <i class="fas fa-hat-wizard" aria-hidden="true"></i> Escala do Cabeçalho
+              </span>
+              <span class="coria-sb-scale-row-hint">Base +20%</span>
+            </div>
+            <div class="coria-sb-scale-row-controls">
+              <button type="button" class="coria-sb-scale-btn" data-scale-target="header" data-delta="-1" aria-label="Diminuir escala do cabeçalho" title="Diminuir escala do cabeçalho (−10%)">−</button>
+              <input type="range" class="coria-sb-scale-slider" data-scale-target="header" min="70" max="150" step="10" value="${headerPct}" aria-label="Escala do Cabeçalho" />
+              <button type="button" class="coria-sb-scale-val" data-scale-target="header" title="Clique para restaurar 100% (Base +20%)">${headerPct}%</button>
+              <button type="button" class="coria-sb-scale-btn" data-scale-target="header" data-delta="1" aria-label="Aumentar escala do cabeçalho" title="Aumentar escala do cabeçalho (+10%)">+</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const applyByTarget = (target, nextScale) => {
+        if (target === "header") {
+          this._applyHeaderScaleAcrossSheets(spellbookTab, nextScale);
+        } else {
+          this._applySpellsScaleAcrossSheets(spellbookTab, nextScale);
+        }
+      };
+
+      const stepByTarget = (target, dir) => {
+        const cur = target === "header" ? this.getSpellbookHeaderScale() : this.getSpellbookScale();
+        const next = Math.round((cur + dir * SCALE_STEP) * 10) / 10;
+        applyByTarget(target, next);
+      };
+
+      for (const btn of panel.querySelectorAll(".coria-sb-scale-btn")) {
+        btn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const target = btn.getAttribute("data-scale-target") || "spells";
+          const dir = Number(btn.getAttribute("data-delta") || 0);
+          if (!dir) return;
+          stepByTarget(target, dir);
+        });
+      }
+
+      for (const valBtn of panel.querySelectorAll(".coria-sb-scale-val")) {
+        valBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const target = valBtn.getAttribute("data-scale-target") || "spells";
+          applyByTarget(target, 1.0);
+        });
+      }
+
+      for (const slider of panel.querySelectorAll(".coria-sb-scale-slider")) {
+        const handleSlide = (ev) => {
+          ev?.stopPropagation?.();
+          const target = slider.getAttribute("data-scale-target") || "spells";
+          const next = Number(slider.value) / 100;
+          if (!Number.isFinite(next)) return;
+          applyByTarget(target, next);
+        };
+        slider.addEventListener("input", handleSlide);
+        slider.addEventListener("change", handleSlide);
+      }
+
+      panel.querySelector(".coria-sb-scale-reset-all-btn")?.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._applySpellsScaleAcrossSheets(spellbookTab, 1.0);
+        this._applyHeaderScaleAcrossSheets(spellbookTab, 1.0);
+      });
+
+      panel.querySelector(".coria-sb-scale-close-btn")?.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closePanel({ restoreFocus: true });
+      });
+
+      panel.addEventListener("keydown", (ev) => {
+        if (ev?.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closePanel({ restoreFocus: true });
+        }
+      });
+
+      toolbar.insertAdjacentElement("afterend", panel);
+    } else {
+      panel.setAttribute("data-scale-panel-key", panelKey);
+      if (toolbar.nextElementSibling !== panel) {
+        toolbar.insertAdjacentElement("afterend", panel);
+      }
+    }
+
+    this._syncScaleWidgetsInTab(spellbookTab, currentSpellsScale, currentHeaderScale);
+    this._syncScalePanelVisibility(spellbookTab, panelKey);
   }
 
   static decorateInnateSpellRows(actor, spellbookTab) {
@@ -2559,6 +2961,8 @@ export class CoriaSheetEnhancer {
   }
 
   static decorateFeaturesTab(actor, rootEl) {
+    if (!actor || isIgnoredBackupActor(actor)) return;
+    if (!rootEl) return;
     const featuresTab = this._findTabRoot(rootEl, "features");
     if (!featuresTab) return;
 

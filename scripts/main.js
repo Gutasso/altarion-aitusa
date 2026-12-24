@@ -424,6 +424,14 @@ Hooks.once("init", () => {
     default: 1.0
   });
 
+  game.settings.register("altarion-aitusa", "spellbookHeaderScale", {
+    name: "Spellbook Header Display Scale",
+    scope: "client",
+    config: false,
+    type: Number,
+    default: 1.0
+  });
+
   game.settings.register("altarion-aitusa", "worldSyncState", {
     name: "World Sync Fingerprint State",
     scope: "world",

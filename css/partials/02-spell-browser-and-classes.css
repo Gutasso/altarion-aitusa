@@ -254,10 +254,12 @@
   flex-wrap: wrap !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 10px !important;
-  padding: 2px 0 !important;
-  margin: 6px 0 8px 0 !important;
+  gap: calc(10px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  padding: calc(2px * var(--coria-sb-header-eff-scale, 1.2)) 0 !important;
+  margin: calc(6px * var(--coria-sb-header-eff-scale, 1.2)) 0 calc(8px * var(--coria-sb-header-eff-scale, 1.2)) 0 !important;
   width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
@@ -266,17 +268,23 @@
 .flinn-toggle-hide-unprepared-btn,
 .flinn-open-hidden-spells-btn,
 .coria-import-spells-btn {
-  flex: 0 0 auto !important;
+  flex: 0 1 auto !important;
   width: auto !important;
+  height: auto !important;
+  max-width: 100% !important;
+  min-height: calc(30px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  box-sizing: border-box !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 8px !important;
-  padding: 7px 16px !important;
-  border-radius: 7px !important;
-  font-size: 12.5px !important;
+  gap: calc(8px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  padding: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) calc(16px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  border-radius: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  font-size: calc(12.5px * var(--coria-sb-header-eff-scale, 1.2)) !important;
   font-weight: 700 !important;
   line-height: 1.2 !important;
+  white-space: normal !important;
+  text-align: center !important;
   cursor: pointer !important;
   outline: none !important;
   --color-shadow-primary: transparent;
