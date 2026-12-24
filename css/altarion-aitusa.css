@@ -1542,9 +1542,9 @@
   flex-wrap: wrap !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: calc(10px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  padding: calc(2px * var(--coria-sb-header-eff-scale, 1.2)) 0 !important;
-  margin: calc(6px * var(--coria-sb-header-eff-scale, 1.2)) 0 calc(8px * var(--coria-sb-header-eff-scale, 1.2)) 0 !important;
+  gap: calc(10px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  padding: calc(2px * var(--coria-sb-header-buttons-eff-scale, 1.2)) 0 !important;
+  margin: calc(6px * var(--coria-sb-header-buttons-eff-scale, 1.2)) 0 calc(8px * var(--coria-sb-header-buttons-eff-scale, 1.2)) 0 !important;
   width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
@@ -1560,15 +1560,15 @@
   width: auto !important;
   height: auto !important;
   max-width: 100% !important;
-  min-height: calc(30px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  min-height: calc(30px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
   box-sizing: border-box !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: calc(8px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  padding: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) calc(16px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  border-radius: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  font-size: calc(12.5px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  gap: calc(8px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  padding: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) calc(16px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  border-radius: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  font-size: calc(12.5px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
   font-weight: 700 !important;
   line-height: 1.2 !important;
   white-space: normal !important;
@@ -7745,15 +7745,33 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 /* ============================================================================
- * SPELLBOOK REWORK: Transparent Header Separators, Single-Row Slots Bar,
- * Scale Controls (+/-), Innate Spellcasting Tags, Parva Sorcery Points
- * & Features Tab Class/Race/Talento/Homebrew Highlights (Patch 261219)
+ * SHEET SECTION HEADERS & SPELLBOOK REWORK:
+ * Minimalist Transparent Section Separators (Spellbook, Inventory, Features, Effects — scoped to .coria-minimal-headers),
+ * Single-Row Slots Bar (--coria-sb-slots-eff-scale), Independent Toolbar Button Scaling (--coria-sb-header-buttons-eff-scale),
+ * Expandable 3-Axis Scale Panel, Innate Spellcasting Tags, Parva Sorcery Points
+ * & Features Tab Class/Race/Talento/Homebrew Highlights
  * ============================================================================ */
 
-/* 1. Transparent collapsible Spellbook level headers with thin stylish separator line */
-.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row,
-.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row {
+/* 1. Transparent collapsible section headers with thin stylish gradient separator line
+ *    Applied identically across Spellbook, Inventory, Features & Effects on non-backup sheets (.coria-minimal-headers).
+ *    Strictly preserves Tidy5e column flex/padding-inline/width alignment and `.hidden` responsive cells. */
+.tidy5e-sheet.quadrone.coria-minimal-headers :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.diminished,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+) {
   background: transparent !important;
+  background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
   border: none !important;
@@ -7769,8 +7787,21 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   --t5e-table-header-border-color: transparent;
 }
 
-.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row::after,
-.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row::after {
+.tidy5e-sheet.quadrone.coria-minimal-headers :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.diminished,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+)::after {
   content: "";
   position: absolute;
   left: 0;
@@ -7788,83 +7819,358 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   transition: opacity 0.16s ease, filter 0.16s ease;
 }
 
-.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row:hover::after,
-.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row:hover::after {
+.tidy5e-sheet.quadrone.coria-minimal-headers :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.diminished,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+):hover::after {
   filter: brightness(1.25);
 }
 
-/* Ensure crisp text & icons inside transparent headers on Light Tidy5e sheets */
-.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row,
-.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row {
-  color: #4c415c !important;
-  --t5e-theme-color-foreground: #2e243d;
-  --t5e-theme-color-foreground-diminished: #645875;
-  --t5e-theme-color-foreground-darker: #4c415c;
+/* Subtle softened divider on diminished sections (e.g. disabled/suppressed Effects) */
+.tidy5e-sheet.quadrone.coria-minimal-headers :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) .tidy-table-header-row.diminished::after {
+  opacity: 0.72;
 }
 
-.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row h3,
-.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row h3 {
+/* Light Tidy5e sheets: override Tidy5e's `.theme-dark` directly on `.tidy-table-header-row`
+ * so section titles and column labels stay dark and high-contrast on light paper backgrounds */
+.tidy5e-sheet.quadrone.coria-minimal-headers:not(.theme-dark) :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .tidy-table-header-row.diminished,
+  .inline-content-view .tidy-table-header-row
+) {
+  color: #4c415c !important;
+  --t5e-color-text-default: #2a2038;
+  --t5e-color-text-lighter: #564a68;
+  --t5e-color-text-lightest: #564a68;
+  --t5e-color-text-subtle: #564a68;
+  --t5e-color-icon-default: #564a68;
+  --t5e-color-icon-diminished: #6b5f7d;
+  --t5e-color-icon-subtle: #564a68;
+  --t5e-theme-color-foreground: #2a2038;
+  --t5e-theme-color-foreground-diminished: #564a68;
+  --t5e-theme-color-foreground-darker: #4c415c;
+  --color-text-primary: #2a2038;
+  --color-text-secondary: #564a68;
+}
+
+.tidy5e-sheet.quadrone.coria-minimal-headers:not(.theme-dark) :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+) :is(
+  .tidy-table-header-cell,
+  .tidy-table-header-cell span,
+  .tidy-table-header-cell i,
+  .expand-button,
+  .expand-button i,
+  button,
+  button i
+) {
+  color: #564a68 !important;
+}
+
+.tidy5e-sheet.quadrone.coria-minimal-headers:not(.theme-dark) :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+) :is(h3, .tidy-table-header-cell h3, .tidy-table-header-cell h3 span) {
   color: #2a2038 !important;
   font-weight: 800;
   letter-spacing: 0.35px;
 }
 
-.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell,
-.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell i,
-.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row .section-header-count,
-.tidy5e-sheet.quadrone:not(.theme-dark) [data-tab-contents-for="spellbook"] .tidy-table-header-row button,
-.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell,
-.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell i,
-.tidy5e-sheet.quadrone:not(.theme-dark) .tidy-tab.spellbook .tidy-table-header-row button {
+.tidy5e-sheet.quadrone.coria-minimal-headers:not(.theme-dark) :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+) :is(
+  .table-header-count,
+  .section-header-count,
+  .tidy-table-header-cell .table-header-count,
+  .tidy-table-header-cell .section-header-count
+) {
   color: #564a68 !important;
 }
 
-/* Ensure luminous crisp text & icons inside transparent headers on Dark Tidy5e sheets */
-.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row,
-.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row {
+.tidy5e-sheet.quadrone.coria-minimal-headers:not(.theme-dark) :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) .tidy-table-header-row.diminished :is(
+  .tidy-table-header-cell,
+  .tidy-table-header-cell span,
+  .tidy-table-header-cell i,
+  .expand-button,
+  .expand-button i,
+  button,
+  button i
+) {
+  color: #6b5f7d !important;
+}
+
+.tidy5e-sheet.quadrone.coria-minimal-headers:not(.theme-dark) :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) .tidy-table-header-row.diminished :is(h3, .tidy-table-header-cell h3, .tidy-table-header-cell h3 span) {
+  color: #4a3f5c !important;
+}
+
+.tidy5e-sheet.quadrone.coria-minimal-headers:not(.theme-dark) :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) .tidy-table-header-row.diminished :is(
+  .table-header-count,
+  .section-header-count,
+  .tidy-table-header-cell .table-header-count,
+  .tidy-table-header-cell .section-header-count
+) {
+  color: #6b5f7d !important;
+}
+
+/* Dark Tidy5e sheets: luminous crisp text & column indicators inside transparent headers */
+.tidy5e-sheet.quadrone.coria-minimal-headers.theme-dark :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .tidy-table-header-row.diminished,
+  .inline-content-view .tidy-table-header-row
+) {
   color: #c4b8d6 !important;
+  --t5e-color-text-default: #f3e8ff;
+  --t5e-color-text-lighter: #bdb1cf;
+  --t5e-color-text-lightest: #bdb1cf;
+  --t5e-color-text-subtle: #bdb1cf;
+  --t5e-color-icon-default: #bdb1cf;
+  --t5e-color-icon-diminished: #9f92b3;
+  --t5e-color-icon-subtle: #bdb1cf;
   --t5e-theme-color-foreground: #f3e8ff;
   --t5e-theme-color-foreground-diminished: #a89bb9;
   --t5e-theme-color-foreground-darker: #c4b8d6;
+  --color-text-primary: #f3e8ff;
+  --color-text-secondary: #bdb1cf;
 }
 
-.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row h3,
-.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row h3 {
+.tidy5e-sheet.quadrone.coria-minimal-headers.theme-dark :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+) :is(
+  .tidy-table-header-cell,
+  .tidy-table-header-cell span,
+  .tidy-table-header-cell i,
+  .expand-button,
+  .expand-button i,
+  button,
+  button i
+) {
+  color: #bdb1cf !important;
+}
+
+.tidy5e-sheet.quadrone.coria-minimal-headers.theme-dark :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+) :is(h3, .tidy-table-header-cell h3, .tidy-table-header-cell h3 span) {
   color: #f3e8ff !important;
   font-weight: 800;
   letter-spacing: 0.35px;
 }
 
-.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell,
-.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row .tidy-table-header-cell i,
-.tidy5e-sheet.quadrone.theme-dark [data-tab-contents-for="spellbook"] .tidy-table-header-row button,
-.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell,
-.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row .tidy-table-header-cell i,
-.tidy5e-sheet.quadrone.theme-dark .tidy-tab.spellbook .tidy-table-header-row button {
+.tidy5e-sheet.quadrone.coria-minimal-headers.theme-dark :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) :is(
+  .tidy-table-header-row,
+  .tidy-table-header-row.theme-dark,
+  .inline-content-view .tidy-table-header-row
+) :is(
+  .table-header-count,
+  .section-header-count,
+  .tidy-table-header-cell .table-header-count,
+  .tidy-table-header-cell .section-header-count
+) {
   color: #bdb1cf !important;
 }
 
-/* Belt-and-suspenders: never render slot trackers inside Spellbook level headers */
-.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row .spell-slot-tracker,
-.tidy5e-sheet.quadrone [data-tab-contents-for="spellbook"] .tidy-table-header-row .spell-slot-markers,
-.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row .spell-slot-tracker,
-.tidy5e-sheet.quadrone .tidy-tab.spellbook .tidy-table-header-row .spell-slot-markers {
+.tidy5e-sheet.quadrone.coria-minimal-headers.theme-dark :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) .tidy-table-header-row.diminished :is(
+  .tidy-table-header-cell,
+  .tidy-table-header-cell span,
+  .tidy-table-header-cell i,
+  .expand-button,
+  .expand-button i,
+  button,
+  button i
+) {
+  color: #9f92b3 !important;
+}
+
+.tidy5e-sheet.quadrone.coria-minimal-headers.theme-dark :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) .tidy-table-header-row.diminished :is(h3, .tidy-table-header-cell h3, .tidy-table-header-cell h3 span) {
+  color: #cfc2e0 !important;
+}
+
+.tidy5e-sheet.quadrone.coria-minimal-headers.theme-dark :is(
+  [data-tab-contents-for="spellbook"],
+  .tidy-tab.spellbook,
+  [data-tab-contents-for="inventory"],
+  .tidy-tab.inventory,
+  [data-tab-contents-for="features"],
+  .tidy-tab.features,
+  [data-tab-contents-for="effects"],
+  .tidy-tab.effects
+) .tidy-table-header-row.diminished :is(
+  .table-header-count,
+  .section-header-count,
+  .tidy-table-header-cell .table-header-count,
+  .tidy-table-header-cell .section-header-count
+) {
+  color: #9f92b3 !important;
+}
+
+/* Belt-and-suspenders: never render slot trackers inside Spellbook level headers (STRICTLY Spellbook only) */
+.tidy5e-sheet.quadrone.coria-minimal-headers [data-tab-contents-for="spellbook"] .tidy-table-header-row .spell-slot-tracker,
+.tidy5e-sheet.quadrone.coria-minimal-headers [data-tab-contents-for="spellbook"] .tidy-table-header-row .spell-slot-markers,
+.tidy5e-sheet.quadrone.coria-minimal-headers .tidy-tab.spellbook .tidy-table-header-row .spell-slot-tracker,
+.tidy5e-sheet.quadrone.coria-minimal-headers .tidy-tab.spellbook .tidy-table-header-row .spell-slot-markers {
   display: none !important;
 }
 
 /* 2. Single-Row Spell Slots & Pact Magic Indicator Bar (above "Importar Magias")
- *    Scaled proportionally by --coria-sb-header-eff-scale (default 1.2 = +20% base) */
+ *    Scaled independently by --coria-sb-slots-eff-scale (default 1.2 = +20% base) */
 .coria-spellbook-slots-bar {
   display: flex !important;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: calc(8px * var(--coria-sb-header-eff-scale, 1.2)) calc(10px * var(--coria-sb-header-eff-scale, 1.2));
+  gap: calc(8px * var(--coria-sb-slots-eff-scale, 1.2)) calc(10px * var(--coria-sb-slots-eff-scale, 1.2));
   width: 100%;
   max-width: 100%;
-  padding: calc(6px * var(--coria-sb-header-eff-scale, 1.2)) calc(10px * var(--coria-sb-header-eff-scale, 1.2));
-  margin: calc(4px * var(--coria-sb-header-eff-scale, 1.2)) 0 calc(4px * var(--coria-sb-header-eff-scale, 1.2)) 0;
-  border-radius: calc(8px * var(--coria-sb-header-eff-scale, 1.2));
+  padding: calc(6px * var(--coria-sb-slots-eff-scale, 1.2)) calc(10px * var(--coria-sb-slots-eff-scale, 1.2));
+  margin: calc(4px * var(--coria-sb-slots-eff-scale, 1.2)) 0 calc(4px * var(--coria-sb-slots-eff-scale, 1.2)) 0;
+  border-radius: calc(8px * var(--coria-sb-slots-eff-scale, 1.2));
   background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(24, 18, 38, 0.88) 100%);
   border: 1px solid rgba(148, 163, 184, 0.28);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -7877,20 +8183,20 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  gap: calc(6px * var(--coria-sb-header-eff-scale, 1.2));
+  gap: calc(6px * var(--coria-sb-slots-eff-scale, 1.2));
   box-sizing: border-box;
 }
 
 .coria-slots-group-label {
   display: inline-flex;
   align-items: center;
-  gap: calc(4px * var(--coria-sb-header-eff-scale, 1.2));
-  font-size: calc(11px * var(--coria-sb-header-eff-scale, 1.2));
+  gap: calc(4px * var(--coria-sb-slots-eff-scale, 1.2));
+  font-size: calc(11px * var(--coria-sb-slots-eff-scale, 1.2));
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.45px;
   color: #93c5fd;
-  margin-right: calc(2px * var(--coria-sb-header-eff-scale, 1.2));
+  margin-right: calc(2px * var(--coria-sb-slots-eff-scale, 1.2));
   user-select: none;
 }
 
@@ -7901,9 +8207,9 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 .coria-slots-divider {
   display: inline-block;
   width: 1.5px;
-  height: calc(20px * var(--coria-sb-header-eff-scale, 1.2));
+  height: calc(20px * var(--coria-sb-slots-eff-scale, 1.2));
   background: linear-gradient(180deg, transparent, rgba(192, 132, 252, 0.6), transparent);
-  margin: 0 calc(2px * var(--coria-sb-header-eff-scale, 1.2));
+  margin: 0 calc(2px * var(--coria-sb-slots-eff-scale, 1.2));
 }
 
 .coria-slot-pill {
@@ -7911,13 +8217,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   align-items: center;
   flex: 0 0 auto;
   max-width: 100%;
-  gap: calc(4px * var(--coria-sb-header-eff-scale, 1.2));
-  padding: calc(2px * var(--coria-sb-header-eff-scale, 1.2)) calc(6px * var(--coria-sb-header-eff-scale, 1.2));
-  border-radius: calc(6px * var(--coria-sb-header-eff-scale, 1.2));
+  gap: calc(4px * var(--coria-sb-slots-eff-scale, 1.2));
+  padding: calc(2px * var(--coria-sb-slots-eff-scale, 1.2)) calc(6px * var(--coria-sb-slots-eff-scale, 1.2));
+  border-radius: calc(6px * var(--coria-sb-slots-eff-scale, 1.2));
   background: rgba(30, 58, 138, 0.42);
   border: 1px solid rgba(96, 165, 250, 0.5);
   color: #eff6ff;
-  font-size: calc(11.5px * var(--coria-sb-header-eff-scale, 1.2));
+  font-size: calc(11.5px * var(--coria-sb-slots-eff-scale, 1.2));
   line-height: 1.25;
   box-sizing: border-box;
   user-select: none;
@@ -7925,17 +8231,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-slot-pill .coria-slot-lvl {
-  font-size: calc(10.5px * var(--coria-sb-header-eff-scale, 1.2));
+  font-size: calc(10.5px * var(--coria-sb-slots-eff-scale, 1.2));
   font-weight: 800;
   color: #93c5fd;
-  margin-right: calc(1px * var(--coria-sb-header-eff-scale, 1.2));
+  margin-right: calc(1px * var(--coria-sb-slots-eff-scale, 1.2));
 }
 
 .coria-slot-pill .coria-slot-val {
-  font-size: calc(12px * var(--coria-sb-header-eff-scale, 1.2));
+  font-size: calc(12px * var(--coria-sb-slots-eff-scale, 1.2));
   font-weight: 800;
   color: #ffffff;
-  min-width: calc(24px * var(--coria-sb-header-eff-scale, 1.2));
+  min-width: calc(24px * var(--coria-sb-slots-eff-scale, 1.2));
   text-align: center;
 }
 
@@ -7969,17 +8275,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 .coria-slot-step {
   flex: 0 0 auto !important;
-  width: calc(17px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  height: calc(17px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  min-width: calc(17px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  min-height: calc(17px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  width: calc(17px * var(--coria-sb-slots-eff-scale, 1.2)) !important;
+  height: calc(17px * var(--coria-sb-slots-eff-scale, 1.2)) !important;
+  min-width: calc(17px * var(--coria-sb-slots-eff-scale, 1.2)) !important;
+  min-height: calc(17px * var(--coria-sb-slots-eff-scale, 1.2)) !important;
   padding: 0 !important;
   margin: 0 !important;
-  border-radius: calc(4px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  border-radius: calc(4px * var(--coria-sb-slots-eff-scale, 1.2)) !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
   background: rgba(15, 23, 42, 0.72) !important;
   color: #e2e8f0 !important;
-  font-size: calc(11px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  font-size: calc(11px * var(--coria-sb-slots-eff-scale, 1.2)) !important;
   font-weight: 800 !important;
   line-height: 1 !important;
   box-sizing: border-box !important;
@@ -8003,21 +8309,22 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   box-shadow: none !important;
 }
 
-/* 3. Parva's "Conversor de Sorcery Points" Toolbar Button & Header Badge */
+/* 3. Parva's "Conversor de Sorcery Points" Toolbar Button & Header Badge
+ *    Scaled independently by --coria-sb-header-buttons-eff-scale (default 1.2 = +20% base) */
 .coria-parva-sp-btn {
   flex: 0 1 auto !important;
   width: auto !important;
   height: auto !important;
   max-width: 100% !important;
-  min-height: calc(30px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  min-height: calc(30px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
   box-sizing: border-box !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  padding: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) calc(14px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  border-radius: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  font-size: calc(12.5px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  gap: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  padding: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) calc(14px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  border-radius: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  font-size: calc(12.5px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
   font-weight: 700 !important;
   line-height: 1.2 !important;
   white-space: normal !important;
@@ -8045,11 +8352,11 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-parva-sp-btn .coria-sp-count-chip {
-  padding: calc(1px * var(--coria-sb-header-eff-scale, 1.2)) calc(6px * var(--coria-sb-header-eff-scale, 1.2));
+  padding: calc(1px * var(--coria-sb-header-buttons-eff-scale, 1.2)) calc(6px * var(--coria-sb-header-buttons-eff-scale, 1.2));
   border-radius: 999px;
   background: rgba(10, 10, 20, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.32);
-  font-size: calc(11px * var(--coria-sb-header-eff-scale, 1.2));
+  font-size: calc(11px * var(--coria-sb-header-buttons-eff-scale, 1.2));
   font-weight: 800;
   color: #ffffff;
 }
@@ -8075,7 +8382,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   transform: translateY(-1px);
 }
 
-/* 4. Expandable Spellbook Scale Button ("Escala") + Inline Dual-Scale Panel */
+/* 4. Expandable Spellbook Scale Button ("Escala") + Inline 3-Axis Scale Panel */
 .coria-sb-scale-controls {
   display: inline-flex !important;
   align-items: center;
@@ -8090,15 +8397,15 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   width: auto !important;
   height: auto !important;
   max-width: 100% !important;
-  min-height: calc(30px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  min-height: calc(30px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
   box-sizing: border-box !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  padding: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) calc(14px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  border-radius: calc(7px * var(--coria-sb-header-eff-scale, 1.2)) !important;
-  font-size: calc(12.5px * var(--coria-sb-header-eff-scale, 1.2)) !important;
+  gap: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  padding: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) calc(14px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  border-radius: calc(7px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
+  font-size: calc(12.5px * var(--coria-sb-header-buttons-eff-scale, 1.2)) !important;
   font-weight: 700 !important;
   line-height: 1.2 !important;
   cursor: pointer !important;
@@ -8150,11 +8457,11 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 .coria-sb-scale-badge {
   display: inline-flex;
   align-items: center;
-  padding: calc(1px * var(--coria-sb-header-eff-scale, 1.2)) calc(6px * var(--coria-sb-header-eff-scale, 1.2));
+  padding: calc(1px * var(--coria-sb-header-buttons-eff-scale, 1.2)) calc(6px * var(--coria-sb-header-buttons-eff-scale, 1.2));
   border-radius: 999px;
   background: rgba(139, 92, 246, 0.32);
   border: 1px solid rgba(196, 181, 253, 0.58);
-  font-size: calc(10.5px * var(--coria-sb-header-eff-scale, 1.2));
+  font-size: calc(10.5px * var(--coria-sb-header-buttons-eff-scale, 1.2));
   font-weight: 800;
   color: #f3e8ff;
   line-height: 1.15;
@@ -8269,7 +8576,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 .coria-sb-scale-panel-body {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px 12px;
   width: 100%;
   max-width: 100%;

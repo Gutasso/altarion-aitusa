@@ -3661,7 +3661,7 @@ export class OtherPlayersBase {
 
     if (!root._flinnSpellbookObserver) {
       const RELEVANT_SEL =
-        '[data-item-id], .spellbook, .features, .tidy-tab, .tab, .spellcasting-class-card, .list-entry, [data-config="creatureType"]';
+        '[data-item-id], .spellbook, .features, .inventory, .effects, .tidy-tab, .tab, .spellcasting-class-card, .list-entry, [data-config="creatureType"]';
       const REMOVED_SEL =
         ".flinn-spellbook-toolbar, .coria-spellbook-slots-bar, .coria-sb-scale-controls, .coria-parva-sp-btn, .coria-dual-race-entry, .coria-dual-ctype-display";
 
@@ -3676,6 +3676,7 @@ export class OtherPlayersBase {
               node.classList?.contains("coria-feat-tag-pill") ||
               node.classList?.contains("coria-spellbook-slots-bar") ||
               node.classList?.contains("coria-sb-scale-controls") ||
+              node.classList?.contains("coria-sb-scale-panel") ||
               node.classList?.contains("coria-parva-sp-btn") ||
               node.classList?.contains("altarion-sec-tag")
             ) {

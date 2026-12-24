@@ -432,6 +432,22 @@ Hooks.once("init", () => {
     default: 1.0
   });
 
+  game.settings.register("altarion-aitusa", "spellbookHeaderButtonsScale", {
+    name: "Spellbook Header Buttons Display Scale",
+    scope: "client",
+    config: false,
+    type: Number,
+    default: 0
+  });
+
+  game.settings.register("altarion-aitusa", "spellbookSlotsScale", {
+    name: "Spellbook Slots Display Scale",
+    scope: "client",
+    config: false,
+    type: Number,
+    default: 0
+  });
+
   game.settings.register("altarion-aitusa", "worldSyncState", {
     name: "World Sync Fingerprint State",
     scope: "world",
@@ -1553,7 +1569,7 @@ function onRenderActorSheet(sheet, html) {
   decorateAltarionAitusaItems();
 
   if (!rootEl._altarionSpellbookObserver) {
-    const RELEVANT_SEL = "[data-item-id], .spellbook, .features, .tidy-tab, .tab, .spellcasting-class-card";
+    const RELEVANT_SEL = "[data-item-id], .spellbook, .features, .inventory, .effects, .tidy-tab, .tab, .spellcasting-class-card";
     const isRelevantMutation = (mutations) => {
       for (const m of mutations) {
         for (const node of m.addedNodes) {
@@ -1564,6 +1580,7 @@ function onRenderActorSheet(sheet, html) {
             node.classList?.contains("coria-feat-tag-pill") ||
             node.classList?.contains("coria-spellbook-slots-bar") ||
             node.classList?.contains("coria-sb-scale-controls") ||
+            node.classList?.contains("coria-sb-scale-panel") ||
             node.classList?.contains("coria-parva-sp-btn")
           ) {
             continue;
