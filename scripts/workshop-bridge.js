@@ -336,7 +336,7 @@ export class CoriaWorkshopBridge {
 
     const btn = document.createElement("div");
     btn.id = "coria-workshop-floating-btn";
-    btn.title = "Coria Campaign Skill Workshop — Animações & Requerimentos";
+    btn.title = "Coria Campaign Skill Workshop — Animações VFX & Pedro's Lair";
     btn.innerHTML = `<i class="fas fa-wand-magic-sparkles"></i>`;
     btn.addEventListener("click", () => this.openWorkshop());
     document.body.appendChild(btn);
