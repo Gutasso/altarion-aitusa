@@ -168,10 +168,81 @@ export const DEFAULT_ARCANE_WARD_ASSETS = Object.freeze({
   }
 });
 
+export const DALARAN_ARCANE_WARD_ASSETS = Object.freeze({
+  activate: {
+    gemini: {
+      animationId: "custom:arcane-ward-dalaran-activate-gemini",
+      animationName: "Arcane Ward — Domo Arcano Dalaran (Início) (Versão Gemini)",
+      mediaType: "image",
+      mediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-activate-gemini.png",
+      foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-activate-gemini.png",
+      secondaryMediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-loop-gemini.png",
+      secondaryFoundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-loop-gemini.png",
+      animationMode: "arcane-ward-activate",
+      loop: false
+    },
+    openai: {
+      animationId: "custom:arcane-ward-dalaran-activate-openai",
+      animationName: "Arcane Ward — Domo Arcano Dalaran (Início) (Versão OpenAI)",
+      mediaType: "image",
+      mediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-activate-openai.png",
+      foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-activate-openai.png",
+      secondaryMediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-loop-openai.png",
+      secondaryFoundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-loop-openai.png",
+      animationMode: "arcane-ward-activate",
+      loop: false
+    }
+  },
+  loop: {
+    gemini: {
+      animationId: "custom:arcane-ward-dalaran-loop-gemini",
+      animationName: "Arcane Ward — Domo Arcano Dalaran (Loop Base) (Versão Gemini)",
+      mediaType: "image",
+      mediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-loop-gemini.png",
+      foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-loop-gemini.png",
+      animationMode: "arcane-ward-loop",
+      loop: true
+    },
+    openai: {
+      animationId: "custom:arcane-ward-dalaran-loop-openai",
+      animationName: "Arcane Ward — Domo Arcano Dalaran (Loop Base) (Versão OpenAI)",
+      mediaType: "image",
+      mediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-loop-openai.png",
+      foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-loop-openai.png",
+      animationMode: "arcane-ward-loop",
+      loop: true
+    }
+  },
+  break: {
+    gemini: {
+      animationId: "custom:arcane-ward-dalaran-break-gemini",
+      animationName: "Arcane Ward — Domo Arcano Dalaran (Ruptura) (Versão Gemini)",
+      mediaType: "image",
+      mediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-break-gemini.png",
+      foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-break-gemini.png",
+      secondaryMediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-loop-gemini.png",
+      secondaryFoundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-loop-gemini.png",
+      animationMode: "arcane-ward-break",
+      loop: false
+    },
+    openai: {
+      animationId: "custom:arcane-ward-dalaran-break-openai",
+      animationName: "Arcane Ward — Domo Arcano Dalaran (Ruptura) (Versão OpenAI)",
+      mediaType: "image",
+      mediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-break-openai.png",
+      foundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-break-openai.png",
+      secondaryMediaUrl: "/custom-animations/arcane-ward/arcane-ward-dalaran-loop-openai.png",
+      secondaryFoundryFallbackUrl: "modules/altarion-aitusa/assets/vfx/arcane-ward/arcane-ward-dalaran-loop-openai.png",
+      animationMode: "arcane-ward-break",
+      loop: false
+    }
+  }
+});
+
 const KNOWN_BUNDLED_WARD_ASSETS = (() => {
   const byId = new Map();
   const byMediaUrl = new Map();
-  for (const table of [DEFAULT_ARCANE_WARD_ASSETS, LEGACY_ARCANE_WARD_ASSETS]) {
+  for (const table of [DALARAN_ARCANE_WARD_ASSETS, DEFAULT_ARCANE_WARD_ASSETS, LEGACY_ARCANE_WARD_ASSETS]) {
     for (const phase of ["activate", "loop", "break"]) {
       for (const prov of ARCANE_WARD_PROVIDERS) {
         const entry = table[phase]?.[prov];
@@ -202,15 +273,21 @@ function isArcaneWardChoreoMode(mode) {
   return mode === "arcane-ward-activate" || mode === "arcane-ward-loop" || mode === "arcane-ward-break";
 }
 
-function isContinuousWardClip(clip) {
-  if (!clip) return false;
-  const id = String(clip.animationId || "");
-  const url = String(clip.mediaUrl || clip.foundryFallbackUrl || "");
-  return (
+function getWardClipFamily(clip) {
+  if (!clip) return "legacy";
+  const id = String(clip.animationId || "").toLowerCase();
+  const url = String(clip.mediaUrl || clip.foundryFallbackUrl || "").toLowerCase();
+  if (id.includes("dalaran") || url.includes("dalaran") || id.includes("energia-pura") || url.includes("energia-pura")) {
+    return "dalaran";
+  }
+  if (
     id.includes("continuo") ||
     url.includes("continuo") ||
     Boolean(clip.secondaryMediaUrl || clip.secondaryFoundryFallbackUrl)
-  );
+  ) {
+    return "continuo";
+  }
+  return "legacy";
 }
 
 /**
@@ -228,7 +305,7 @@ export function computeTransitionCrossfadeTiming(fromClip, toClip) {
 
   if (bothWardChoreo) {
     const hasFamilyIds = Boolean((fromClip?.animationId || fromClip?.mediaUrl) && (toClip?.animationId || toClip?.mediaUrl));
-    const sameFamily = !hasFamilyIds || isContinuousWardClip(fromClip) === isContinuousWardClip(toClip);
+    const sameFamily = !hasFamilyIds || getWardClipFamily(fromClip) === getWardClipFamily(toClip);
     if (sameFamily) {
       if (
         fromMode === "arcane-ward-loop" &&

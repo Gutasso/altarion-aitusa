@@ -45,6 +45,10 @@ const WARD_OMEGA_MAIN = (Math.PI / 4) / WARD_LOOP_DUR;
 const WARD_OMEGA_E1 = -(Math.PI / 2) / WARD_LOOP_DUR;
 const WARD_OMEGA_E2 = (Math.PI / 4) / WARD_LOOP_DUR;
 
+function isPureEnergyWardAsset(url = "", id = "") {
+  return /(?:^|[\/_-])(dalaran|energia-pura|pure-energy)(?:$|[\/_.-])/i.test(`${url || ""} ${id || ""}`);
+}
+
 function applyStaticMixins(targetClass, mixins) {
   for (const mixin of mixins) {
     const descriptors = Object.getOwnPropertyDescriptors(mixin);
@@ -1895,6 +1899,11 @@ export class CoriaWorkshopVfx {
 
         if (cMode === "arcane-ward-activate") {
           // Continuous Arcane Ward materialization -> locks seamlessly into exact Loop Base diameter (148px), rotation velocity & alpha
+          // Dalaran Pure Energy emanates OUTWARD from Altarion (0.42x -> 1.00x); Standard/Crystalline converges inward (1.24x -> 1.00x).
+          const isPureEnergyWard = isPureEnergyWardAsset(
+            config.mediaUrl || config.foundryFallbackUrl,
+            config.animationId
+          );
           const targetPx = 148 * effScale;
           const baseScale = targetPx / texW;
           rig.x = 0;
@@ -1903,16 +1912,20 @@ export class CoriaWorkshopVfx {
           const settleT = Math.min(1, p / 0.72);
           const settleEase = 1 - Math.pow(1 - settleT, 3);
           const fadeIn = Math.min(1, p / 0.16);
-          const lockDist = Math.abs(p - 0.66) / 0.16;
+          const pulseCenter = isPureEnergyWard ? 0.64 : 0.66;
+          const pulseSpan = isPureEnergyWard ? 0.18 : 0.16;
+          const lockDist = Math.abs(p - pulseCenter) / pulseSpan;
           const lockPulse = lockDist < 1 ? Math.pow(Math.cos((lockDist * Math.PI) / 2), 2) : 0;
           const tailMask = 1 - smoothstep(0.74, 0.92, p);
           const echoTailMask = 1 - smoothstep(0.76, 0.96, p);
-          const scaleMult = 1.24 - 0.24 * settleEase + lockPulse * 0.038 * tailMask;
+          const scaleMult = isPureEnergyWard
+            ? 0.42 + 0.58 * settleEase + lockPulse * 0.042 * tailMask
+            : 1.24 - 0.24 * settleEase + lockPulse * 0.038 * tailMask;
 
           const coastSec = Math.max(0, elapsedSec - 0.72 * baseDurationSec);
-          const curRot = initRotVal - 0.52 * (1 - settleEase) + coastSec * WARD_OMEGA_MAIN;
-          const e1Rot = initE1Val + 0.64 * (1 - settleEase) + coastSec * WARD_OMEGA_E1;
-          const e2Rot = initE2Val - 0.38 * (1 - settleEase) + coastSec * WARD_OMEGA_E2;
+          const curRot = initRotVal - (isPureEnergyWard ? 0.42 : 0.52) * (1 - settleEase) + coastSec * WARD_OMEGA_MAIN;
+          const e1Rot = initE1Val + (isPureEnergyWard ? 0.48 : 0.64) * (1 - settleEase) + coastSec * WARD_OMEGA_E1;
+          const e2Rot = initE2Val - (isPureEnergyWard ? 0.36 : 0.38) * (1 - settleEase) + coastSec * WARD_OMEGA_E2;
 
           mainSp.scale.set(baseScale * scaleMult);
           mainSp.rotation = curRot;
@@ -1947,24 +1960,57 @@ export class CoriaWorkshopVfx {
             echo2.tint = cViolet;
           }
 
-          // Subtle perimeter runic lock halo & converging outer motes strictly on outer ring (r >= 58*effScale, 100% hollow center)
-          if (lockPulse > 0.01 && echoTailMask > 0.01) {
-            const haloR = Math.max(58, 66 + (1 - lockPulse) * 9) * effScale;
-            fxG.lineStyle(Math.max(1.2, 2.2 * effScale), cPink, lockPulse * 0.55 * echoTailMask);
-            fxG.drawCircle(0, 0, haloR);
-            fxG.lineStyle(0);
-          }
-          const moteCount = Math.min(10, sparks.length);
-          for (let i = 0; i < moteCount; i++) {
-            const s = sparks[i];
-            const orbitDir = s.isPink ? 1 : -1;
-            const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25) - (1 - settleEase) * orbitDir * 0.45;
-            const r = Math.max(58, 62 + s.f2 * 10 + (1 - settleEase) * (18 + s.f3 * 16)) * effScale;
-            const sa = fadeIn * (0.34 + lockPulse * 0.34 * echoTailMask) * (0.62 + 0.38 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
-            const sr = Math.max(1.1, (1.2 + s.f3 * 1.4) * effScale);
-            fxG.beginFill(s.isPink ? cPink : cViolet, sa);
-            fxG.drawCircle(Math.cos(a) * r, Math.sin(a) * r, sr);
-            fxG.endFill();
+          if (isPureEnergyWard) {
+            // Pure arcane energy ripples expanding smoothly outward from Altarion
+            if (p < 0.86) {
+              const waveT = Math.min(1, p / 0.82);
+              const waveEase = 1 - Math.pow(1 - waveT, 2.4);
+              const rippleFade = fadeIn * (1 - smoothstep(0.56, 0.86, p));
+              if (rippleFade > 0.01) {
+                const rippleR = (18 + 52 * waveEase) * effScale;
+                fxG.lineStyle(Math.max(1.2, (3.2 - 1.5 * waveEase) * effScale), cPink, rippleFade * 0.54);
+                fxG.drawCircle(0, 0, rippleR);
+                fxG.lineStyle(0);
+              }
+            }
+            if (lockPulse > 0.01 && echoTailMask > 0.01) {
+              const haloR = (66 + (1 - lockPulse) * 6) * effScale;
+              fxG.lineStyle(Math.max(1.2, 2.2 * effScale), cViolet, lockPulse * 0.5 * echoTailMask);
+              fxG.drawCircle(0, 0, haloR);
+              fxG.lineStyle(0);
+            }
+            const moteCount = Math.min(12, sparks.length);
+            for (let i = 0; i < moteCount; i++) {
+              const s = sparks[i];
+              const orbitDir = s.isPink ? 1 : -1;
+              const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25) + settleEase * orbitDir * 0.6;
+              const r = (14 + (48 + s.f2 * 10) * settleEase) * effScale;
+              const sa = fadeIn * (0.36 + lockPulse * 0.34 * echoTailMask) * (0.62 + 0.38 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
+              const sr = Math.max(1.1, (1.2 + s.f3 * 1.4) * effScale);
+              fxG.beginFill(s.isPink ? cPink : cViolet, sa);
+              fxG.drawCircle(Math.cos(a) * r, Math.sin(a) * r, sr);
+              fxG.endFill();
+            }
+          } else {
+            // Subtle perimeter runic lock halo & converging outer motes strictly on outer ring (r >= 58*effScale, 100% hollow center)
+            if (lockPulse > 0.01 && echoTailMask > 0.01) {
+              const haloR = Math.max(58, 66 + (1 - lockPulse) * 9) * effScale;
+              fxG.lineStyle(Math.max(1.2, 2.2 * effScale), cPink, lockPulse * 0.55 * echoTailMask);
+              fxG.drawCircle(0, 0, haloR);
+              fxG.lineStyle(0);
+            }
+            const moteCount = Math.min(10, sparks.length);
+            for (let i = 0; i < moteCount; i++) {
+              const s = sparks[i];
+              const orbitDir = s.isPink ? 1 : -1;
+              const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25) - (1 - settleEase) * orbitDir * 0.45;
+              const r = Math.max(58, 62 + s.f2 * 10 + (1 - settleEase) * (18 + s.f3 * 16)) * effScale;
+              const sa = fadeIn * (0.34 + lockPulse * 0.34 * echoTailMask) * (0.62 + 0.38 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
+              const sr = Math.max(1.1, (1.2 + s.f3 * 1.4) * effScale);
+              fxG.beginFill(s.isPink ? cPink : cViolet, sa);
+              fxG.drawCircle(Math.cos(a) * r, Math.sin(a) * r, sr);
+              fxG.endFill();
+            }
           }
 
           visualState.rotationRad = curRot;
@@ -2037,7 +2083,12 @@ export class CoriaWorkshopVfx {
         }
 
         if (cMode === "arcane-ward-break") {
-          // Continuous Arcane Ward shatter: starts pixel-identical to Loop at p=0, flashes & fractures outward
+          // Continuous Arcane Ward rupture: starts pixel-identical to Loop at p=0.
+          // Dalaran Pure Energy dissolves in undulating energy waves, mana mist & round sparks (ZERO crystal shards!).
+          const isPureEnergyWard = isPureEnergyWardAsset(
+            config.mediaUrl || config.foundryFallbackUrl,
+            config.animationId
+          );
           const targetPx = 148 * effScale;
           const baseScale = targetPx / texW;
 
@@ -2049,7 +2100,7 @@ export class CoriaWorkshopVfx {
 
           if (p < 0.15) {
             const tremEnv = Math.sin((p / 0.15) * Math.PI);
-            const tremAmp = 3.2 * effScale * tremEnv;
+            const tremAmp = (isPureEnergyWard ? 1.7 : 3.2) * effScale * tremEnv;
             rig.x = Math.sin(p * 190) * tremAmp;
             rig.y = Math.cos(p * 230) * tremAmp;
           } else {
@@ -2069,18 +2120,18 @@ export class CoriaWorkshopVfx {
             const loopTexW =
               loopRefSp.texture?.baseTexture?.valid && loopRefSp.texture.width >= 256 ? loopRefSp.texture.width : 1024;
             const loopBaseScale = targetPx / loopTexW;
-            const fractureT = smoothstep(0.06, 0.20, p);
+            const fractureT = smoothstep(0.06, isPureEnergyWard ? 0.22 : 0.20, p);
             loopRefSp.scale.set(loopBaseScale * (1.0 + 0.12 * shEase));
             loopRefSp.rotation = curRot;
             loopRefSp.alpha = (0.92 + flash * 0.08) * (1 - fractureT) * fade;
             loopRefSp.tint = inFlash && flash > 0.45 ? cWhite : (customTint || 0xffffff);
 
-            mainSp.scale.set(baseScale * (1.0 + 0.44 * shEase));
+            mainSp.scale.set(baseScale * (1.0 + (isPureEnergyWard ? 0.48 : 0.44) * shEase));
             mainSp.rotation = curRot;
             mainSp.alpha = (0.92 + flash * 0.08) * fractureT * fade;
             mainSp.tint = inFlash && flash > 0.55 ? cWhite : (customTint || 0xffffff);
           } else {
-            mainSp.scale.set(baseScale * (1.0 + 0.44 * shEase));
+            mainSp.scale.set(baseScale * (1.0 + (isPureEnergyWard ? 0.48 : 0.44) * shEase));
             mainSp.rotation = curRot;
             mainSp.alpha = (0.92 + flash * 0.08) * fade;
             mainSp.tint = inFlash && flash > 0.55 ? cWhite : (customTint || 0xffffff);
@@ -2098,32 +2149,63 @@ export class CoriaWorkshopVfx {
             echo2.tint = cViolet;
           }
 
-          // Outward shockwave ring & crystalline shards strictly radiating from outer ring (r >= 62*effScale, hollow center)
+          // Outward shockwave ring(s) strictly radiating from outer ring
           if (p > 0.08 && fade > 0.01) {
             const ringP = Math.min(1, (p - 0.08) / 0.72);
-            const ringR = Math.max(62, 66 + Math.pow(ringP, 0.5) * 44) * effScale;
+            const ringR = Math.max(62, 66 + Math.pow(ringP, 0.5) * (isPureEnergyWard ? 50 : 44)) * effScale;
             fxG.lineStyle(Math.max(1.2, 2.8 * effScale * (1 - ringP * 0.65)), cPink, (1 - ringP) * 0.72 * fade);
             fxG.drawCircle(0, 0, ringR);
+            if (isPureEnergyWard) {
+              const ring2R = Math.max(60, 64 + Math.pow(ringP, 0.68) * 36) * effScale;
+              fxG.lineStyle(Math.max(1.0, 2.0 * effScale * (1 - ringP * 0.55)), cViolet, (1 - ringP) * 0.54 * fade);
+              fxG.drawCircle(0, 0, ring2R);
+            }
             fxG.lineStyle(0);
           }
-          const shardCount = Math.min(14, sparks.length);
-          for (let i = 0; i < shardCount; i++) {
-            const s = sparks[i];
-            const ang = s.f1 * Math.PI * 2 + shEase * (s.isPink ? 0.18 : -0.16);
-            const distR = Math.max(62, 62 + s.f2 * 10 + shEase * (26 + s.f3 * 36)) * effScale;
-            const sx = Math.cos(ang) * distR;
-            const sy = Math.sin(ang) * distR;
-            const len = Math.max(1.8, (3.0 + s.f3 * 3.8) * effScale * (1 - shP * 0.45));
-            const wid = len * 0.44;
-            const ca = Math.cos(ang);
-            const sa = Math.sin(ang);
-            fxG.beginFill(s.isPink ? cPink : cViolet, fade * 0.88);
-            fxG.moveTo(sx + ca * len, sy + sa * len);
-            fxG.lineTo(sx - sa * wid, sy + ca * wid);
-            fxG.lineTo(sx - ca * len * 0.75, sy - sa * len * 0.75);
-            fxG.lineTo(sx + sa * wid, sy - ca * wid);
-            fxG.closePath();
-            fxG.endFill();
+          const partCount = Math.min(14, sparks.length);
+          if (isPureEnergyWard) {
+            // Pure ethereal mana mist puffs, flowing wisps & glowing round stardust sparks (ZERO solid shards!)
+            for (let i = 0; i < partCount; i++) {
+              const s = sparks[i];
+              const ang = s.f1 * Math.PI * 2 + shEase * (s.isPink ? 0.38 : -0.34);
+              const distR = Math.max(60, 62 + s.f2 * 10 + shEase * (24 + s.f3 * 36)) * effScale;
+              const sx = Math.cos(ang) * distR;
+              const sy = Math.sin(ang) * distR;
+              if (i % 2 === 0) {
+                const mistR = Math.max(3.0, (5.0 + s.f3 * 5.8) * effScale * (0.65 + shEase * 0.8));
+                fxG.beginFill(s.isPink ? cPink : cViolet, fade * 0.22);
+                fxG.drawCircle(sx, sy, mistR);
+                fxG.endFill();
+              }
+              const sr = Math.max(1.1, (1.5 + s.f3 * 1.9) * effScale * (1 - shP * 0.4));
+              fxG.beginFill(s.isPink ? cPink : cViolet, fade * 0.86);
+              fxG.drawCircle(sx, sy, sr);
+              fxG.endFill();
+              if (s.f2 > 0.38) {
+                fxG.beginFill(cWhite, fade * 0.88);
+                fxG.drawCircle(sx, sy, sr * 0.46);
+                fxG.endFill();
+              }
+            }
+          } else {
+            for (let i = 0; i < partCount; i++) {
+              const s = sparks[i];
+              const ang = s.f1 * Math.PI * 2 + shEase * (s.isPink ? 0.18 : -0.16);
+              const distR = Math.max(62, 62 + s.f2 * 10 + shEase * (26 + s.f3 * 36)) * effScale;
+              const sx = Math.cos(ang) * distR;
+              const sy = Math.sin(ang) * distR;
+              const len = Math.max(1.8, (3.0 + s.f3 * 3.8) * effScale * (1 - shP * 0.45));
+              const wid = len * 0.44;
+              const ca = Math.cos(ang);
+              const sa = Math.sin(ang);
+              fxG.beginFill(s.isPink ? cPink : cViolet, fade * 0.88);
+              fxG.moveTo(sx + ca * len, sy + sa * len);
+              fxG.lineTo(sx - sa * wid, sy + ca * wid);
+              fxG.lineTo(sx - ca * len * 0.75, sy - sa * len * 0.75);
+              fxG.lineTo(sx + sa * wid, sy - ca * wid);
+              fxG.closePath();
+              fxG.endFill();
+            }
           }
 
           visualState.rotationRad = curRot;

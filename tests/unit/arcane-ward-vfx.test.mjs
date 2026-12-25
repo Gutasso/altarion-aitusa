@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  DALARAN_ARCANE_WARD_ASSETS,
   DEFAULT_ARCANE_WARD_ASSETS,
   LEGACY_ARCANE_WARD_ASSETS,
   computeArcaneWardVfxTransition,
@@ -809,6 +810,158 @@ test("CoriaWorkshopVfx.renderLocalChannel enforces Arcane Ward NORMAL blend, loo
     loopHandle.stop();
     assert.equal(loopHandle.getVisualState().destroyed, true);
     assert.equal(tickerCbs.length, 0, "Zero leaked PIXI ticker callbacks");
+  } finally {
+    CoriaWorkshopVfx._vfxLayer = null;
+    CoriaWorkshopVfx._activeLoops.clear();
+    globalThis.PIXI = prevPIXI;
+    globalThis.canvas = prevCanvas;
+  }
+});
+
+test("Dalaran Pure Energy Arcane Ward (3 stages x Gemini/OpenAI) resolves offline fallbacks, coordinates crossfade timing, and renders with zero crystal shards", async () => {
+  for (const phase of ["activate", "loop", "break"]) {
+    for (const provider of ["gemini", "openai"]) {
+      const entry = DALARAN_ARCANE_WARD_ASSETS[phase][provider];
+      assert.ok(entry?.foundryFallbackUrl, `Missing Dalaran fallback URL for ${phase}/${provider}`);
+      const rel = entry.foundryFallbackUrl.replace(/^modules\/altarion-aitusa\//, "");
+      const abs = path.join(REPO_ROOT, rel);
+      assert.ok(fs.existsSync(abs), `Dalaran bundled sprite missing: ${rel}`);
+      assert.ok(fs.statSync(abs).size > 1024, `Dalaran bundled sprite unexpectedly empty: ${rel}`);
+      if (phase === "activate" || phase === "break") {
+        assert.equal(entry.secondaryMediaUrl, DALARAN_ARCANE_WARD_ASSETS.loop[provider].mediaUrl);
+        assert.equal(entry.secondaryFoundryFallbackUrl, DALARAN_ARCANE_WARD_ASSETS.loop[provider].foundryFallbackUrl);
+      }
+    }
+  }
+
+  // Coordinated family crossfade timing between Dalaran phases
+  const actToLoop = computeTransitionCrossfadeTiming(
+    DALARAN_ARCANE_WARD_ASSETS.activate.gemini,
+    DALARAN_ARCANE_WARD_ASSETS.loop.gemini
+  );
+  assert.equal(actToLoop.isCoordinatedChoreo, true);
+  assert.equal(actToLoop.leadMs, 120);
+
+  const loopToBreak = computeTransitionCrossfadeTiming(
+    DALARAN_ARCANE_WARD_ASSETS.loop.openai,
+    DALARAN_ARCANE_WARD_ASSETS.break.openai
+  );
+  assert.equal(loopToBreak.isCoordinatedChoreo, true);
+  assert.equal(loopToBreak.fadeInMs, 55);
+  assert.equal(loopToBreak.fadeOutMs, 85);
+
+  // Mixed Dalaran + Continuous family safely uses generic smooth crossfade
+  const mixed = computeTransitionCrossfadeTiming(
+    DALARAN_ARCANE_WARD_ASSETS.loop.gemini,
+    DEFAULT_ARCANE_WARD_ASSETS.break.gemini
+  );
+  assert.equal(mixed.isCoordinatedChoreo, false);
+
+  // Verify Foundry PIXI rendering for Dalaran Break emits ZERO closePath crystal shard polygons!
+  const prevPIXI = globalThis.PIXI;
+  const prevCanvas = globalThis.canvas;
+  const tickerCbs = [];
+  let polygonCloseCalls = 0;
+  let circleCalls = 0;
+
+  class MockContainer {
+    constructor() {
+      this.children = [];
+      this.parent = null;
+      this.x = 0;
+      this.y = 0;
+      this.rotation = 0;
+      this.alpha = 1;
+      this.visible = true;
+      this.destroyed = false;
+      this.filters = null;
+    }
+    addChild(...kids) {
+      for (const k of kids) {
+        k.parent = this;
+        this.children.push(k);
+      }
+      return kids[0];
+    }
+    removeChild(k) {
+      const idx = this.children.indexOf(k);
+      if (idx >= 0) this.children.splice(idx, 1);
+      k.parent = null;
+      return k;
+    }
+    setChildIndex() {}
+    destroy() {
+      this.destroyed = true;
+      this.children = [];
+    }
+  }
+  class MockSprite extends MockContainer {
+    constructor(tex) {
+      super();
+      this.texture = tex;
+      this.anchor = { x: 0, y: 0, set(ax, ay = ax) { this.x = ax; this.y = ay; } };
+      this.scale = { x: 1, y: 1, set(sx, sy = sx) { this.x = sx; this.y = sy; } };
+      this.blendMode = 0;
+      this.tint = 0xffffff;
+    }
+  }
+  class MockGraphics extends MockContainer {
+    clear() {}
+    lineStyle() {}
+    beginFill() {}
+    endFill() {}
+    drawCircle() { circleCalls++; }
+    drawRect() {}
+    moveTo() {}
+    lineTo() {}
+    closePath() { polygonCloseCalls++; }
+  }
+
+  globalThis.PIXI = {
+    Container: MockContainer,
+    Sprite: MockSprite,
+    Graphics: MockGraphics,
+    BLEND_MODES: { NORMAL: 0, ADD: 1 },
+    Texture: {
+      EMPTY: { width: 0, height: 0, baseTexture: { valid: false } },
+      from(url) {
+        return { url, width: 1024, height: 1024, baseTexture: { valid: true } };
+      }
+    }
+  };
+  globalThis.canvas = {
+    ready: true,
+    stage: new MockContainer(),
+    interface: new MockContainer(),
+    scene: { grid: { size: 70 } },
+    tokens: { placeables: [], get: () => null },
+    app: {
+      ticker: {
+        add(fn) { tickerCbs.push(fn); },
+        remove(fn) {
+          const i = tickerCbs.indexOf(fn);
+          if (i >= 0) tickerCbs.splice(i, 1);
+        }
+      }
+    }
+  };
+
+  const { CoriaWorkshopVfx } = await import("../../scripts/workshop-vfx.js");
+  CoriaWorkshopVfx._vfxLayer = null;
+  try {
+    const brkHandle = CoriaWorkshopVfx.renderLocalChannel({
+      channel: "area",
+      config: { ...DALARAN_ARCANE_WARD_ASSETS.break.gemini, scale: 1, speed: 1, opacity: 0.96 },
+      from: { x: 100, y: 100 },
+      to: { x: 100, y: 100 }
+    });
+    assert.ok(brkHandle);
+    for (let i = 0; i < 65; i++) {
+      for (const fn of Array.from(tickerCbs)) fn(1);
+    }
+    assert.equal(polygonCloseCalls, 0, "Dalaran Pure Energy break must NEVER draw closed crystal shard polygons");
+    assert.ok(circleCalls > 0, "Dalaran Pure Energy break must draw circular energy waves, mist & sparks");
+    assert.equal(brkHandle.getVisualState().destroyed, true);
   } finally {
     CoriaWorkshopVfx._vfxLayer = null;
     CoriaWorkshopVfx._activeLoops.clear();
