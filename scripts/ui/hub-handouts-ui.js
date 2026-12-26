@@ -12,9 +12,10 @@
  *
  * Capabilities:
  *   - Clean unified single-border toolbar combining proportional search bar, handout
- *     counter, and GM Edit Mode controls (`+ Adicionar` + `Editar`/`Concluir`)
+ *     counter, and GM Edit Mode controls (`Nova Categoria` + `Editar`/`Concluir`)
  *   - Real-time accent-insensitive search strictly by folder name or handout title
- *   - Unified GM Edit Mode `+ Adicionar` choice popup (`Nova Categoria` / `Novo Handout`)
+ *   - Direct GM Edit Mode `Nova Categoria` action opening the category creation dialog
+ *     immediately, paired with `+ Handout` on every category header (including `Geral`)
  *   - Full GM category lifecycle: create, rename (updating all handouts), delete
  *     (safely transferring all handouts to `Geral`), and protect default `Geral`
  *   - World persistence via Foundry JournalEntry subfolders under `Handouts` plus
@@ -22,6 +23,8 @@
  *   - Empty categories & GM-only categories strictly hidden from non-GM players
  *   - Handout category assignment during creation, card Edit Mode quick-move, and
  *     inside `#coria-detail-modal` when editing/managing a handout
+ *   - Standardized top toolbar styling & alignment on the Coria Hub Timeline tab
+ *     (`#screen-journal #timeline-screen .timeline-controls`) matching Handouts' tokens
  */
 
 import {
@@ -62,6 +65,16 @@ const EMPTY_STATE_CLASS = "coria-handouts-empty-state";
 const ORIGINAL_GRID_HIDDEN_CLASS = "coria-handouts-original-grid-hidden";
 const MODAL_CATEGORY_ROW_CLASS = "coria-handout-modal-category-row";
 const CARD_MOVE_BTN_CLASS = "coria-handout-move-cat-btn";
+
+const TIMELINE_SCREEN_ID = "timeline-screen";
+const TIMELINE_TOOLBAR_CLASS = "coria-timeline-toolbar";
+const TIMELINE_SELECT_BOX_CLASS = "coria-timeline-select-box";
+const TIMELINE_SELECT_ICON_CLASS = "coria-timeline-select-icon";
+const TIMELINE_SELECT_CARET_CLASS = "coria-timeline-select-caret";
+const TIMELINE_ACTIONS_CLASS = "coria-timeline-toolbar-actions";
+const TIMELINE_COUNT_BADGE_CLASS = "coria-timeline-count-badge";
+const TIMELINE_GM_SLOT_CLASS = "coria-timeline-gm-slot";
+const TIMELINE_EMPTY_CHAPTER_CLASS = "coria-timeline-empty-chapter";
 
 const MODAL_EXCLUSION_SELECTOR =
   ".coria-handout-viewer, #coria-detail-modal, .coria-image-modal, .coria-lightbox";
@@ -155,6 +168,7 @@ export class CoriaHubHandoutsEnhancer {
           if (!wrapper) return;
           if (
             this._findActiveHandoutsContainer(wrapper) ||
+            this._findActiveTimelineContainer(wrapper) ||
             this._isActiveHandoutDetailModal(wrapper)
           ) {
             this.scheduleEnhance();
@@ -412,6 +426,10 @@ export class CoriaHubHandoutsEnhancer {
         const handoutsView = this._findActiveHandoutsContainer(wrapper);
         if (!handoutsView) {
           this._cleanupInactiveHandouts(wrapper);
+          const timelineScreen = this._findActiveTimelineContainer(wrapper);
+          if (timelineScreen) {
+            this._enhanceTimelineToolbar(timelineScreen, user);
+          }
           return;
         }
 
@@ -661,6 +679,135 @@ export class CoriaHubHandoutsEnhancer {
     const gridWrapper = screenJournal.querySelector(`#${GRID_WRAPPER_ID}`);
     if (!gridWrapper || !this._isElementVisible(gridWrapper)) return null;
     return gridWrapper;
+  }
+
+  /**
+   * Locate `#timeline-screen` ONLY when `#screen-journal.active` and
+   * `.journal-nav-btn.active[data-category="timeline"]` are both active.
+   */
+  static _findActiveTimelineContainer(wrapper) {
+    const screenJournal = wrapper.querySelector(`#${SCREEN_JOURNAL_ID}`);
+    if (!screenJournal || !screenJournal.classList.contains("active")) return null;
+    if (!this._isElementVisible(screenJournal)) return null;
+
+    const activeTimelineBtn = screenJournal.querySelector(
+      '.journal-nav-btn.active[data-category="timeline"]'
+    );
+    if (!activeTimelineBtn) return null;
+
+    const gridWrapper = screenJournal.querySelector(`#${GRID_WRAPPER_ID}`);
+    if (!gridWrapper || !this._isElementVisible(gridWrapper)) return null;
+
+    const timelineScreen = gridWrapper.querySelector(`#${TIMELINE_SCREEN_ID}`);
+    if (!timelineScreen || !this._isElementVisible(timelineScreen)) return null;
+    return timelineScreen;
+  }
+
+  /**
+   * Standardize `#timeline-screen .timeline-controls` non-destructively to share the
+   * exact design system of the Handouts top toolbar (balanced chapter selector with
+   * icon & aligned caret, event counter pill, and uniform GM Edit Mode controls)
+   * without replacing or cloning any native `<select>` or `<button>` nodes.
+   */
+  static _enhanceTimelineToolbar(timelineScreen, user) {
+    const controls = timelineScreen.querySelector(".timeline-controls");
+    if (!controls) return;
+
+    controls.classList.add(TIMELINE_TOOLBAR_CLASS);
+
+    // 1. Wrap native chapter <select> once in a single-border box matching Handouts search box
+    const chapterSelect = controls.querySelector(
+      "#timeline-chapter-select, .timeline-chapter-select"
+    );
+    if (chapterSelect) {
+      if (!chapterSelect.parentElement?.classList?.contains(TIMELINE_SELECT_BOX_CLASS)) {
+        const selectBox = document.createElement("div");
+        selectBox.className = TIMELINE_SELECT_BOX_CLASS;
+
+        const icon = document.createElement("i");
+        icon.className = `fas fa-book-open ${TIMELINE_SELECT_ICON_CLASS}`;
+        icon.setAttribute("aria-hidden", "true");
+
+        const caret = document.createElement("i");
+        caret.className = `fas fa-chevron-down ${TIMELINE_SELECT_CARET_CLASS}`;
+        caret.setAttribute("aria-hidden", "true");
+
+        controls.insertBefore(selectBox, chapterSelect);
+        selectBox.appendChild(icon);
+        selectBox.appendChild(chapterSelect);
+        selectBox.appendChild(caret);
+      }
+    } else {
+      // Tag "Nenhum Capítulo" placeholder cleanly without touching the GM buttons container
+      for (const child of Array.from(controls.children)) {
+        if (
+          child.classList.contains(TIMELINE_ACTIONS_CLASS) ||
+          child.classList.contains(TIMELINE_GM_SLOT_CLASS) ||
+          child.querySelector?.("button")
+        ) {
+          continue;
+        }
+        child.classList.add(TIMELINE_EMPTY_CHAPTER_CLASS);
+        break;
+      }
+    }
+
+    // 2. Ensure unified right-side actions container holding event counter pill + GM buttons
+    let actionsWrap = controls.querySelector(`.${TIMELINE_ACTIONS_CLASS}`);
+    if (!actionsWrap) {
+      actionsWrap = document.createElement("div");
+      actionsWrap.className = TIMELINE_ACTIONS_CLASS;
+
+      const countBadge = document.createElement("span");
+      countBadge.className = TIMELINE_COUNT_BADGE_CLASS;
+      countBadge.setAttribute("aria-live", "polite");
+      actionsWrap.appendChild(countBadge);
+
+      controls.appendChild(actionsWrap);
+    }
+
+    // Adopt native GM buttons group into actionsWrap (preserving all native jQuery listeners)
+    const isGM = Boolean(user?.isGM);
+    let gmSlot = controls.querySelector(`.${TIMELINE_GM_SLOT_CLASS}`);
+    if (!gmSlot) {
+      for (const child of Array.from(controls.children)) {
+        if (
+          child === actionsWrap ||
+          child.classList.contains(TIMELINE_SELECT_BOX_CLASS) ||
+          child.classList.contains(TIMELINE_EMPTY_CHAPTER_CLASS)
+        ) {
+          continue;
+        }
+        if (child.querySelector?.(".timeline-header-btn, .coria-edit-mode-btn")) {
+          child.classList.add(TIMELINE_GM_SLOT_CLASS);
+          actionsWrap.appendChild(child);
+          gmSlot = child;
+          break;
+        }
+      }
+    }
+
+    if (gmSlot) {
+      gmSlot.hidden = !isGM;
+    }
+
+    // Sync active editing class on Editar / Concluir button so states match Handouts identically
+    const editModeBtn = controls.querySelector(".coria-edit-mode-btn");
+    const isEditingMode = Boolean(
+      controls.querySelector("#btn-timeline-edit, #btn-add-chapter, #btn-add-timeline") ||
+        (typeof game !== "undefined" && game?.coriaHubMenu?._isEditingMode)
+    );
+    if (editModeBtn) {
+      editModeBtn.classList.toggle("is-editing", isEditingMode);
+    }
+
+    // 3. Update visible events counter pill (reads permission-filtered rendered nodes)
+    const countBadge = actionsWrap.querySelector(`.${TIMELINE_COUNT_BADGE_CLASS}`);
+    if (countBadge) {
+      const eventCount = timelineScreen.querySelectorAll("#timeline-nodes .timeline-node").length;
+      countBadge.textContent = eventCount === 1 ? "1 evento" : `${eventCount} eventos`;
+      countBadge.hidden = !chapterSelect && eventCount === 0;
+    }
   }
 
   /**
@@ -1179,7 +1326,7 @@ export class CoriaHubHandoutsEnhancer {
   /**
    * Inject the unified search + actions toolbar once at the top of `#journal-grid-wrapper`.
    * Adopts native `.coria-edit-mode-btn` (preserving its jQuery handler) and adds the
-   * GM `+ Adicionar` button in Edit Mode. Never recreates `<input>` so typing focus persists.
+   * direct GM `Nova Categoria` button in Edit Mode. Never recreates `<input>` so typing focus persists.
    */
   static _ensureToolbar(handoutsView, gmControlsRow, user, isEditingMode) {
     let toolbar = handoutsView.querySelector(`#${TOOLBAR_ID}`);
@@ -1213,12 +1360,13 @@ export class CoriaHubHandoutsEnhancer {
           <div class="coria-handouts-toolbar-gm-slot" hidden>
             <button
               type="button"
-              class="coria-handouts-add-btn"
-              title="Adicionar categoria ou handout"
-              aria-label="Adicionar categoria ou handout"
+              class="coria-handouts-add-btn coria-handouts-add-cat-btn"
+              data-action="create-category"
+              title="Criar nova categoria"
+              aria-label="Criar nova categoria"
               hidden
             >
-              <i class="fas fa-plus" aria-hidden="true"></i> Adicionar
+              <i class="fas fa-folder-plus" aria-hidden="true"></i> Nova Categoria
             </button>
           </div>
         </div>
@@ -1228,7 +1376,7 @@ export class CoriaHubHandoutsEnhancer {
 
       const input = toolbar.querySelector(".coria-handouts-search-input");
       const clearBtn = toolbar.querySelector(".coria-handouts-search-clear");
-      const addBtn = toolbar.querySelector(".coria-handouts-add-btn");
+      const addCatBtn = toolbar.querySelector(".coria-handouts-add-btn");
 
       input.addEventListener("input", () => {
         this._searchQuery = input.value;
@@ -1260,11 +1408,11 @@ export class CoriaHubHandoutsEnhancer {
         input.focus();
       });
 
-      if (addBtn) {
-        addBtn.addEventListener("click", (event) => {
+      if (addCatBtn) {
+        addCatBtn.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
-          this.openAddChoiceDialog();
+          this.openCreateCategoryDialog();
         });
       }
     }
@@ -1465,8 +1613,10 @@ export class CoriaHubHandoutsEnhancer {
       countEl.title = `${folder.count} ${folder.count === 1 ? "handout" : "handouts"}`;
       rightWrap.appendChild(countEl);
 
-      // Custom category management controls in Edit Mode (GM only; 'Geral' is strictly protected!)
-      if (isGM && isEditingMode && folder.canManage && !isProtectedCategoryName(folder.name)) {
+      // Category header Edit Mode controls (GM only):
+      // - Every category (including 'Geral') gets '+ Handout' to add directly into that category
+      // - Rename & Delete are strictly restricted to custom categories ('Geral' is always protected!)
+      if (isGM && isEditingMode) {
         const actionsWrap = document.createElement("div");
         actionsWrap.className = "coria-handouts-cat-actions";
 
@@ -1483,38 +1633,41 @@ export class CoriaHubHandoutsEnhancer {
           event.stopPropagation();
           this.openCreateHandoutDialog({ defaultCategory: folder.name });
         });
-
-        const renameBtn = document.createElement("button");
-        renameBtn.type = "button";
-        renameBtn.className = "coria-handouts-cat-btn coria-handouts-cat-rename";
-        renameBtn.dataset.action = "rename-category";
-        renameBtn.dataset.categoryName = folder.name;
-        renameBtn.title = `Renomear categoria "${folder.name}"`;
-        renameBtn.setAttribute("aria-label", `Renomear categoria ${folder.name}`);
-        renameBtn.innerHTML = '<i class="fas fa-pen" aria-hidden="true"></i>';
-        renameBtn.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          this.openRenameCategoryDialog(folder.name);
-        });
-
-        const deleteBtn = document.createElement("button");
-        deleteBtn.type = "button";
-        deleteBtn.className = "coria-handouts-cat-btn coria-handouts-cat-delete";
-        deleteBtn.dataset.action = "delete-category";
-        deleteBtn.dataset.categoryName = folder.name;
-        deleteBtn.title = `Excluir categoria "${folder.name}"`;
-        deleteBtn.setAttribute("aria-label", `Excluir categoria ${folder.name}`);
-        deleteBtn.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
-        deleteBtn.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          this.openDeleteCategoryDialog(folder.name);
-        });
-
         actionsWrap.appendChild(quickAddBtn);
-        actionsWrap.appendChild(renameBtn);
-        actionsWrap.appendChild(deleteBtn);
+
+        if (folder.canManage && !isProtectedCategoryName(folder.name)) {
+          const renameBtn = document.createElement("button");
+          renameBtn.type = "button";
+          renameBtn.className = "coria-handouts-cat-btn coria-handouts-cat-rename";
+          renameBtn.dataset.action = "rename-category";
+          renameBtn.dataset.categoryName = folder.name;
+          renameBtn.title = `Renomear categoria "${folder.name}"`;
+          renameBtn.setAttribute("aria-label", `Renomear categoria ${folder.name}`);
+          renameBtn.innerHTML = '<i class="fas fa-pen" aria-hidden="true"></i>';
+          renameBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.openRenameCategoryDialog(folder.name);
+          });
+
+          const deleteBtn = document.createElement("button");
+          deleteBtn.type = "button";
+          deleteBtn.className = "coria-handouts-cat-btn coria-handouts-cat-delete";
+          deleteBtn.dataset.action = "delete-category";
+          deleteBtn.dataset.categoryName = folder.name;
+          deleteBtn.title = `Excluir categoria "${folder.name}"`;
+          deleteBtn.setAttribute("aria-label", `Excluir categoria ${folder.name}`);
+          deleteBtn.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
+          deleteBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.openDeleteCategoryDialog(folder.name);
+          });
+
+          actionsWrap.appendChild(renameBtn);
+          actionsWrap.appendChild(deleteBtn);
+        }
+
         rightWrap.appendChild(actionsWrap);
       }
 
@@ -1559,6 +1712,22 @@ export class CoriaHubHandoutsEnhancer {
 
       emptyEl.appendChild(emptyIcon);
       emptyEl.appendChild(emptyText);
+
+      if (!trimmed && isGM && isEditingMode) {
+        const emptyAddBtn = document.createElement("button");
+        emptyAddBtn.type = "button";
+        emptyAddBtn.className = "coria-handouts-cat-add-btn coria-handouts-empty-add-btn";
+        emptyAddBtn.dataset.action = "add-handout-in-category";
+        emptyAddBtn.dataset.categoryName = DEFAULT_HANDOUT_CATEGORY;
+        emptyAddBtn.innerHTML = '<i class="fas fa-plus" aria-hidden="true"></i> Novo Handout';
+        emptyAddBtn.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.openCreateHandoutDialog({ defaultCategory: DEFAULT_HANDOUT_CATEGORY });
+        });
+        emptyEl.appendChild(emptyAddBtn);
+      }
+
       fragment.appendChild(emptyEl);
     }
 
@@ -2268,72 +2437,8 @@ export class CoriaHubHandoutsEnhancer {
   }
 
   // ---------------------------------------------------------------------------
-  // GM Dialogs (DialogV2 — Choice Popup, Create/Rename/Delete Category, New/Move Handout)
+  // GM Dialogs (DialogV2 — Create/Rename/Delete Category, New/Move Handout)
   // ---------------------------------------------------------------------------
-
-  /**
-   * Unified Edit Mode `+ Adicionar` popup offering 'Nova Categoria' or 'Novo Handout'.
-   */
-  static openAddChoiceDialog() {
-    if (typeof game === "undefined" || !game?.user?.isGM) return null;
-
-    const content = `
-      <div class="coria-hd-choice-wrap">
-        <p class="coria-hd-lead">Escolha o que deseja adicionar na aba Handouts:</p>
-        <div class="coria-hd-choice-grid">
-          <button type="button" class="coria-hd-choice-card" data-choice="category">
-            <span class="coria-hd-choice-icon"><i class="fas fa-folder-plus" aria-hidden="true"></i></span>
-            <span class="coria-hd-choice-title">Nova Categoria</span>
-            <span class="coria-hd-choice-desc">Cria uma categoria para organizar handouts. Categorias vazias ficam visíveis apenas para o Mestre.</span>
-          </button>
-          <button type="button" class="coria-hd-choice-card" data-choice="handout">
-            <span class="coria-hd-choice-icon"><i class="fas fa-file-alt" aria-hidden="true"></i></span>
-            <span class="coria-hd-choice-title">Novo Handout</span>
-            <span class="coria-hd-choice-desc">Cria um handout de imagem ou texto escolhendo a categoria de destino.</span>
-          </button>
-        </div>
-      </div>
-    `;
-
-    let dialogRef = null;
-    dialogRef = createV2Dialog(
-      {
-        title: "Adicionar em Handouts",
-        content,
-        buttons: {
-          cancel: {
-            icon: '<i class="fas fa-times"></i>',
-            label: "Cancelar"
-          }
-        },
-        render: (el) => {
-          raiseDialogAboveHub(el);
-          const root = el instanceof Element ? el : el?.[0];
-          if (!root) return;
-          root.querySelectorAll(".coria-hd-choice-card").forEach((btn) => {
-            btn.addEventListener("click", async (event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              const choice = btn.dataset.choice;
-              await dialogRef?.close?.();
-              if (choice === "category") {
-                this.openCreateCategoryDialog();
-              } else if (choice === "handout") {
-                this.openCreateHandoutDialog({ defaultCategory: DEFAULT_HANDOUT_CATEGORY });
-              }
-            });
-          });
-        }
-      },
-      {
-        classes: ["coria-handouts-dialog"],
-        width: 500
-      }
-    );
-
-    dialogRef.render(true);
-    return dialogRef;
-  }
 
   /**
    * Dialog to create a new handout category with live inline validation.

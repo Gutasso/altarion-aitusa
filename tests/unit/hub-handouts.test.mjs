@@ -523,7 +523,10 @@ function createDomHarness() {
         gmSlot.hidden = true;
         const addBtn = new MockElement("button");
         addBtn.type = "button";
-        addBtn.className = "coria-handouts-add-btn";
+        addBtn.className = "coria-handouts-add-btn coria-handouts-add-cat-btn";
+        addBtn.setAttribute("data-action", "create-category");
+        addBtn.title = "Criar nova categoria";
+        addBtn.textContent = "Nova Categoria";
         addBtn.hidden = true;
         gmSlot.appendChild(addBtn);
 
@@ -943,7 +946,7 @@ test("CoriaHubHandoutsEnhancer unifies toolbar, protects Geral, exposes custom c
 
     CoriaHubHandoutsEnhancer.enhanceNow();
 
-    // Unified toolbar adopts native Editar button, hides floating gmRow, and exposes unified + Adicionar
+    // Unified toolbar adopts native Editar button, hides floating gmRow, and exposes direct Nova Categoria button
     const toolbar = gridWrapper.querySelector("#coria-hub-handouts-search-toolbar");
     assert.ok(toolbar, "unified toolbar rendered");
     assert.ok(
@@ -957,9 +960,10 @@ test("CoriaHubHandoutsEnhancer unifies toolbar, protects Geral, exposes custom c
     );
     assert.ok(editBtn.classList.contains("is-editing"), "edit button reflects active editing mode");
     const toolbarAddBtn = toolbar.querySelector(".coria-handouts-add-btn");
-    assert.ok(toolbarAddBtn && toolbarAddBtn.hidden === false, "unified + Adicionar visible in Edit Mode");
+    assert.ok(toolbarAddBtn && toolbarAddBtn.hidden === false, "direct Nova Categoria button visible in Edit Mode");
+    assert.equal(toolbarAddBtn.dataset.action, "create-category", "top button targets direct category creation");
 
-    // Verify Geral is protected (NO rename, NO delete, NO quick-add duplication)
+    // Verify Geral is protected (NO rename, NO delete, NO native duplicate) while exposing + Handout
     const geralSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Geral"]');
     const cartasSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Cartas"]');
     const pistasSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Pistas"]');
@@ -970,14 +974,16 @@ test("CoriaHubHandoutsEnhancer unifies toolbar, protects Geral, exposes custom c
       pistasSection.querySelector(".coria-handouts-empty-cat-badge"),
       "Empty category displays GM-only empty badge"
     );
+    assert.equal(geralSection.querySelectorAll(".coria-handouts-cat-add-btn").length, 1, "Geral exposes + Handout button in Edit Mode");
     assert.equal(geralSection.querySelectorAll(".coria-handouts-cat-rename").length, 0, "Geral cannot be renamed");
     assert.equal(geralSection.querySelectorAll(".coria-handouts-cat-delete").length, 0, "Geral cannot be deleted");
     assert.equal(geralSection.querySelectorAll(".coria-create-btn").length, 0, "Geral has no duplicate native create btn");
 
-    // Custom categories expose quick-add, rename, and delete controls in Edit Mode
+    // Custom categories expose quick-add (+ Handout), rename, and delete controls in Edit Mode
     assert.equal(cartasSection.querySelectorAll(".coria-handouts-cat-add-btn").length, 1);
     assert.equal(cartasSection.querySelectorAll(".coria-handouts-cat-rename").length, 1);
     assert.equal(cartasSection.querySelectorAll(".coria-handouts-cat-delete").length, 1);
+    assert.equal(pistasSection.querySelectorAll(".coria-handouts-cat-add-btn").length, 1);
     assert.equal(pistasSection.querySelectorAll(".coria-handouts-cat-rename").length, 1);
     assert.equal(pistasSection.querySelectorAll(".coria-handouts-cat-delete").length, 1);
 
@@ -1588,7 +1594,8 @@ test("REQ-2, REQ-3 & REQ-4: CoriaHubHandoutsEnhancer CRUD persists categories, r
     assert.equal((await CoriaHubHandoutsEnhancer.deleteCategory("Relíquias")).reason, "forbidden");
     assert.equal((await CoriaHubHandoutsEnhancer.moveHandoutToCategory(hoInCat.journalEntry, "Geral")).reason, "forbidden");
     assert.equal((await CoriaHubHandoutsEnhancer.createHandout({ name: "X", handoutType: "text" })).reason, "forbidden");
-    assert.equal(CoriaHubHandoutsEnhancer.openAddChoiceDialog(), null);
+    assert.equal(CoriaHubHandoutsEnhancer.openCreateCategoryDialog(), null);
+    assert.equal(typeof CoriaHubHandoutsEnhancer.openAddChoiceDialog, "undefined", "intermediate choice popup removed");
 
     // Render DOM for player -> no GM slot visible, no empty category visible, and detail modal shows read-only pill (no <select>)
     const wrapper = new MockElement("div");
@@ -1661,7 +1668,7 @@ test("REQ-2, REQ-3 & REQ-4: CoriaHubHandoutsEnhancer CRUD persists categories, r
     CoriaHubHandoutsEnhancer.enhanceNow();
     assert.equal(detailModal.querySelector(".coria-handout-modal-category-row"), null);
 
-    // 8. Verify unified choice popup content offers BOTH 'Nova Categoria' and 'Novo Handout'
+    // 8. Verify top toolbar button opens Nova Categoria dialog directly (no intermediate choice popup!)
     let capturedDialogData = null;
     const origDialog = globalThis.Dialog;
     const origFoundry = globalThis.foundry;
@@ -1675,21 +1682,22 @@ test("REQ-2, REQ-3 & REQ-4: CoriaHubHandoutsEnhancer CRUD persists categories, r
       }
     };
     try {
-      CoriaHubHandoutsEnhancer.openAddChoiceDialog();
-      assert.ok(capturedDialogData, "GM openAddChoiceDialog creates dialog");
+      const topAddCatBtn = gridWrapper.querySelector(".coria-handouts-add-cat-btn");
+      assert.ok(topAddCatBtn, "direct Nova Categoria button exists in toolbar");
+      topAddCatBtn.dispatchEvent({
+        type: "click",
+        preventDefault: () => {},
+        stopPropagation: () => {}
+      });
+      assert.ok(capturedDialogData, "clicking top toolbar button opens Create Category dialog directly");
+      assert.equal(capturedDialogData.data.title, "Nova Categoria de Handouts");
       assert.ok(
-        capturedDialogData.data.content.includes('data-choice="category"') &&
-          capturedDialogData.data.content.includes("Nova Categoria"),
-        "choice popup offers Nova Categoria"
-      );
-      assert.ok(
-        capturedDialogData.data.content.includes('data-choice="handout"') &&
-          capturedDialogData.data.content.includes("Novo Handout"),
-        "choice popup offers Novo Handout"
+        capturedDialogData.data.content.includes('id="coria-hd-cat-name"'),
+        "dialog renders category name input directly without intermediate choice popup"
       );
       assert.ok(
         capturedDialogData.options.classes.includes("coria-handouts-dialog"),
-        "choice popup uses dedicated coria-handouts-dialog styling"
+        "category creation dialog uses dedicated coria-handouts-dialog styling"
       );
     } finally {
       globalThis.Dialog = origDialog;
@@ -1731,6 +1739,285 @@ test("REQ-2, REQ-3 & REQ-4: CoriaHubHandoutsEnhancer CRUD persists categories, r
     globalThis.Folder = origFolder;
     globalThis.JournalEntry = origJournalEntry;
     globalThis.ui = origUi;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// CR-20261226-731 — REQ-1 (Direct + Categoria, no choice popup, clean DialogV2)
+//                   REQ-2 (Timeline top bar standardization & strict scoping)
+// ---------------------------------------------------------------------------
+
+test("CR-20261226-731 REQ-1: intermediate 'Adicionar em Handouts' popup is fully removed and DialogV2 CSS has clean flex/button layout", () => {
+  const uiSrc = fs.readFileSync(
+    path.resolve(__dirname, "../../scripts/ui/hub-handouts-ui.js"),
+    "utf8"
+  );
+  const partialCss = fs.readFileSync(
+    path.resolve(__dirname, "../../css/partials/10-hub-handouts.css"),
+    "utf8"
+  );
+
+  assert.ok(!uiSrc.includes("openAddChoiceDialog"), "openAddChoiceDialog must be completely removed");
+  assert.ok(!uiSrc.includes("Adicionar em Handouts"), "intermediate popup title must be completely removed");
+  assert.ok(!partialCss.includes(".coria-hd-choice-"), "dead choice popup CSS classes must be removed");
+
+  // Direct category creation button with category icon & clear label
+  assert.ok(uiSrc.includes("fa-folder-plus"), "top button uses folder-plus category creation icon");
+  assert.ok(uiSrc.includes('data-action="create-category"'), "top button declares direct create-category action");
+  assert.ok(uiSrc.includes("this.openCreateCategoryDialog()"), "top button opens Create Category dialog directly");
+
+  // Clean Foundry v13 DialogV2 layout guards
+  assert.ok(
+    partialCss.includes("--button-focus-outline-color: transparent"),
+    "handouts dialogs clear Foundry v13 orange/red focus outline token"
+  );
+  assert.match(
+    partialCss,
+    /\.coria-handouts-dialog\s+footer\.form-footer\s+button[^{]*\{[^}]*display:\s*inline-flex\s*!important;[^}]*width:\s*auto\s*!important;/s,
+    "DialogV2 footer buttons enforce clean inline-flex auto width without overlap"
+  );
+  assert.match(
+    partialCss,
+    /\.coria-handouts-dialog\s+form\.dialog-form\s*\{[^}]*display:\s*flex\s*!important;[^}]*flex-direction:\s*column\s*!important;/s,
+    "DialogV2 form enforces flex-column layout so content scrolls cleanly above footer"
+  );
+});
+
+test("CR-20261226-731 REQ-2: Timeline top bar CSS is strictly scoped to #timeline-screen and shares Handouts design tokens", () => {
+  const partialCss = fs.readFileSync(
+    path.resolve(__dirname, "../../css/partials/10-hub-handouts.css"),
+    "utf8"
+  );
+  const bundledCss = fs.readFileSync(
+    path.resolve(__dirname, "../../css/altarion-aitusa.css"),
+    "utf8"
+  );
+
+  assert.match(
+    partialCss,
+    /#coria-hub-wrapper\s+#screen-journal\s+#timeline-screen\s+\.timeline-controls\s*\{[^}]*background:\s*transparent\s*!important;[^}]*border-bottom:\s*1px solid rgba\(255,\s*215,\s*0,\s*0\.16\)\s*!important;/s,
+    "Timeline controls strip opaque black bar and use same subtle hairline divider as Handouts"
+  );
+  assert.match(
+    partialCss,
+    /#coria-hub-wrapper\s+#screen-journal\s+#timeline-screen\s+\.coria-timeline-select-box\s*\{[^}]*max-width:\s*440px;[^}]*height:\s*40px;/s,
+    "Timeline chapter selector box constrains width and matches 40px Handouts search box height"
+  );
+  assert.match(
+    partialCss,
+    /#coria-hub-wrapper\s+#screen-journal\s+#timeline-screen\s+\.coria-timeline-select-box\s+\.timeline-chapter-select\s*\{[^}]*appearance:\s*none\s*!important;[^}]*background:\s*transparent\s*!important;[^}]*border:\s*none\s*!important;/s,
+    "Inner chapter <select> removes harsh native yellow border and browser arrow clash"
+  );
+  assert.match(
+    partialCss,
+    /#coria-hub-wrapper\s+#screen-journal\s+#timeline-screen\s+\.timeline-controls\s+\.timeline-header-btn\s*\{[^}]*height:\s*38px\s*!important;[^}]*border-radius:\s*7px\s*!important;/s,
+    "Timeline header buttons match 38px height and 7px radius of Handouts toolbar buttons"
+  );
+  assert.ok(
+    bundledCss.includes(".coria-timeline-select-box"),
+    "bundled css/altarion-aitusa.css includes Timeline toolbar rules"
+  );
+  const stripped = partialCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(!stripped.includes("body:has("), "must never use forbidden body:has()");
+});
+
+test("CR-20261226-731 REQ-2: CoriaHubHandoutsEnhancer standardizes Timeline top bar for GM (view & edit), players, empty chapters, and leaves Notes/Rules untouched", async () => {
+  const { MockElement, mockDoc, MockMutationObserver, mockHooks } = createDomHarness();
+
+  const origDoc = globalThis.document;
+  const origEl = globalThis.Element;
+  const origMO = globalThis.MutationObserver;
+  const origHooks = globalThis.Hooks;
+  const origGame = globalThis.game;
+
+  globalThis.document = mockDoc;
+  globalThis.Element = MockElement;
+  globalThis.MutationObserver = MockMutationObserver;
+  globalThis.Hooks = mockHooks;
+
+  try {
+    const { CoriaHubHandoutsEnhancer } = await import(
+      "../../scripts/ui/hub-handouts-ui.js"
+    );
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+
+    const buildTimelineDom = ({ isGM, isEditingMode, hasChapters = true, eventCount = 3 }) => {
+      mockDoc.body.replaceChildren();
+      const wrapper = new MockElement("div");
+      wrapper.id = "coria-hub-wrapper";
+      const screenJournal = new MockElement("section");
+      screenJournal.id = "screen-journal";
+      screenJournal.className = "coria-screen active";
+
+      const navBtn = new MockElement("button");
+      navBtn.className = "journal-nav-btn active";
+      navBtn.setAttribute("data-category", "timeline");
+
+      const gridWrapper = new MockElement("div");
+      gridWrapper.id = "journal-grid-wrapper";
+
+      const timelineScreen = new MockElement("div");
+      timelineScreen.id = "timeline-screen";
+
+      const controls = new MockElement("div");
+      controls.className = "timeline-controls";
+
+      let selectEl = null;
+      let emptyChapterDiv = null;
+      if (hasChapters) {
+        selectEl = new MockElement("select");
+        selectEl.id = "timeline-chapter-select";
+        selectEl.className = "timeline-chapter-select";
+        const opt = new MockElement("option");
+        opt.value = "ch-0";
+        opt.textContent = "Capítulo 0 - Background";
+        selectEl.appendChild(opt);
+        controls.appendChild(selectEl);
+      } else {
+        emptyChapterDiv = new MockElement("div");
+        emptyChapterDiv.textContent = "Nenhum Capítulo";
+        controls.appendChild(emptyChapterDiv);
+      }
+
+      let gmButtonsDiv = null;
+      let editBtn = null;
+      if (isGM) {
+        gmButtonsDiv = new MockElement("div");
+        if (isEditingMode) {
+          const orderBtn = new MockElement("button");
+          orderBtn.id = "btn-timeline-edit";
+          orderBtn.className = "timeline-header-btn active";
+          orderBtn.textContent = "Ordenar";
+
+          const addChBtn = new MockElement("button");
+          addChBtn.id = "btn-add-chapter";
+          addChBtn.className = "timeline-header-btn";
+          addChBtn.textContent = "Novo Capítulo";
+
+          const addEvBtn = new MockElement("button");
+          addEvBtn.id = "btn-add-timeline";
+          addEvBtn.className = "timeline-header-btn";
+          addEvBtn.textContent = "Novo Evento";
+
+          gmButtonsDiv.appendChild(orderBtn);
+          gmButtonsDiv.appendChild(addChBtn);
+          gmButtonsDiv.appendChild(addEvBtn);
+        }
+        editBtn = new MockElement("button");
+        editBtn.className = "timeline-header-btn coria-edit-mode-btn";
+        editBtn.textContent = isEditingMode ? "Concluir" : "Editar";
+        gmButtonsDiv.appendChild(editBtn);
+        controls.appendChild(gmButtonsDiv);
+      }
+
+      const timelineWrapper = new MockElement("div");
+      timelineWrapper.id = "timeline-wrapper";
+      timelineWrapper.className = "timeline-wrapper";
+      const nodesContainer = new MockElement("div");
+      nodesContainer.id = "timeline-nodes";
+      nodesContainer.className = "timeline-nodes-container";
+      for (let i = 0; i < eventCount; i++) {
+        const node = new MockElement("div");
+        node.className = "timeline-node";
+        nodesContainer.appendChild(node);
+      }
+      timelineWrapper.appendChild(nodesContainer);
+
+      timelineScreen.appendChild(controls);
+      timelineScreen.appendChild(timelineWrapper);
+      gridWrapper.appendChild(timelineScreen);
+      screenJournal.appendChild(navBtn);
+      screenJournal.appendChild(gridWrapper);
+      wrapper.appendChild(screenJournal);
+      mockDoc.body.appendChild(wrapper);
+
+      return { wrapper, screenJournal, navBtn, gridWrapper, timelineScreen, controls, selectEl, emptyChapterDiv, gmButtonsDiv, editBtn };
+    };
+
+    // Case 1: GM Edit Mode on Timeline -> wraps exact <select> preserving change listeners, adopts GM buttons, sets .is-editing, counts events
+    globalThis.game = { user: { id: "gm-1", isGM: true }, coriaHubMenu: { _isEditingMode: true } };
+    const gmEdit = buildTimelineDom({ isGM: true, isEditingMode: true, hasChapters: true, eventCount: 4 });
+    let selectChangeCount = 0;
+    gmEdit.selectEl.addEventListener("change", () => { selectChangeCount++; });
+
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    // Run a second time to verify strict idempotency
+    CoriaHubHandoutsEnhancer.enhanceNow();
+
+    assert.equal(gmEdit.controls.querySelectorAll(".coria-timeline-select-box").length, 1, "chapter select wrapped exactly once");
+    assert.equal(
+      gmEdit.controls.querySelector(".coria-timeline-select-box .timeline-chapter-select"),
+      gmEdit.selectEl,
+      "original <select> DOM node preserved inside wrapper"
+    );
+    gmEdit.selectEl.dispatchEvent({ type: "change" });
+    assert.equal(selectChangeCount, 1, "native <select> change listener remains intact after wrapping");
+
+    assert.ok(gmEdit.controls.querySelector(".coria-timeline-select-icon"), "chapter icon rendered");
+    assert.ok(gmEdit.controls.querySelector(".coria-timeline-select-caret"), "aligned chevron caret rendered");
+    assert.equal(gmEdit.controls.querySelector(".coria-timeline-count-badge")?.textContent, "4 eventos");
+    assert.ok(gmEdit.editBtn.classList.contains("is-editing"), "Concluir button marked .is-editing in Edit Mode");
+    assert.equal(gmEdit.controls.querySelector(".coria-timeline-gm-slot"), gmEdit.gmButtonsDiv, "native GM buttons adopted without recreation");
+
+    // Case 2: GM View Mode -> Editar button NOT marked .is-editing, singular '1 evento'
+    globalThis.game = { user: { id: "gm-1", isGM: true }, coriaHubMenu: { _isEditingMode: false } };
+    const gmView = buildTimelineDom({ isGM: true, isEditingMode: false, hasChapters: true, eventCount: 1 });
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    assert.equal(gmView.editBtn.classList.contains("is-editing"), false, "Editar button not active in view mode");
+    assert.equal(gmView.controls.querySelector(".coria-timeline-count-badge")?.textContent, "1 evento");
+
+    // Case 3: Player View -> balanced chapter select + event counter, zero GM buttons
+    globalThis.game = { user: { id: "p-1", isGM: false }, coriaHubMenu: { _isEditingMode: false } };
+    const playerView = buildTimelineDom({ isGM: false, isEditingMode: false, hasChapters: true, eventCount: 2 });
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    assert.equal(playerView.controls.querySelectorAll(".coria-timeline-select-box").length, 1);
+    assert.equal(playerView.controls.querySelector(".coria-timeline-count-badge")?.textContent, "2 eventos");
+    assert.equal(playerView.controls.querySelector(".coria-timeline-gm-slot"), null);
+
+    // Case 4: Empty chapters state ('Nenhum Capítulo') -> cleanly tagged without breaking layout
+    globalThis.game = { user: { id: "p-1", isGM: false }, coriaHubMenu: { _isEditingMode: false } };
+    const emptyChapters = buildTimelineDom({ isGM: false, isEditingMode: false, hasChapters: false, eventCount: 0 });
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    assert.ok(
+      emptyChapters.emptyChapterDiv.classList.contains("coria-timeline-empty-chapter"),
+      "empty chapter placeholder tagged cleanly"
+    );
+    assert.equal(emptyChapters.controls.querySelector(".coria-timeline-count-badge")?.hidden, true);
+
+    // Case 5: Notes / Rules tab isolation -> switching to 'notes' never injects handouts or timeline wrappers
+    mockDoc.body.replaceChildren();
+    const notesWrapper = new MockElement("div");
+    notesWrapper.id = "coria-hub-wrapper";
+    const notesScreen = new MockElement("section");
+    notesScreen.id = "screen-journal";
+    notesScreen.className = "coria-screen active";
+    const notesNav = new MockElement("button");
+    notesNav.className = "journal-nav-btn active";
+    notesNav.setAttribute("data-category", "notes");
+    const notesGrid = new MockElement("div");
+    notesGrid.id = "journal-grid-wrapper";
+    const nativeNotesCard = new MockElement("div");
+    nativeNotesCard.className = "compendium-card";
+    notesGrid.appendChild(nativeNotesCard);
+    notesScreen.appendChild(notesNav);
+    notesScreen.appendChild(notesGrid);
+    notesWrapper.appendChild(notesScreen);
+    mockDoc.body.appendChild(notesWrapper);
+
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    assert.equal(notesGrid.querySelector("#coria-hub-handouts-search-toolbar"), null);
+    assert.equal(notesGrid.querySelector(".coria-timeline-toolbar"), null);
+    assert.equal(notesGrid.children.length, 1, "Notes tab DOM stays completely untouched");
+
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.Element = origEl;
+    globalThis.MutationObserver = origMO;
+    globalThis.Hooks = origHooks;
+    globalThis.game = origGame;
   }
 });
 
