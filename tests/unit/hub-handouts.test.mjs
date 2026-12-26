@@ -4,13 +4,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_HANDOUT_CATEGORY,
   normalizeSearchText,
+  normalizeCategoryName,
+  normalizeCategoryKey,
+  isProtectedCategoryName,
+  validateCategoryName,
   safeDecodePathSegment,
   extractFolderFromAssetPath,
   isDescendantOfFolder,
   resolveJournalFolderPath,
+  collectManagedHandoutFolders,
   isHandoutVisibleToUser,
   resolveHandoutFolderName,
+  buildHandoutCategoryOptions,
   groupAndFilterHandouts
 } from "../../scripts/helpers/hub-handouts-logic.js";
 
@@ -421,6 +428,23 @@ function createDomHarness() {
     remove(...tokens) {
       for (const t of tokens) this._set.delete(t);
     }
+    toggle(token, force) {
+      if (!token) return false;
+      if (force === true) {
+        this._set.add(token);
+        return true;
+      }
+      if (force === false) {
+        this._set.delete(token);
+        return false;
+      }
+      if (this._set.has(token)) {
+        this._set.delete(token);
+        return false;
+      }
+      this._set.add(token);
+      return true;
+    }
     contains(token) {
       return this._set.has(token);
     }
@@ -473,7 +497,7 @@ function createDomHarness() {
     set innerHTML(val) {
       this._innerHTML = String(val ?? "");
       this.children = [];
-      // Minimal parser for the search toolbar HTML used in _ensureToolbar
+      // Minimal parser for the unified toolbar HTML used in _ensureToolbar
       if (this._innerHTML.includes("coria-handouts-search-input")) {
         const box = new MockElement("div");
         box.className = "coria-handouts-search-box";
@@ -489,10 +513,24 @@ function createDomHarness() {
         box.appendChild(icon);
         box.appendChild(input);
         box.appendChild(clearBtn);
+
+        const actions = new MockElement("div");
+        actions.className = "coria-handouts-toolbar-actions";
         const badge = new MockElement("span");
         badge.className = "coria-handouts-total-badge";
+        const gmSlot = new MockElement("div");
+        gmSlot.className = "coria-handouts-toolbar-gm-slot";
+        gmSlot.hidden = true;
+        const addBtn = new MockElement("button");
+        addBtn.type = "button";
+        addBtn.className = "coria-handouts-add-btn";
+        addBtn.hidden = true;
+        gmSlot.appendChild(addBtn);
+
+        actions.appendChild(badge);
+        actions.appendChild(gmSlot);
         this.appendChild(box);
-        this.appendChild(badge);
+        this.appendChild(actions);
       }
     }
 
@@ -642,7 +680,8 @@ function createDomHarness() {
         .split(",")
         .map((s) => s.trim())
         .some((sel) => {
-          const tokens = sel.split(/\s+/).filter(Boolean);
+          const tokens = sel.match(/(?:[^\s\[]+|\[[^\]]*\])+/g) || [];
+          if (tokens.length === 0) return false;
           if (tokens.length === 1) return this._matchesSimple(tokens[0]);
           if (!this._matchesSimple(tokens[tokens.length - 1])) return false;
           let cur = this.parentElement;
@@ -824,7 +863,7 @@ test("CoriaHubHandoutsEnhancer body-observer fallback detects wrapper insertion/
   }
 });
 
-test("CoriaHubHandoutsEnhancer prevents duplicate '+ Adicionar' in Geral and handles Escape clearing cleanly", async () => {
+test("CoriaHubHandoutsEnhancer unifies toolbar, protects Geral, exposes custom category Edit controls, and handles Escape clearing cleanly", async () => {
   const { MockElement, mockDoc, observers, MockMutationObserver, mockHooks } = createDomHarness();
 
   const origDoc = globalThis.document;
@@ -840,7 +879,8 @@ test("CoriaHubHandoutsEnhancer prevents duplicate '+ Adicionar' in Geral and han
 
   const mainFolder = { id: "f-handouts", name: "Handouts", type: "JournalEntry", folder: null, children: [] };
   const subFolder = { id: "f-cartas", name: "Cartas", type: "JournalEntry", folder: mainFolder, children: [] };
-  mainFolder.children = [{ folder: subFolder }];
+  const emptyFolder = { id: "f-pistas", name: "Pistas", type: "JournalEntry", folder: mainFolder, children: [] };
+  mainFolder.children = [{ folder: subFolder }, { folder: emptyFolder }];
 
   const jRoot = {
     id: "j1",
@@ -859,7 +899,7 @@ test("CoriaHubHandoutsEnhancer prevents duplicate '+ Adicionar' in Geral and han
 
   globalThis.game = {
     user: { id: "gm1", isGM: true },
-    folders: [mainFolder, subFolder],
+    folders: [mainFolder, subFolder, emptyFolder],
     journal: [jRoot, jSub],
     coriaHubMenu: { _isEditingMode: true }
   };
@@ -882,7 +922,7 @@ test("CoriaHubHandoutsEnhancer prevents duplicate '+ Adicionar' in Geral and han
     const gridWrapper = new MockElement("div");
     gridWrapper.id = "journal-grid-wrapper";
 
-    // Native gmControlsRow WITH global root + Adicionar button (data-folder-name="")
+    // Native gmControlsRow WITH native Editar button
     const gmRow = new MockElement("div");
     const headerBtns = new MockElement("div");
     headerBtns.className = "header-buttons";
@@ -903,21 +943,46 @@ test("CoriaHubHandoutsEnhancer prevents duplicate '+ Adicionar' in Geral and han
 
     CoriaHubHandoutsEnhancer.enhanceNow();
 
-    // Verify Geral does NOT have a duplicate + Adicionar button, while Cartas DOES
+    // Unified toolbar adopts native Editar button, hides floating gmRow, and exposes unified + Adicionar
+    const toolbar = gridWrapper.querySelector("#coria-hub-handouts-search-toolbar");
+    assert.ok(toolbar, "unified toolbar rendered");
+    assert.ok(
+      gmRow.classList.contains("coria-handouts-original-grid-hidden"),
+      "floating native gmControlsRow is hidden after adoption"
+    );
+    assert.equal(
+      toolbar.querySelector(".coria-edit-mode-btn"),
+      editBtn,
+      "native Editar/Concluir button adopted into unified toolbar without losing listeners"
+    );
+    assert.ok(editBtn.classList.contains("is-editing"), "edit button reflects active editing mode");
+    const toolbarAddBtn = toolbar.querySelector(".coria-handouts-add-btn");
+    assert.ok(toolbarAddBtn && toolbarAddBtn.hidden === false, "unified + Adicionar visible in Edit Mode");
+
+    // Verify Geral is protected (NO rename, NO delete, NO quick-add duplication)
     const geralSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Geral"]');
     const cartasSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Cartas"]');
+    const pistasSection = gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Pistas"]');
     assert.ok(geralSection, "Geral section rendered");
     assert.ok(cartasSection, "Cartas section rendered");
-    assert.equal(
-      geralSection.querySelectorAll(".coria-create-btn").length,
-      0,
-      "Geral must NOT duplicate + Adicionar when gmControlsRow already provides data-folder-name=''"
+    assert.ok(pistasSection, "Empty category Pistas rendered for GM");
+    assert.ok(
+      pistasSection.querySelector(".coria-handouts-empty-cat-badge"),
+      "Empty category displays GM-only empty badge"
     );
-    assert.equal(
-      cartasSection.querySelectorAll('.coria-create-btn[data-folder-name="Cartas"]').length,
-      1,
-      "Direct depth-1 subfolder Cartas keeps its + Adicionar button"
-    );
+    assert.equal(geralSection.querySelectorAll(".coria-handouts-cat-rename").length, 0, "Geral cannot be renamed");
+    assert.equal(geralSection.querySelectorAll(".coria-handouts-cat-delete").length, 0, "Geral cannot be deleted");
+    assert.equal(geralSection.querySelectorAll(".coria-create-btn").length, 0, "Geral has no duplicate native create btn");
+
+    // Custom categories expose quick-add, rename, and delete controls in Edit Mode
+    assert.equal(cartasSection.querySelectorAll(".coria-handouts-cat-add-btn").length, 1);
+    assert.equal(cartasSection.querySelectorAll(".coria-handouts-cat-rename").length, 1);
+    assert.equal(cartasSection.querySelectorAll(".coria-handouts-cat-delete").length, 1);
+    assert.equal(pistasSection.querySelectorAll(".coria-handouts-cat-rename").length, 1);
+    assert.equal(pistasSection.querySelectorAll(".coria-handouts-cat-delete").length, 1);
+
+    // Cards in GM Edit Mode expose quick move-category button
+    assert.equal(gridWrapper.querySelectorAll(".coria-handout-move-cat-btn").length, 2);
 
     // Verify Escape key behavior on search input
     const input = gridWrapper.querySelector(".coria-handouts-search-input");
@@ -1031,6 +1096,642 @@ test("groupAndFilterHandouts supports nested folder search and hides GM-only fol
   });
   assert.equal(gmSecret.totalCount, 1);
   assert.equal(gmSecret.folders[0].name, "Segredos do Mestre");
+});
+
+// ---------------------------------------------------------------------------
+// CR-20261226-858 — REQ-1, REQ-2, REQ-3, REQ-4 comprehensive test suite
+// ---------------------------------------------------------------------------
+
+test("REQ-1: Handouts toolbar CSS eliminates double border, constrains search width, and stays responsive without body:has()", () => {
+  const partialCss = fs.readFileSync(
+    path.resolve(__dirname, "../../css/partials/10-hub-handouts.css"),
+    "utf8"
+  );
+  const bundledCss = fs.readFileSync(
+    path.resolve(__dirname, "../../css/altarion-aitusa.css"),
+    "utf8"
+  );
+
+  // Outer toolbar has NO enclosing box border (prevents box-inside-box)
+  assert.match(
+    partialCss,
+    /#coria-hub-wrapper\s+#coria-hub-handouts-search-toolbar\s*\{[^}]*border:\s*none;/s,
+    "outer toolbar must not wrap search box in a second outer border"
+  );
+  // Inner input strips Foundry default border and background completely
+  assert.match(
+    partialCss,
+    /#coria-hub-wrapper\s+\.coria-handouts-search-input\s*\{[^}]*background:\s*transparent\s*!important;[^}]*border:\s*none\s*!important;/s,
+    "search input must have transparent background and no inner border"
+  );
+  // Search box enforces proportional max-width and single border with focus-within
+  assert.match(
+    partialCss,
+    /#coria-hub-wrapper\s+\.coria-handouts-search-box\s*\{[^}]*max-width:\s*460px;/s,
+    "search box must avoid disproportionate stretching on wide viewports"
+  );
+  assert.ok(
+    partialCss.includes(".coria-handouts-search-box:focus-within"),
+    "single search box must style focus-within cleanly"
+  );
+  assert.ok(
+    partialCss.includes("@media (max-width: 760px)"),
+    "toolbar must include responsive breakpoint for smaller windows"
+  );
+  const strippedCss = partialCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(!strippedCss.includes("body:has("), "must never use forbidden body:has()");
+  assert.ok(
+    bundledCss.includes(".coria-handouts-toolbar-actions"),
+    "bundled css/altarion-aitusa.css must be in sync with partial"
+  );
+});
+
+test("REQ-2 & REQ-4: validateCategoryName enforces non-empty, protected Geral, case-insensitive duplicates, and case-only renames", () => {
+  const existing = ["Cartas", "Mapas Antigos"];
+
+  assert.equal(validateCategoryName("", existing).valid, false);
+  assert.equal(validateCategoryName("   \t  ", existing).reason, "empty");
+
+  // Reserved default category protection (case-insensitive + trimmed)
+  assert.equal(isProtectedCategoryName("Geral"), true);
+  assert.equal(isProtectedCategoryName("  GERAL  "), true);
+  assert.equal(validateCategoryName("Geral", existing).reason, "reserved");
+  assert.equal(validateCategoryName("  geral ", existing).reason, "reserved");
+
+  // Case-insensitive duplicate detection ignoring outer spaces
+  assert.equal(validateCategoryName("cartas", existing).reason, "duplicate");
+  assert.equal(validateCategoryName("  CARTAS  ", existing).reason, "duplicate");
+  assert.equal(validateCategoryName("MAPAS ANTIGOS", existing).reason, "duplicate");
+
+  // Invalid path separator
+  assert.equal(validateCategoryName("Elnor / Cartas", existing).reason, "invalid_chars");
+  assert.equal(validateCategoryName("A\\B", existing).reason, "invalid_chars");
+
+  // Valid new name trims outer whitespace
+  const ok = validateCategoryName("  Pistas Secretas  ", existing);
+  assert.equal(ok.valid, true);
+  assert.equal(ok.value, "Pistas Secretas");
+  assert.equal(ok.unchanged, false);
+
+  // Renaming existing category: exact same name -> valid & unchanged; case-only change -> valid & changed; colliding with another -> rejected
+  const sameExact = validateCategoryName("Cartas", existing, { currentName: "Cartas" });
+  assert.equal(sameExact.valid, true);
+  assert.equal(sameExact.unchanged, true);
+
+  const caseOnlyRename = validateCategoryName("CARTAS", existing, { currentName: "Cartas" });
+  assert.equal(caseOnlyRename.valid, true);
+  assert.equal(caseOnlyRename.unchanged, false);
+  assert.equal(caseOnlyRename.value, "CARTAS");
+
+  const renameCollision = validateCategoryName("  mapas antigos ", existing, { currentName: "Cartas" });
+  assert.equal(renameCollision.valid, false);
+  assert.equal(renameCollision.reason, "duplicate");
+
+  assert.equal(DEFAULT_HANDOUT_CATEGORY, "Geral");
+  assert.equal(normalizeCategoryName("  Runas  "), "Runas");
+  assert.equal(normalizeCategoryKey("  ÁREAS "), "áreas");
+});
+
+test("REQ-3: Empty categories and GM-only-handout categories are visible ONLY to GM and hidden from players (including search)", () => {
+  const gmUser = { id: "gm-1", isGM: true };
+  const playerUser = { id: "p-1", isGM: false };
+
+  const fRoot = { id: "f-root", name: "Handouts", type: "JournalEntry", folder: null };
+  const fEmpty = { id: "f-empty", name: "Pistas Futuras", type: "JournalEntry", folder: fRoot };
+  const fSecret = { id: "f-secret", name: "Conspiração do Vilão", type: "JournalEntry", folder: fRoot };
+  const fPublic = { id: "f-public", name: "Cartas", type: "JournalEntry", folder: fRoot };
+  const folders = new Map([
+    [fRoot.id, fRoot],
+    [fEmpty.id, fEmpty],
+    [fSecret.id, fSecret],
+    [fPublic.id, fPublic]
+  ]);
+
+  const managed = collectManagedHandoutFolders(fRoot, folders);
+  assert.deepEqual(
+    managed.map((m) => m.name),
+    ["Cartas", "Conspiração do Vilão", "Pistas Futuras"]
+  );
+
+  const items = [
+    {
+      id: "h-public",
+      name: "Carta do Rei",
+      documentName: "JournalEntry",
+      folder: fPublic,
+      ownership: { default: 2 }
+    },
+    {
+      id: "h-secret",
+      name: "Plano do Culto",
+      documentName: "JournalEntry",
+      folder: fSecret,
+      ownership: { default: 0 }
+    }
+  ];
+
+  // GM sees ALL categories: populated, GM-only, AND truly empty (0 handouts)
+  const gmGrouped = groupAndFilterHandouts(items, {
+    user: gmUser,
+    foldersCollection: folders,
+    stripRootFolderName: "Handouts",
+    registeredCategories: managed
+  });
+  assert.deepEqual(
+    gmGrouped.folders.map((f) => ({ name: f.name, count: f.count, isEmpty: f.isEmpty })),
+    [
+      { name: "Cartas", count: 1, isEmpty: false },
+      { name: "Conspiração do Vilão", count: 1, isEmpty: false },
+      { name: "Pistas Futuras", count: 0, isEmpty: true }
+    ]
+  );
+
+  // Player sees ONLY "Cartas" — neither empty "Pistas Futuras" nor GM-only "Conspiração do Vilão" leak!
+  const playerGrouped = groupAndFilterHandouts(items, {
+    user: playerUser,
+    foldersCollection: folders,
+    stripRootFolderName: "Handouts",
+    registeredCategories: managed
+  });
+  assert.deepEqual(
+    playerGrouped.folders.map((f) => f.name),
+    ["Cartas"]
+  );
+  assert.equal(playerGrouped.totalCount, 1);
+
+  // Player searching by empty or GM-only category names gets 0 results (no spoiler leak)
+  assert.equal(
+    groupAndFilterHandouts(items, {
+      query: "pistas",
+      user: playerUser,
+      foldersCollection: folders,
+      stripRootFolderName: "Handouts",
+      registeredCategories: managed
+    }).folders.length,
+    0
+  );
+  assert.equal(
+    groupAndFilterHandouts(items, {
+      query: "conspiracao",
+      user: playerUser,
+      foldersCollection: folders,
+      stripRootFolderName: "Handouts",
+      registeredCategories: managed
+    }).folders.length,
+    0
+  );
+
+  // GM searching for empty category name DOES find it
+  const gmEmptySearch = groupAndFilterHandouts(items, {
+    query: "pistas",
+    user: gmUser,
+    foldersCollection: folders,
+    stripRootFolderName: "Handouts",
+    registeredCategories: managed
+  });
+  assert.equal(gmEmptySearch.folders.length, 1);
+  assert.equal(gmEmptySearch.folders[0].name, "Pistas Futuras");
+  assert.equal(gmEmptySearch.folders[0].isEmpty, true);
+
+  // Once a previously empty category receives a player-visible handout, players immediately see it!
+  const updatedItems = [
+    ...items,
+    {
+      id: "h-now-public",
+      name: "Bilhete Encontrado",
+      documentName: "JournalEntry",
+      folder: fEmpty,
+      ownership: { default: 2 }
+    }
+  ];
+  const playerAfterShare = groupAndFilterHandouts(updatedItems, {
+    user: playerUser,
+    foldersCollection: folders,
+    stripRootFolderName: "Handouts",
+    registeredCategories: managed
+  });
+  assert.deepEqual(
+    playerAfterShare.folders.map((f) => f.name),
+    ["Cartas", "Pistas Futuras"]
+  );
+});
+
+test("REQ-4: buildHandoutCategoryOptions lists Geral first, merges managed + legacy categories, and excludes backups", () => {
+  const fRoot = { id: "f-root", name: "Handouts", type: "JournalEntry", folder: null };
+  const fMapas = { id: "f-mapas", name: "Mapas", type: "JournalEntry", folder: fRoot };
+  const folders = new Map([
+    [fRoot.id, fRoot],
+    [fMapas.id, fMapas]
+  ]);
+
+  const options = buildHandoutCategoryOptions({
+    managedCategories: [{ name: "Mapas", id: "f-mapas" }, { name: "Pistas" }],
+    existingItems: [
+      { id: "1", name: "Templo", path: "modules/coria-hub/handouts/Underwater%20Temple/a.png" },
+      { id: "2", name: "Altarion_Backup", path: "modules/coria-hub/handouts/BackupCat/b.png" },
+      { id: "3", name: "Aitusa_Bakcup", path: "modules/coria-hub/handouts/BakcupCat/c.png" }
+    ],
+    foldersCollection: folders,
+    includeCurrentCategory: "Relíquias"
+  });
+
+  assert.equal(options[0].name, "Geral");
+  assert.equal(options[0].isDefault, true);
+  assert.deepEqual(
+    options.map((o) => o.name),
+    ["Geral", "Mapas", "Pistas", "Relíquias", "Underwater Temple"]
+  );
+});
+
+test("REQ-2, REQ-3 & REQ-4: CoriaHubHandoutsEnhancer CRUD persists categories, renames/updates handouts, deletes safely to Geral, blocks players, and syncs detail modal", async () => {
+  const { MockElement, mockDoc, MockMutationObserver, mockHooks } = createDomHarness();
+
+  const origDoc = globalThis.document;
+  const origEl = globalThis.Element;
+  const origMO = globalThis.MutationObserver;
+  const origHooks = globalThis.Hooks;
+  const origGame = globalThis.game;
+  const origFolder = globalThis.Folder;
+  const origJournalEntry = globalThis.JournalEntry;
+  const origUi = globalThis.ui;
+
+  globalThis.document = mockDoc;
+  globalThis.Element = MockElement;
+  globalThis.MutationObserver = MockMutationObserver;
+  globalThis.Hooks = mockHooks;
+  globalThis.ui = { notifications: { info: () => {}, warn: () => {}, error: () => {} } };
+
+  // In-memory Foundry simulation for Folder, JournalEntry, and world settings
+  let nextId = 1;
+  const foldersList = [];
+  const journalsList = [];
+  const settingsStore = new Map([["altarion-aitusa.handoutCategories", []]]);
+
+  const makeFolder = ({ name, type = "JournalEntry", folder = null }) => {
+    const doc = {
+      id: `fld-${nextId++}`,
+      name,
+      type,
+      folder: typeof folder === "string" ? foldersList.find((f) => f.id === folder) || null : folder,
+      async update(patch) {
+        if (patch.name !== undefined) this.name = patch.name;
+        if (patch.folder !== undefined) {
+          this.folder =
+            typeof patch.folder === "string"
+              ? foldersList.find((f) => f.id === patch.folder) || null
+              : patch.folder;
+        }
+        return this;
+      },
+      async delete() {
+        const idx = foldersList.indexOf(this);
+        if (idx !== -1) foldersList.splice(idx, 1);
+        return this;
+      }
+    };
+    foldersList.push(doc);
+    return doc;
+  };
+
+  const applyJournalPatch = (doc, patch) => {
+    if (patch.name !== undefined) doc.name = patch.name;
+    if (patch.folder !== undefined) {
+      doc.folder =
+        typeof patch.folder === "string"
+          ? foldersList.find((f) => f.id === patch.folder) || null
+          : patch.folder;
+    }
+    if (patch["flags.altarion-aitusa.handoutCategory"] !== undefined) {
+      doc.flags["altarion-aitusa"] = doc.flags["altarion-aitusa"] || {};
+      doc.flags["altarion-aitusa"].handoutCategory = patch["flags.altarion-aitusa.handoutCategory"];
+    }
+    if ("flags.altarion-aitusa.-=handoutCategory" in patch) {
+      if (doc.flags["altarion-aitusa"]) {
+        delete doc.flags["altarion-aitusa"].handoutCategory;
+      }
+    }
+  };
+
+  const makeJournal = ({ name, folder = null, pages = [], flags = {}, ownership = { default: 2 } }) => {
+    const doc = {
+      id: `jrn-${nextId++}`,
+      name,
+      documentName: "JournalEntry",
+      folder: typeof folder === "string" ? foldersList.find((f) => f.id === folder) || null : folder,
+      pages: { contents: pages },
+      flags: structuredClone(flags),
+      ownership,
+      getFlag(scope, key) {
+        return this.flags?.[scope]?.[key];
+      },
+      async update(patch) {
+        applyJournalPatch(this, patch);
+        return this;
+      }
+    };
+    journalsList.push(doc);
+    return doc;
+  };
+
+  globalThis.Folder = {
+    async create(data) {
+      return makeFolder(data);
+    }
+  };
+  globalThis.JournalEntry = {
+    async create(data) {
+      return makeJournal(data);
+    },
+    async updateDocuments(updates) {
+      for (const patch of updates) {
+        const doc = journalsList.find((j) => j.id === patch._id);
+        if (doc) applyJournalPatch(doc, patch);
+      }
+    }
+  };
+
+  const mainFolder = makeFolder({ name: "Handouts", folder: null });
+
+  const foldersCollection = {
+    get: (id) => foldersList.find((f) => f.id === id) || null,
+    values: () => foldersList.values(),
+    [Symbol.iterator]: () => foldersList[Symbol.iterator]()
+  };
+  const journalCollection = {
+    get: (id) => journalsList.find((j) => j.id === id) || null,
+    values: () => journalsList.values(),
+    [Symbol.iterator]: () => journalsList[Symbol.iterator]()
+  };
+
+  globalThis.game = {
+    user: { id: "gm-1", isGM: true },
+    folders: foldersCollection,
+    journal: journalCollection,
+    settings: {
+      settings: settingsStore,
+      get: (mod, key) => settingsStore.get(`${mod}.${key}`),
+      set: async (mod, key, val) => settingsStore.set(`${mod}.${key}`, val)
+    },
+    coriaHubMenu: { _isEditingMode: true }
+  };
+
+  try {
+    const { CoriaHubHandoutsEnhancer } = await import(
+      "../../scripts/ui/hub-handouts-ui.js"
+    );
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+
+    // 1. Create custom category (GM) + validate duplicate/reserved rejections
+    const created = await CoriaHubHandoutsEnhancer.createCategory("  Cartas Antigas  ");
+    assert.equal(created.ok, true);
+    assert.equal(created.name, "Cartas Antigas");
+    assert.ok(created.folder && created.folder.name === "Cartas Antigas");
+
+    const dup = await CoriaHubHandoutsEnhancer.createCategory("cartas antigas");
+    assert.equal(dup.ok, false);
+    assert.equal(dup.reason, "duplicate");
+
+    const geralCreate = await CoriaHubHandoutsEnhancer.createCategory("Geral");
+    assert.equal(geralCreate.ok, false);
+    assert.equal(geralCreate.reason, "reserved");
+
+    // 2. Create a handout inside "Cartas Antigas" and another directly in "Geral"
+    const hoInCat = await CoriaHubHandoutsEnhancer.createHandout({
+      name: "Carta de Myrakion",
+      category: "Cartas Antigas",
+      handoutType: "image",
+      img: "modules/coria-hub/handouts/carta.webp"
+    });
+    assert.equal(hoInCat.ok, true);
+    assert.equal(hoInCat.journalEntry.folder.id, created.folder.id);
+
+    const hoMissingImg = await CoriaHubHandoutsEnhancer.createHandout({
+      name: "Sem Imagem",
+      category: "Geral",
+      handoutType: "image",
+      img: ""
+    });
+    assert.equal(hoMissingImg.ok, false);
+    assert.equal(hoMissingImg.reason, "missing_image");
+
+    // Legacy asset-path handout sitting directly inside Handouts root
+    const legacyHo = makeJournal({
+      name: "Sala Submersa",
+      folder: mainFolder,
+      pages: [{ type: "image", src: "modules/coria-hub/handouts/Underwater%20Temple/sala.png" }]
+    });
+    assert.equal(
+      resolveHandoutFolderName(
+        {
+          journalEntry: legacyHo,
+          documentName: "JournalEntry",
+          folder: legacyHo.folder,
+          path: legacyHo.pages.contents[0].src
+        },
+        { foldersCollection, stripRootFolderName: "Handouts" }
+      ),
+      "Underwater Temple"
+    );
+
+    // 3. Rename "Cartas Antigas" -> "Correspondências" (updates folder & associated handouts)
+    const renamed = await CoriaHubHandoutsEnhancer.renameCategory("Cartas Antigas", "Correspondências");
+    assert.equal(renamed.ok, true);
+    assert.equal(created.folder.name, "Correspondências");
+    assert.equal(
+      resolveHandoutFolderName(
+        { journalEntry: hoInCat.journalEntry, documentName: "JournalEntry", folder: hoInCat.journalEntry.folder },
+        { foldersCollection, stripRootFolderName: "Handouts" }
+      ),
+      "Correspondências"
+    );
+
+    // Protected Geral cannot be renamed or deleted
+    assert.equal((await CoriaHubHandoutsEnhancer.renameCategory("Geral", "Outro")).reason, "protected");
+    assert.equal((await CoriaHubHandoutsEnhancer.deleteCategory("Geral")).reason, "protected");
+
+    // 4. Delete "Correspondências" -> transfers all handouts safely to "Geral" and deletes folder
+    const deleted = await CoriaHubHandoutsEnhancer.deleteCategory("Correspondências");
+    assert.equal(deleted.ok, true);
+    assert.equal(deleted.movedCount, 1);
+    assert.equal(hoInCat.journalEntry.folder.id, mainFolder.id);
+    assert.equal(foldersList.some((f) => f.id === created.folder.id), false);
+
+    // 5. Delete legacy asset-path category "Underwater Temple" -> moves legacy handout to "Geral" without snapping back!
+    const deletedLegacy = await CoriaHubHandoutsEnhancer.deleteCategory("Underwater Temple");
+    assert.equal(deletedLegacy.ok, true);
+    assert.equal(deletedLegacy.movedCount, 1);
+    assert.equal(
+      resolveHandoutFolderName(
+        {
+          journalEntry: legacyHo,
+          documentName: "JournalEntry",
+          folder: legacyHo.folder,
+          path: legacyHo.pages.contents[0].src
+        },
+        { foldersCollection, stripRootFolderName: "Handouts" }
+      ),
+      "Geral"
+    );
+
+    // 6. Move handout freely to a new/existing category and back to Geral
+    await CoriaHubHandoutsEnhancer.createCategory("Relíquias");
+    const moved = await CoriaHubHandoutsEnhancer.moveHandoutToCategory(hoInCat.journalEntry, "Relíquias");
+    assert.equal(moved.ok, true);
+    assert.equal(hoInCat.journalEntry.folder.name, "Relíquias");
+
+    // 7. Non-GM player is strictly blocked from all management operations and sees no GM controls or empty categories
+    await CoriaHubHandoutsEnhancer.createCategory("Pasta Vazia Secreta");
+    globalThis.game.user = { id: "player-1", isGM: false };
+    assert.equal((await CoriaHubHandoutsEnhancer.createCategory("Hack")).reason, "forbidden");
+    assert.equal((await CoriaHubHandoutsEnhancer.renameCategory("Relíquias", "Hack")).reason, "forbidden");
+    assert.equal((await CoriaHubHandoutsEnhancer.deleteCategory("Relíquias")).reason, "forbidden");
+    assert.equal((await CoriaHubHandoutsEnhancer.moveHandoutToCategory(hoInCat.journalEntry, "Geral")).reason, "forbidden");
+    assert.equal((await CoriaHubHandoutsEnhancer.createHandout({ name: "X", handoutType: "text" })).reason, "forbidden");
+    assert.equal(CoriaHubHandoutsEnhancer.openAddChoiceDialog(), null);
+
+    // Render DOM for player -> no GM slot visible, no empty category visible, and detail modal shows read-only pill (no <select>)
+    const wrapper = new MockElement("div");
+    wrapper.id = "coria-hub-wrapper";
+    const screenJournal = new MockElement("section");
+    screenJournal.id = "screen-journal";
+    screenJournal.className = "coria-screen active";
+    const navBtn = new MockElement("button");
+    navBtn.className = "journal-nav-btn active";
+    navBtn.setAttribute("data-category", "handouts");
+    const gridWrapper = new MockElement("div");
+    gridWrapper.id = "journal-grid-wrapper";
+    screenJournal.appendChild(navBtn);
+    screenJournal.appendChild(gridWrapper);
+
+    const detailModal = new MockElement("div");
+    detailModal.id = "coria-detail-modal";
+    detailModal.className = "detail-modal active handout-management";
+    const modalData = new MockElement("div");
+    modalData.className = "modal-data";
+    const modalTitle = new MockElement("h3");
+    modalTitle.id = "modal-title";
+    modalTitle.textContent = "Carta de Myrakion";
+    const modalTags = new MockElement("div");
+    modalTags.id = "modal-tags";
+    modalData.appendChild(modalTitle);
+    modalData.appendChild(modalTags);
+    detailModal.appendChild(modalData);
+
+    wrapper.appendChild(screenJournal);
+    wrapper.appendChild(detailModal);
+    mockDoc.body.appendChild(wrapper);
+
+    CoriaHubHandoutsEnhancer._activeModalJournalId = hoInCat.journalEntry.id;
+    CoriaHubHandoutsEnhancer.enhanceNow();
+
+    assert.equal(
+      gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Pasta Vazia Secreta"]'),
+      null,
+      "empty category must be completely hidden from non-GM players in DOM"
+    );
+    assert.equal(
+      gridWrapper.querySelector(".coria-handouts-toolbar-gm-slot")?.hidden,
+      true,
+      "GM controls slot must stay hidden for non-GM players"
+    );
+    assert.equal(
+      detailModal.querySelector(".coria-handout-modal-category-select"),
+      null,
+      "non-GM player must never see category <select> in detail modal"
+    );
+    assert.equal(
+      detailModal.querySelector(".coria-handout-modal-category-pill")?.textContent,
+      "Relíquias",
+      "non-GM player sees read-only category pill in detail modal"
+    );
+
+    // Switch back to GM -> detail modal upgrades to interactive category <select> with all categories!
+    globalThis.game.user = { id: "gm-1", isGM: true };
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    const gmSelect = detailModal.querySelector(".coria-handout-modal-category-select");
+    assert.ok(gmSelect, "GM sees category <select> in handout detail modal");
+    assert.deepEqual(
+      gmSelect.children.map((opt) => opt.textContent),
+      ["Geral", "Pasta Vazia Secreta", "Relíquias"]
+    );
+
+    // Closing detail modal removes the injected category bar cleanly (no leak to other tabs/modals)
+    detailModal.classList.remove("active");
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    assert.equal(detailModal.querySelector(".coria-handout-modal-category-row"), null);
+
+    // 8. Verify unified choice popup content offers BOTH 'Nova Categoria' and 'Novo Handout'
+    let capturedDialogData = null;
+    const origDialog = globalThis.Dialog;
+    const origFoundry = globalThis.foundry;
+    globalThis.foundry = undefined;
+    globalThis.Dialog = class MockDialog {
+      constructor(data, options) {
+        capturedDialogData = { data, options };
+      }
+      render() {
+        return this;
+      }
+    };
+    try {
+      CoriaHubHandoutsEnhancer.openAddChoiceDialog();
+      assert.ok(capturedDialogData, "GM openAddChoiceDialog creates dialog");
+      assert.ok(
+        capturedDialogData.data.content.includes('data-choice="category"') &&
+          capturedDialogData.data.content.includes("Nova Categoria"),
+        "choice popup offers Nova Categoria"
+      );
+      assert.ok(
+        capturedDialogData.data.content.includes('data-choice="handout"') &&
+          capturedDialogData.data.content.includes("Novo Handout"),
+        "choice popup offers Novo Handout"
+      );
+      assert.ok(
+        capturedDialogData.options.classes.includes("coria-handouts-dialog"),
+        "choice popup uses dedicated coria-handouts-dialog styling"
+      );
+    } finally {
+      globalThis.Dialog = origDialog;
+      globalThis.foundry = origFoundry;
+    }
+
+    // 9. World with 0 handouts + 1 empty custom category: GM still sees toolbar & empty category; Player sees neither empty category nor GM controls
+    journalsList.length = 0;
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    assert.ok(
+      gridWrapper.querySelector("#coria-hub-handouts-search-toolbar"),
+      "GM still sees unified toolbar when 0 handouts exist in Handouts folder"
+    );
+    assert.ok(
+      gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Pasta Vazia Secreta"]'),
+      "GM sees empty custom category even when 0 handouts exist"
+    );
+
+    globalThis.game.user = { id: "player-1", isGM: false };
+    CoriaHubHandoutsEnhancer.enhanceNow();
+    assert.equal(
+      gridWrapper.querySelector('.coria-handouts-folder-section[data-folder-name="Pasta Vazia Secreta"]'),
+      null,
+      "Player sees zero empty categories when 0 handouts exist"
+    );
+    assert.ok(
+      gridWrapper.querySelector(".coria-handouts-empty-state"),
+      "Player sees clean empty state when 0 handouts are visible"
+    );
+
+    CoriaHubHandoutsEnhancer.teardown({ disconnectBody: true });
+    CoriaHubHandoutsEnhancer._initialized = false;
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.Element = origEl;
+    globalThis.MutationObserver = origMO;
+    globalThis.Hooks = origHooks;
+    globalThis.game = origGame;
+    globalThis.Folder = origFolder;
+    globalThis.JournalEntry = origJournalEntry;
+    globalThis.ui = origUi;
+  }
 });
 
 

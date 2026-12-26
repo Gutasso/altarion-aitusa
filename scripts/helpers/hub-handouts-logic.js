@@ -2,14 +2,18 @@
  * Pure, deterministic logic for Coria Hub Handouts:
  * - Diacritic-insensitive search normalization
  * - Safe URL path-segment decoding
- * - Dynamic folder resolution (explicit metadata -> Foundry JournalEntry folder hierarchy -> asset path -> fallback 'Geral')
- * - Strict GM vs non-GM permission & backup filtering
+ * - Category name validation (empty, reserved 'Geral', case-insensitive duplicates, invalid chars)
+ * - Dynamic folder & managed category discovery (Foundry JournalEntry subfolders + persisted metadata)
+ * - Dynamic folder resolution (explicit metadata -> Foundry JournalEntry folder -> explicit 'Geral' -> asset path -> fallback 'Geral')
+ * - Strict GM vs non-GM permission, empty-category hiding, and `_Backup`/`_Bakcup` filtering
  * - Folder-first / title-only search filtering and predictable pt-BR sorting
  *
  * Never mutates `coria-hub` or Foundry core files.
  */
 
 import { isIgnoredBackupActor } from "../sync-guard.js";
+
+export const DEFAULT_HANDOUT_CATEGORY = "Geral";
 
 const ROOT_PATH_MARKERS = new Set([
   "handouts",
@@ -36,6 +40,139 @@ export function normalizeSearchText(value) {
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Trim leading/trailing whitespace from a category display name.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeCategoryName(value) {
+  if (value === null || value === undefined) return "";
+  return String(value).trim();
+}
+
+/**
+ * Case-insensitive comparison key for category names, ignoring outer whitespace.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeCategoryKey(value) {
+  return normalizeCategoryName(value).toLocaleLowerCase("pt-BR");
+}
+
+/**
+ * Check whether a category name refers to the protected default category ('Geral').
+ * @param {unknown} name
+ * @param {string} [defaultFolderName='Geral']
+ * @returns {boolean}
+ */
+export function isProtectedCategoryName(name, defaultFolderName = DEFAULT_HANDOUT_CATEGORY) {
+  const key = normalizeCategoryKey(name);
+  if (!key) return false;
+  return key === normalizeCategoryKey(defaultFolderName);
+}
+
+/**
+ * Validate a category name for creation or rename.
+ * - Rejects empty / whitespace-only names.
+ * - Rejects path separators (`/` or `\`) that conflict with nested folder paths.
+ * - Rejects names longer than `maxLength` (default 80).
+ * - Protects the default category (`'Geral'`, case-insensitive).
+ * - Rejects case-insensitive duplicates among existing categories (ignoring outer whitespace),
+ *   while allowing pure case-only renames of `currentName`.
+ *
+ * @param {unknown} rawName
+ * @param {Iterable<string|object>} [existingCategories=[]]
+ * @param {object} [options]
+ * @param {string} [options.currentName='']
+ * @param {string} [options.defaultFolderName='Geral']
+ * @param {number} [options.maxLength=80]
+ * @returns {{ valid: boolean, reason: string|null, message: string, value: string, unchanged: boolean }}
+ */
+export function validateCategoryName(rawName, existingCategories = [], options = {}) {
+  const {
+    currentName = "",
+    defaultFolderName = DEFAULT_HANDOUT_CATEGORY,
+    maxLength = 80
+  } = options || {};
+
+  const trimmed = normalizeCategoryName(rawName);
+  const currentTrimmed = normalizeCategoryName(currentName);
+  const currentKey = normalizeCategoryKey(currentTrimmed);
+
+  if (!trimmed) {
+    return {
+      valid: false,
+      reason: "empty",
+      message: "Informe um nome para a categoria.",
+      value: "",
+      unchanged: false
+    };
+  }
+
+  if (/[\\/]/.test(trimmed)) {
+    return {
+      valid: false,
+      reason: "invalid_chars",
+      message: "O nome da categoria não pode conter barras (/ ou \\).",
+      value: trimmed,
+      unchanged: false
+    };
+  }
+
+  if (trimmed.length > maxLength) {
+    return {
+      valid: false,
+      reason: "too_long",
+      message: `O nome da categoria deve ter no máximo ${maxLength} caracteres.`,
+      value: trimmed,
+      unchanged: false
+    };
+  }
+
+  const candidateKey = normalizeCategoryKey(trimmed);
+
+  if (candidateKey === normalizeCategoryKey(defaultFolderName)) {
+    return {
+      valid: false,
+      reason: "reserved",
+      message: `"${defaultFolderName}" é a categoria padrão e não pode ser recriada ou sobrescrita.`,
+      value: trimmed,
+      unchanged: false
+    };
+  }
+
+  const existingList = Array.isArray(existingCategories)
+    ? existingCategories
+    : Array.from(existingCategories || []);
+
+  for (const entry of existingList) {
+    const label =
+      typeof entry === "string"
+        ? normalizeCategoryName(entry)
+        : normalizeCategoryName(entry?.name ?? entry?.path ?? "");
+    if (!label) continue;
+    const entryKey = normalizeCategoryKey(label);
+    if (currentKey && entryKey === currentKey) continue;
+    if (entryKey === candidateKey) {
+      return {
+        valid: false,
+        reason: "duplicate",
+        message: `Já existe uma categoria chamada "${label}".`,
+        value: trimmed,
+        unchanged: false
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    reason: null,
+    message: "",
+    value: trimmed,
+    unchanged: Boolean(currentTrimmed && trimmed === currentTrimmed)
+  };
 }
 
 /**
@@ -121,6 +258,15 @@ export function extractFolderFromAssetPath(assetPath) {
     .filter(Boolean);
 
   return decoded.join(" / ");
+}
+
+function toArray(collection) {
+  if (!collection) return [];
+  if (Array.isArray(collection)) return collection;
+  if (typeof collection.values === "function") return Array.from(collection.values());
+  if (typeof collection[Symbol.iterator] === "function") return Array.from(collection);
+  if (typeof collection === "object") return Object.values(collection);
+  return [];
 }
 
 function lookupFolderInCollection(folderRef, foldersCollection) {
@@ -210,6 +356,66 @@ export function resolveJournalFolderPath(journalEntry, foldersCollection = null,
   return parts.join(" / ");
 }
 
+/**
+ * Discover all JournalEntry subfolders nested inside `mainFolder` (excluding `mainFolder` itself).
+ * Returns sorted metadata entries usable for GM empty-category display and dropdown selectors.
+ * @param {object|null|undefined} mainFolder
+ * @param {Map|Array|object|null|undefined} foldersCollection
+ * @param {object} [options]
+ * @param {string} [options.stripRootFolderName='Handouts']
+ * @param {string} [options.defaultFolderName='Geral']
+ * @returns {Array<{ id: string, name: string, normalizedKey: string, sort: number|null, isDirectChild: boolean, folder: object }>}
+ */
+export function collectManagedHandoutFolders(mainFolder, foldersCollection = null, options = {}) {
+  const {
+    stripRootFolderName = "Handouts",
+    defaultFolderName = DEFAULT_HANDOUT_CATEGORY
+  } = options || {};
+
+  const mainId = mainFolder?.id || mainFolder?._id;
+  if (!mainId || !foldersCollection) return [];
+
+  const allFolders = toArray(foldersCollection);
+  const byKey = new Map();
+  const defaultKey = normalizeCategoryKey(defaultFolderName);
+
+  for (const folder of allFolders) {
+    if (!folder || typeof folder !== "object") continue;
+    const fId = folder.id || folder._id;
+    if (!fId || fId === mainId) continue;
+    if (folder.type && folder.type !== "JournalEntry") continue;
+    if (!isDescendantOfFolder(folder, mainId, foldersCollection)) continue;
+
+    const fullPath = resolveJournalFolderPath({ folder }, foldersCollection, {
+      stripRootFolderName
+    });
+    const cleanName = normalizeCategoryName(fullPath);
+    if (!cleanName) continue;
+
+    const key = normalizeCategoryKey(cleanName);
+    if (key === defaultKey) continue;
+
+    const parentRef = folder.folder;
+    const parentId = typeof parentRef === "object" ? parentRef?.id || parentRef?._id : parentRef;
+    const entry = {
+      id: fId,
+      name: cleanName,
+      normalizedKey: key,
+      sort: Number.isFinite(folder.sort) ? folder.sort : null,
+      isDirectChild: parentId === mainId,
+      folder
+    };
+
+    if (!byKey.has(key) || (entry.isDirectChild && !byKey.get(key).isDirectChild)) {
+      byKey.set(key, entry);
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })
+  );
+}
+
 function isBackupRecord(item) {
   if (!item || typeof item !== "object") return false;
   if (
@@ -296,23 +502,49 @@ export function isHandoutVisibleToUser(item, user) {
   return true;
 }
 
+function readExplicitHandoutCategoryFlag(item) {
+  if (!item || typeof item !== "object") return "";
+  const doc = item.journalEntry || item.document || null;
+  const fromItemFlag =
+    typeof item.getFlag === "function"
+      ? item.getFlag("altarion-aitusa", "handoutCategory")
+      : item.flags?.["altarion-aitusa"]?.handoutCategory;
+  if (typeof fromItemFlag === "string" && fromItemFlag.trim()) {
+    return fromItemFlag.trim();
+  }
+  if (doc) {
+    const fromDocFlag =
+      typeof doc.getFlag === "function"
+        ? doc.getFlag("altarion-aitusa", "handoutCategory")
+        : doc.flags?.["altarion-aitusa"]?.handoutCategory;
+    if (typeof fromDocFlag === "string" && fromDocFlag.trim()) {
+      return fromDocFlag.trim();
+    }
+  }
+  return "";
+}
+
 /**
  * Resolve the display folder name for a handout item using priority order:
- * 1. Explicit folder metadata (`folderName`, `folderPath`, `explicitFolder`, or non-ID string `folder`)
+ * 1. Explicit non-default folder metadata (`folderName`, `folderPath`, `explicitFolder`,
+ *    non-ID string `folder`, or non-`'Geral'` `flags["altarion-aitusa"].handoutCategory`)
  * 2. Dynamic Foundry `JournalEntry` folder hierarchy
- * 3. Decoded subfolder extracted from asset file path
- * 4. Fallback (`defaultFolderName`, default `'Geral'`)
+ * 3. Explicit default override (`flags["altarion-aitusa"].handoutCategory === 'Geral'`,
+ *    preventing legacy asset-path handouts moved to `'Geral'` from snapping back)
+ * 4. Decoded subfolder extracted from asset file path
+ * 5. Fallback (`defaultFolderName`, default `'Geral'`)
  *
  * @param {object|null|undefined} item
  * @param {object} [context]
  * @param {Map|Array|object|null} [context.foldersCollection]
  * @param {string} [context.defaultFolderName='Geral']
+ * @param {string} [context.stripRootFolderName='']
  * @returns {string}
  */
 export function resolveHandoutFolderName(item, context = {}) {
   const {
     foldersCollection = null,
-    defaultFolderName = "Geral",
+    defaultFolderName = DEFAULT_HANDOUT_CATEGORY,
     stripRootFolderName = ""
   } = context || {};
   if (!item || typeof item !== "object") return defaultFolderName;
@@ -320,6 +552,7 @@ export function resolveHandoutFolderName(item, context = {}) {
   const normStripRoot = stripRootFolderName
     ? normalizeSearchText(stripRootFolderName)
     : "";
+  const defaultKey = normalizeCategoryKey(defaultFolderName);
 
   const cleanFolder = (raw) => {
     const segments = safeDecodePathSegment(String(raw ?? "").trim())
@@ -333,12 +566,21 @@ export function resolveHandoutFolderName(item, context = {}) {
   };
 
   // 1. Explicit folder metadata
+  const explicitFlagCategory = readExplicitHandoutCategoryFlag(item);
+  const explicitFlagIsDefault =
+    Boolean(explicitFlagCategory) &&
+    normalizeCategoryKey(explicitFlagCategory) === defaultKey;
+
   const explicitCandidates = [
     item.folderName,
     item.folderPath,
     item.explicitFolder,
     item.groupName
   ];
+
+  if (explicitFlagCategory && !explicitFlagIsDefault) {
+    explicitCandidates.push(explicitFlagCategory);
+  }
 
   if (typeof item.folder === "string" && item.folder.trim()) {
     const isResolvedFolderId = Boolean(
@@ -365,14 +607,100 @@ export function resolveHandoutFolderName(item, context = {}) {
   });
   if (journalFolder) return journalFolder;
 
-  // 3. Decoded subfolder from asset path
+  // 3. Explicit 'Geral' override (prevents moved legacy asset-path handouts from snapping back)
+  if (explicitFlagIsDefault) {
+    return defaultFolderName;
+  }
+
+  // 4. Decoded subfolder from asset path
   const assetPath =
     item.path || item.src || item.img || item.image || item.url || item.file || "";
   const pathFolder = extractFolderFromAssetPath(assetPath);
   if (pathFolder) return pathFolder;
 
-  // 4. Fallback
+  // 5. Fallback
   return defaultFolderName;
+}
+
+/**
+ * Build a deduplicated, sorted list of category options for handout create/edit forms.
+ * Always lists `defaultFolderName` ('Geral') first, followed by all managed and legacy categories.
+ *
+ * @param {object} [params]
+ * @param {Iterable<string|object>} [params.managedCategories=[]]
+ * @param {Iterable<object>} [params.existingItems=[]]
+ * @param {Map|Array|object|null} [params.foldersCollection=null]
+ * @param {string} [params.defaultFolderName='Geral']
+ * @param {string} [params.stripRootFolderName='Handouts']
+ * @param {string} [params.includeCurrentCategory='']
+ * @returns {Array<{ name: string, value: string, isDefault: boolean, folderId: string|null }>}
+ */
+export function buildHandoutCategoryOptions(params = {}) {
+  const {
+    managedCategories = [],
+    existingItems = [],
+    foldersCollection = null,
+    defaultFolderName = DEFAULT_HANDOUT_CATEGORY,
+    stripRootFolderName = "Handouts",
+    includeCurrentCategory = ""
+  } = params || {};
+
+  const defaultKey = normalizeCategoryKey(defaultFolderName);
+  const byKey = new Map();
+
+  const registerOption = (rawName, folderId = null) => {
+    const clean = normalizeCategoryName(rawName);
+    if (!clean) return;
+    const key = normalizeCategoryKey(clean);
+    if (key === defaultKey) return;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, {
+        name: clean,
+        value: clean,
+        isDefault: false,
+        folderId: folderId || null
+      });
+    } else if (!prev.folderId && folderId) {
+      prev.folderId = folderId;
+    }
+  };
+
+  for (const cat of toArray(managedCategories)) {
+    if (typeof cat === "string") {
+      registerOption(cat, null);
+    } else if (cat && typeof cat === "object") {
+      registerOption(cat.name ?? cat.path, cat.id ?? cat.folderId ?? null);
+    }
+  }
+
+  for (const item of toArray(existingItems)) {
+    if (!item || typeof item !== "object" || isBackupRecord(item)) continue;
+    const resolved = resolveHandoutFolderName(item, {
+      foldersCollection,
+      defaultFolderName,
+      stripRootFolderName
+    });
+    registerOption(resolved, null);
+  }
+
+  if (includeCurrentCategory) {
+    registerOption(includeCurrentCategory, null);
+  }
+
+  const customSorted = Array.from(byKey.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })
+  );
+
+  return [
+    {
+      name: defaultFolderName,
+      value: defaultFolderName,
+      isDefault: true,
+      folderId: null
+    },
+    ...customSorted
+  ];
 }
 
 function getHandoutDisplayTitle(item) {
@@ -400,10 +728,19 @@ function resolveFolderSort(item, foldersCollection) {
   return null;
 }
 
+function resolveFolderId(item, foldersCollection) {
+  const folderObj = lookupFolderInCollection(
+    item?.journalEntry?.folder ?? item?.document?.folder ?? item?.folder,
+    foldersCollection
+  );
+  return folderObj?.id || folderObj?._id || null;
+}
+
 /**
- * Filter handouts by user visibility, group dynamically by folder, apply search
- * strictly on folder name or document title (never body/content), and sort
- * folders (`folderSort` or pt-BR alphabetical, with `'Geral'` last) and items.
+ * Filter handouts by user visibility, group dynamically by folder, include empty
+ * registered categories ONLY for GMs (strictly hidden from non-GM players to prevent
+ * spoiler leaks), apply search strictly on folder name or document title (never body),
+ * and sort folders (`folderSort` or pt-BR alphabetical, with `'Geral'` last) and items.
  *
  * @param {Iterable<object>} items
  * @param {object} [options]
@@ -412,20 +749,24 @@ function resolveFolderSort(item, foldersCollection) {
  * @param {Map|Array|object|null} [options.foldersCollection=null]
  * @param {string} [options.defaultFolderName='Geral']
  * @param {string} [options.stripRootFolderName='']
- * @returns {{ folders: Array<{ name: string, normalizedName: string, sort: number|null, count: number, matchedByFolder: boolean, items: Array<object> }>, totalCount: number, query: string }}
+ * @param {Iterable<string|object>} [options.registeredCategories=[]]
+ * @returns {{ folders: Array<{ name: string, normalizedName: string, sort: number|null, count: number, matchedByFolder: boolean, isEmpty: boolean, isDefault: boolean, canManage: boolean, folderId: string|null, items: Array<object> }>, totalCount: number, query: string }}
  */
 export function groupAndFilterHandouts(items, options = {}) {
   const {
     query = "",
     user = null,
     foldersCollection = null,
-    defaultFolderName = "Geral",
-    stripRootFolderName = ""
+    defaultFolderName = DEFAULT_HANDOUT_CATEGORY,
+    stripRootFolderName = "",
+    registeredCategories = []
   } = options || {};
 
+  const isGM = Boolean(user?.isGM);
   const list = Array.isArray(items) ? items : Array.from(items || []);
   const normQuery = normalizeSearchText(query);
   const normDefaultFolder = normalizeSearchText(defaultFolderName);
+  const defaultKey = normalizeCategoryKey(defaultFolderName);
 
   const groupsMap = new Map();
 
@@ -437,23 +778,67 @@ export function groupAndFilterHandouts(items, options = {}) {
       defaultFolderName,
       stripRootFolderName
     });
+    const groupKey = normalizeCategoryKey(folderName);
     const title = getHandoutDisplayTitle(item);
     const folderSort = resolveFolderSort(item, foldersCollection);
+    const folderId = groupKey === defaultKey ? null : resolveFolderId(item, foldersCollection);
 
-    let group = groupsMap.get(folderName);
+    let group = groupsMap.get(groupKey);
     if (!group) {
       group = {
         name: folderName,
         normalizedName: normalizeSearchText(folderName),
         sort: folderSort,
+        folderId,
         entries: []
       };
-      groupsMap.set(folderName, group);
-    } else if (folderSort !== null && (group.sort === null || folderSort < group.sort)) {
-      group.sort = folderSort;
+      groupsMap.set(groupKey, group);
+    } else {
+      if (folderSort !== null && (group.sort === null || folderSort < group.sort)) {
+        group.sort = folderSort;
+      }
+      if (!group.folderId && folderId) {
+        group.folderId = folderId;
+      }
     }
 
     group.entries.push({ item, title });
+  }
+
+  // Persisted/managed empty categories are exposed STRICTLY to GMs — NEVER to players.
+  if (isGM) {
+    for (const rawCat of toArray(registeredCategories)) {
+      const catName =
+        typeof rawCat === "string"
+          ? normalizeCategoryName(rawCat)
+          : normalizeCategoryName(rawCat?.name ?? rawCat?.path ?? "");
+      if (!catName) continue;
+      const catKey = normalizeCategoryKey(catName);
+      if (catKey === defaultKey) continue;
+
+      const catSort =
+        typeof rawCat === "object" && Number.isFinite(rawCat?.sort) ? rawCat.sort : null;
+      const catFolderId =
+        typeof rawCat === "object" ? rawCat?.id ?? rawCat?.folderId ?? null : null;
+
+      const existing = groupsMap.get(catKey);
+      if (existing) {
+        if (!existing.folderId && catFolderId) {
+          existing.folderId = catFolderId;
+        }
+        if (catSort !== null && existing.sort === null) {
+          existing.sort = catSort;
+        }
+      } else {
+        groupsMap.set(catKey, {
+          name: catName,
+          normalizedName: normalizeSearchText(catName),
+          sort: catSort,
+          folderId: catFolderId,
+          entries: []
+        });
+      }
+    }
   }
 
   const folders = [];
@@ -461,6 +846,27 @@ export function groupAndFilterHandouts(items, options = {}) {
 
   for (const group of groupsMap.values()) {
     const folderMatches = normQuery ? group.normalizedName.includes(normQuery) : false;
+    const isDefault = group.normalizedName === normDefaultFolder;
+
+    if (group.entries.length === 0) {
+      // Non-GMs never see empty categories; during search, GMs only see empty categories matching the query.
+      if (!isGM || isDefault) continue;
+      if (normQuery && !folderMatches) continue;
+
+      folders.push({
+        name: group.name,
+        normalizedName: group.normalizedName,
+        sort: group.sort,
+        count: 0,
+        matchedByFolder: folderMatches,
+        isEmpty: true,
+        isDefault: false,
+        canManage: true,
+        folderId: group.folderId || null,
+        items: []
+      });
+      continue;
+    }
 
     const filteredEntries = !normQuery || folderMatches
       ? group.entries
@@ -489,6 +895,10 @@ export function groupAndFilterHandouts(items, options = {}) {
       sort: group.sort,
       count: sortedItems.length,
       matchedByFolder: folderMatches,
+      isEmpty: false,
+      isDefault,
+      canManage: isGM && !isDefault,
+      folderId: group.folderId || null,
       items: sortedItems
     });
   }

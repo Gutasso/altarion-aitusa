@@ -456,6 +456,14 @@ Hooks.once("init", () => {
     default: {}
   });
 
+  game.settings.register("altarion-aitusa", "handoutCategories", {
+    name: "Coria Hub Handout Categories",
+    scope: "world",
+    config: false,
+    type: Array,
+    default: []
+  });
+
   // Initialize Secondary Class mechanics, Aura Engine, Roll Ledger, Advanced Automations, Arcane Plague,
   // Party JSON Sync, Attunement Slots, Dual Chat Tabs & Resonant Arcana Cards
   SecondaryClassManager.init();

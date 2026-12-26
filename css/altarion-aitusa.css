@@ -9833,87 +9833,127 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 /* ============================================================================
- * 10. Coria Hub Handouts — Dynamic Folder Sections & Search Toolbar
- *     Scoped strictly to `#coria-hub-wrapper`; zero `body:has()` selectors.
+ * 10. Coria Hub Handouts — Unified Search Toolbar, Category Management & Modals
+ *     Scoped strictly to `#coria-hub-wrapper` and `.coria-handouts-dialog`;
+ *     zero `body:has()` selectors.
  *     Matches native `coria-hub` v1.1.2 `#screen-journal` / `#journal-grid-wrapper`
  *     `.compendium-group-header-wrapper` + `.compendium-grid` + `.compendium-card`.
  * ============================================================================ */
 
+/* --- Unified Top Toolbar (Search + Counter + GM Controls on one clean row) --- */
 #coria-hub-wrapper #coria-hub-handouts-search-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  margin: 8px 0 20px 0;
-  background: linear-gradient(135deg, rgba(20, 18, 28, 0.9), rgba(10, 9, 16, 0.94));
-  border: 1px solid rgba(255, 215, 0, 0.28);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  gap: 12px 16px;
+  padding: 2px 0 14px 0;
+  margin: 0 0 20px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 215, 0, 0.16);
+  border-radius: 0;
+  box-shadow: none;
   position: relative;
-  z-index: 5;
+  z-index: 10;
 }
 
 #coria-hub-wrapper .coria-handouts-search-box {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
+  gap: 9px;
+  flex: 1 1 280px;
+  max-width: 460px;
+  min-width: 220px;
+  height: 40px;
+  padding: 0 10px 0 13px;
+  background: rgba(11, 13, 22, 0.82);
+  border: 1px solid rgba(255, 215, 0, 0.28);
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 14px rgba(0, 0, 0, 0.28);
+  box-sizing: border-box;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+#coria-hub-wrapper .coria-handouts-search-box:hover {
+  border-color: rgba(255, 215, 0, 0.5);
+  background: rgba(15, 17, 28, 0.9);
+}
+
+#coria-hub-wrapper .coria-handouts-search-box:focus-within {
+  border-color: rgba(255, 215, 0, 0.86);
+  background: rgba(14, 16, 26, 0.96);
+  box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.16), 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 #coria-hub-wrapper .coria-handouts-search-icon {
-  position: absolute;
-  left: 12px;
-  color: rgba(255, 215, 0, 0.78);
+  flex: 0 0 auto;
+  color: rgba(255, 215, 0, 0.68);
   font-size: 13px;
+  line-height: 1;
   pointer-events: none;
+  transition: color 0.18s ease;
 }
 
+#coria-hub-wrapper .coria-handouts-search-box:focus-within .coria-handouts-search-icon {
+  color: #ffd700;
+}
+
+/* Strip Foundry core input chrome completely so no double border can appear */
 #coria-hub-wrapper .coria-handouts-search-input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
-  height: 36px;
-  padding: 6px 34px 6px 34px;
-  background: rgba(8, 7, 14, 0.88);
-  color: #f3ead8;
-  border: 1px solid rgba(255, 215, 0, 0.28);
-  border-radius: 6px;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  color: #f5ecdc !important;
+  border: none !important;
+  border-radius: 0 !important;
   font-family: "Inter", sans-serif;
   font-size: 13.5px;
   line-height: 1.4;
   outline: none !important;
   box-shadow: none !important;
-  transition: border-color 0.18s ease, background 0.18s ease;
 }
 
 #coria-hub-wrapper .coria-handouts-search-input::placeholder {
-  color: rgba(212, 198, 172, 0.55);
+  color: rgba(212, 198, 172, 0.54);
 }
 
 #coria-hub-wrapper .coria-handouts-search-input:focus {
-  border-color: rgba(255, 215, 0, 0.78);
-  background: rgba(12, 10, 20, 0.96);
+  background: transparent !important;
+  border: none !important;
   outline: none !important;
-  box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.16) !important;
+  box-shadow: none !important;
 }
 
 #coria-hub-wrapper .coria-handouts-search-clear {
-  position: absolute;
-  right: 8px;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
   padding: 0;
-  background: rgba(255, 215, 0, 0.14);
-  color: #ffd700;
-  border: 1px solid rgba(255, 215, 0, 0.32);
+  margin: 0;
+  background: rgba(255, 215, 0, 0.12);
+  color: rgba(255, 215, 0, 0.9);
+  border: 1px solid rgba(255, 215, 0, 0.26);
   border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
   cursor: pointer;
   outline: none !important;
   box-shadow: none !important;
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 #coria-hub-wrapper .coria-handouts-search-clear[hidden] {
@@ -9922,37 +9962,158 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 #coria-hub-wrapper .coria-handouts-search-clear:hover {
   background: rgba(255, 215, 0, 0.28);
+  color: #fff8dc;
   transform: scale(1.06);
 }
 
+#coria-hub-wrapper .coria-handouts-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+  flex: 0 1 auto;
+}
+
+#coria-hub-wrapper .coria-handouts-total-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  background: rgba(255, 215, 0, 0.08);
+  border: 1px solid rgba(255, 215, 0, 0.26);
+  border-radius: 999px;
+  color: #e9d295;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+#coria-hub-wrapper .coria-handouts-toolbar-gm-slot {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#coria-hub-wrapper .coria-handouts-toolbar-gm-slot[hidden] {
+  display: none !important;
+}
+
+#coria-hub-wrapper .coria-handouts-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto !important;
+  height: 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 14px;
+  background: rgba(255, 215, 0, 0.16);
+  border: 1px solid rgba(255, 215, 0, 0.52);
+  border-radius: 7px;
+  color: #ffd700;
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+}
+
+#coria-hub-wrapper .coria-handouts-add-btn:hover {
+  background: #ffd700;
+  color: #0e0e14;
+  border-color: #ffd700;
+}
+
+#coria-hub-wrapper .coria-handouts-add-btn[hidden] {
+  display: none !important;
+}
+
+/* Normalize adopted native Editar / Concluir button inside the unified toolbar */
+#coria-hub-wrapper #coria-hub-handouts-search-toolbar .coria-edit-mode-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  width: auto !important;
+  min-width: 96px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  margin: 0 !important;
+  padding: 0 14px !important;
+  background: rgba(255, 215, 0, 0.1) !important;
+  border: 1px solid rgba(255, 215, 0, 0.42) !important;
+  border-radius: 7px !important;
+  color: #ffd700 !important;
+  font-family: "Inter", sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease !important;
+}
+
+#coria-hub-wrapper #coria-hub-handouts-search-toolbar .coria-edit-mode-btn:hover {
+  background: #ffd700 !important;
+  color: #0e0e14 !important;
+  border-color: #ffd700 !important;
+}
+
+#coria-hub-wrapper #coria-hub-handouts-search-toolbar .coria-edit-mode-btn.is-editing {
+  background: #ffd700 !important;
+  color: #0e0e14 !important;
+  border-color: #ffd700 !important;
+}
+
+#coria-hub-wrapper #coria-hub-handouts-search-toolbar .coria-edit-mode-btn.is-editing:hover {
+  background: #ffe252 !important;
+  color: #0a0a0f !important;
+}
+
+/* Accessible subtle gold focus-visible ring without ugly red Foundry pre-selection */
 #coria-hub-wrapper .coria-handouts-search-clear:focus,
-#coria-hub-wrapper .coria-handouts-search-clear:focus-visible,
-#coria-hub-wrapper .coria-handouts-folder-section .coria-create-btn:focus,
-#coria-hub-wrapper .coria-handouts-folder-section .coria-create-btn:focus-visible {
+#coria-hub-wrapper .coria-handouts-add-btn:focus,
+#coria-hub-wrapper #coria-hub-handouts-search-toolbar .coria-edit-mode-btn:focus,
+#coria-hub-wrapper .coria-handouts-cat-btn:focus,
+#coria-hub-wrapper .coria-handouts-cat-add-btn:focus,
+#coria-hub-wrapper .coria-handout-move-cat-btn:focus {
   outline: none !important;
   box-shadow: none !important;
 }
 
-#coria-hub-wrapper .coria-handouts-total-badge {
-  flex: 0 0 auto;
-  padding: 5px 11px;
-  background: rgba(255, 215, 0, 0.12);
-  border: 1px solid rgba(255, 215, 0, 0.34);
-  border-radius: 999px;
-  color: #ffd700;
-  font-family: "Inter", sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
+#coria-hub-wrapper .coria-handouts-search-clear:focus-visible,
+#coria-hub-wrapper .coria-handouts-add-btn:focus-visible,
+#coria-hub-wrapper #coria-hub-handouts-search-toolbar .coria-edit-mode-btn:focus-visible,
+#coria-hub-wrapper .coria-handouts-cat-btn:focus-visible,
+#coria-hub-wrapper .coria-handouts-cat-add-btn:focus-visible,
+#coria-hub-wrapper .coria-handout-move-cat-btn:focus-visible {
+  outline: 2px solid rgba(255, 215, 0, 0.85) !important;
+  outline-offset: 2px;
 }
 
+/* --- Hidden pools & original grids --- */
 #coria-hub-wrapper .coria-handouts-original-grid-hidden,
 #coria-hub-wrapper .coria-handouts-hidden-pool {
   display: none !important;
   visibility: hidden !important;
 }
 
+/* --- Category Sections --- */
 #coria-hub-wrapper .coria-handouts-folders-root {
   display: flex;
   flex-direction: column;
@@ -9967,8 +10128,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 #coria-hub-wrapper .coria-handouts-folder-section .compendium-group-header-wrapper {
-  margin-top: 4px;
-  margin-bottom: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-top: 2px;
+  margin-bottom: 4px;
 }
 
 #coria-hub-wrapper .coria-handouts-folder-section .compendium-group-header {
@@ -9976,10 +10142,13 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   padding: 0;
   border-bottom: none;
   width: auto !important;
+  min-width: 0;
+  word-break: break-word;
 }
 
 #coria-hub-wrapper .coria-handouts-folder-title-wrap {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -9992,10 +10161,28 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   opacity: 0.88;
 }
 
+#coria-hub-wrapper .coria-handouts-empty-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  background: rgba(255, 215, 0, 0.08);
+  border: 1px dashed rgba(255, 215, 0, 0.36);
+  border-radius: 999px;
+  color: rgba(236, 214, 152, 0.88);
+  font-family: "Inter", sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 #coria-hub-wrapper .coria-handouts-folder-right {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -10016,6 +10203,206 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   flex-shrink: 0;
 }
 
+#coria-hub-wrapper .coria-handouts-cat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#coria-hub-wrapper .coria-handouts-cat-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto !important;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  background: rgba(255, 215, 0, 0.1);
+  border: 1px solid rgba(255, 215, 0, 0.36);
+  border-radius: 6px;
+  color: #f3d77c;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+#coria-hub-wrapper .coria-handouts-cat-add-btn:hover {
+  background: #ffd700;
+  color: #0e0e14;
+  border-color: #ffd700;
+}
+
+#coria-hub-wrapper .coria-handouts-cat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  background: rgba(16, 18, 28, 0.78);
+  border: 1px solid rgba(255, 215, 0, 0.28);
+  border-radius: 6px;
+  color: rgba(242, 224, 174, 0.9);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+#coria-hub-wrapper .coria-handouts-cat-btn:hover {
+  background: rgba(255, 215, 0, 0.22);
+  border-color: rgba(255, 215, 0, 0.72);
+  color: #ffd700;
+  transform: translateY(-1px);
+}
+
+#coria-hub-wrapper .coria-handouts-cat-btn.coria-handouts-cat-delete {
+  border-color: rgba(255, 108, 108, 0.34);
+  color: rgba(255, 145, 145, 0.92);
+}
+
+#coria-hub-wrapper .coria-handouts-cat-btn.coria-handouts-cat-delete:hover {
+  background: rgba(220, 56, 56, 0.24);
+  border-color: rgba(255, 96, 96, 0.85);
+  color: #ff9c9c;
+}
+
+#coria-hub-wrapper .coria-handouts-cat-empty-placeholder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px;
+  background: rgba(12, 14, 22, 0.52);
+  border: 1px dashed rgba(255, 215, 0, 0.22);
+  border-radius: 8px;
+  color: rgba(214, 203, 184, 0.74);
+  font-family: "Inter", sans-serif;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+/* --- Quick Move-Category Button on Handout Cards in Edit Mode --- */
+#coria-hub-wrapper .coria-handout-move-cat-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  background: rgba(10, 12, 20, 0.86);
+  border: 1px solid rgba(255, 215, 0, 0.52);
+  border-radius: 7px;
+  color: #ffd700;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55) !important;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.15s ease;
+}
+
+#coria-hub-wrapper .coria-handout-move-cat-btn:hover {
+  background: #ffd700;
+  color: #0e0e14;
+  transform: scale(1.07);
+}
+
+/* --- Detail Modal Category Selector Bar (GM Edit / View) --- */
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px 0;
+  padding: 8px 12px;
+  background: rgba(14, 17, 27, 0.74);
+  border: 1px solid rgba(255, 215, 0, 0.24);
+  border-radius: 7px;
+  font-family: "Inter", sans-serif;
+}
+
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(238, 216, 158, 0.9);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-select {
+  min-width: 180px;
+  max-width: 300px;
+  height: 32px;
+  padding: 0 10px;
+  margin: 0;
+  background: rgba(8, 10, 18, 0.94);
+  border: 1px solid rgba(255, 215, 0, 0.36);
+  border-radius: 6px;
+  color: #f5ecdc;
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-select:focus {
+  border-color: #ffd700;
+  box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.18) !important;
+}
+
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-select option {
+  background: #0e1019;
+  color: #f5ecdc;
+}
+
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-status {
+  color: #7ee2a8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-status[hidden] {
+  display: none !important;
+}
+
+#coria-hub-wrapper #coria-detail-modal.handout-management .coria-handout-modal-category-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  background: rgba(255, 215, 0, 0.1);
+  border: 1px solid rgba(255, 215, 0, 0.3);
+  border-radius: 999px;
+  color: #f2d98a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* --- Global Empty State --- */
 #coria-hub-wrapper .coria-handouts-empty-state {
   display: flex;
   flex-direction: column;
@@ -10041,4 +10428,400 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   font-size: 15px;
   line-height: 1.5;
   color: #e6dcc8;
+}
+
+/* ============================================================================
+ * Coria Hub Handouts Dialogs (DialogV2 — Add Choice, Category CRUD, New Handout)
+ * ============================================================================ */
+.coria-handouts-dialog {
+  --coria-hd-bg: #0d1019;
+  --coria-hd-surface: rgba(20, 24, 36, 0.88);
+  --coria-hd-border: rgba(255, 215, 0, 0.34);
+  --coria-hd-gold: #ffd700;
+  --coria-hd-text: #f3ead8;
+  --coria-hd-muted: rgba(216, 206, 188, 0.74);
+  z-index: 10050 !important;
+  background: var(--coria-hd-bg) !important;
+  border: 1px solid rgba(255, 215, 0, 0.55) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.78) !important;
+  color: var(--coria-hd-text);
+  font-family: "Inter", sans-serif;
+}
+
+.coria-handouts-dialog .window-header {
+  background: linear-gradient(180deg, #161926, #10131e) !important;
+  border-bottom: 1px solid rgba(255, 215, 0, 0.34) !important;
+  color: #ffd700 !important;
+  font-family: "Cinzel", serif;
+}
+
+.coria-handouts-dialog .window-title {
+  color: #ffd700 !important;
+  font-family: "Cinzel", serif;
+  letter-spacing: 0.03em;
+}
+
+.coria-handouts-dialog .window-content {
+  background: transparent !important;
+  color: var(--coria-hd-text);
+  padding: 16px 18px 14px 18px;
+}
+
+.coria-handouts-dialog .dialog-content {
+  margin-bottom: 14px;
+}
+
+.coria-handouts-dialog .coria-hd-lead {
+  margin: 0 0 14px 0;
+  color: var(--coria-hd-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Add Choice Popup Cards */
+.coria-handouts-dialog .coria-hd-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.coria-handouts-dialog .coria-hd-choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 16px;
+  text-align: left;
+  background: rgba(18, 22, 34, 0.9);
+  border: 1px solid rgba(255, 215, 0, 0.28);
+  border-radius: 9px;
+  color: var(--coria-hd-text);
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+
+.coria-handouts-dialog .coria-hd-choice-card:hover {
+  border-color: #ffd700;
+  background: rgba(255, 215, 0, 0.1);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42) !important;
+}
+
+.coria-handouts-dialog .coria-hd-choice-card:focus-visible {
+  outline: 2px solid #ffd700 !important;
+  outline-offset: 2px;
+}
+
+.coria-handouts-dialog .coria-hd-choice-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: rgba(255, 215, 0, 0.14);
+  border: 1px solid rgba(255, 215, 0, 0.34);
+  color: #ffd700;
+  font-size: 16px;
+}
+
+.coria-handouts-dialog .coria-hd-choice-title {
+  font-family: "Cinzel", serif;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffd700;
+}
+
+.coria-handouts-dialog .coria-hd-choice-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--coria-hd-muted);
+}
+
+/* Dialog Forms */
+.coria-handouts-dialog .coria-hd-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.coria-handouts-dialog .coria-hd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.coria-handouts-dialog .coria-hd-field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ebd397;
+  letter-spacing: 0.02em;
+}
+
+.coria-handouts-dialog .coria-hd-input,
+.coria-handouts-dialog .coria-hd-select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  margin: 0;
+  background: rgba(8, 10, 17, 0.94) !important;
+  border: 1px solid rgba(255, 215, 0, 0.32) !important;
+  border-radius: 6px;
+  color: #f5ecdc !important;
+  font-family: "Inter", sans-serif;
+  font-size: 13.5px;
+  box-sizing: border-box;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.coria-handouts-dialog .coria-hd-input:focus,
+.coria-handouts-dialog .coria-hd-select:focus {
+  border-color: #ffd700 !important;
+  box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.18) !important;
+}
+
+.coria-handouts-dialog .coria-hd-select option {
+  background: #0e1019;
+  color: #f5ecdc;
+}
+
+.coria-handouts-dialog .coria-hd-input.is-invalid {
+  border-color: #ff6b6b !important;
+  box-shadow: 0 0 0 2px rgba(255, 107, 107, 0.18) !important;
+}
+
+.coria-handouts-dialog .coria-hd-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coria-handouts-dialog .coria-hd-input-row .coria-hd-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.coria-handouts-dialog .coria-hd-browse-btn {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 215, 0, 0.16);
+  border: 1px solid rgba(255, 215, 0, 0.45);
+  border-radius: 6px;
+  color: #ffd700;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.coria-handouts-dialog .coria-hd-browse-btn:hover {
+  background: #ffd700;
+  color: #0e0e14;
+}
+
+.coria-handouts-dialog .coria-hd-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--coria-hd-muted);
+}
+
+.coria-handouts-dialog .coria-hd-form-error {
+  margin: 0;
+  padding: 8px 10px;
+  background: rgba(220, 56, 56, 0.14);
+  border: 1px solid rgba(255, 107, 107, 0.48);
+  border-radius: 6px;
+  color: #ffb3b3;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.coria-handouts-dialog .coria-hd-form-error[hidden] {
+  display: none !important;
+}
+
+.coria-handouts-dialog .coria-hd-danger-box {
+  padding: 12px 14px;
+  background: rgba(220, 56, 56, 0.1);
+  border: 1px solid rgba(255, 107, 107, 0.34);
+  border-radius: 8px;
+  color: #f3e4e4;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.coria-handouts-dialog .coria-hd-danger-box strong {
+  color: #ffd700;
+}
+
+/* Extra Handout Images List inside New Handout dialog */
+.coria-handouts-dialog .coria-hd-extra-images {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 215, 0, 0.16);
+}
+
+.coria-handouts-dialog .coria-hd-extra-images[hidden] {
+  display: none !important;
+}
+
+.coria-handouts-dialog .coria-hd-extra-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.coria-handouts-dialog .coria-hd-extra-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(14, 18, 28, 0.72);
+  border: 1px solid rgba(255, 215, 0, 0.18);
+  border-radius: 6px;
+}
+
+.coria-handouts-dialog .coria-hd-extra-row-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.coria-handouts-dialog .coria-hd-extra-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coria-handouts-dialog .coria-hd-extra-row-actions button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  background: rgba(255, 215, 0, 0.1);
+  border: 1px solid rgba(255, 215, 0, 0.28);
+  border-radius: 5px;
+  color: #f0d788;
+  cursor: pointer;
+}
+
+.coria-handouts-dialog .coria-hd-extra-row-actions button:hover {
+  background: rgba(255, 215, 0, 0.26);
+  color: #ffd700;
+}
+
+.coria-handouts-dialog .coria-hd-add-extra-btn {
+  align-self: flex-start;
+  width: auto;
+  height: 30px;
+  margin: 0;
+  padding: 0 12px;
+  background: rgba(255, 215, 0, 0.1);
+  border: 1px solid rgba(255, 215, 0, 0.34);
+  border-radius: 6px;
+  color: #f3d77c;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.coria-handouts-dialog .coria-hd-add-extra-btn:hover {
+  background: rgba(255, 215, 0, 0.22);
+  color: #ffd700;
+}
+
+/* Footer buttons in DialogV2 */
+.coria-handouts-dialog footer.form-footer,
+.coria-handouts-dialog .dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.coria-handouts-dialog footer.form-footer button,
+.coria-handouts-dialog .dialog-buttons button {
+  flex: 0 1 auto;
+  min-width: 96px;
+  height: 36px;
+  padding: 0 14px;
+  background: rgba(26, 28, 38, 0.96) !important;
+  border: 1px solid rgba(255, 215, 0, 0.45) !important;
+  border-radius: 7px !important;
+  color: #ffd700 !important;
+  font-family: "Inter", sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.coria-handouts-dialog footer.form-footer button:hover,
+.coria-handouts-dialog .dialog-buttons button:hover {
+  background: #ffd700 !important;
+  color: #0e0e14 !important;
+  border-color: #ffd700 !important;
+}
+
+.coria-handouts-dialog footer.form-footer button[data-action="confirmDelete"],
+.coria-handouts-dialog .dialog-buttons button[data-button="confirmDelete"] {
+  border-color: rgba(255, 100, 100, 0.65) !important;
+  color: #ff9c9c !important;
+  background: rgba(160, 32, 32, 0.25) !important;
+}
+
+.coria-handouts-dialog footer.form-footer button[data-action="confirmDelete"]:hover,
+.coria-handouts-dialog .dialog-buttons button[data-button="confirmDelete"]:hover {
+  background: #d94343 !important;
+  color: #fff !important;
+  border-color: #ff6b6b !important;
+}
+
+.coria-handouts-dialog footer.form-footer button:focus-visible,
+.coria-handouts-dialog .dialog-buttons button:focus-visible {
+  outline: 2px solid #ffd700 !important;
+  outline-offset: 2px;
+}
+
+/* Responsive graceful wrap on narrow windows */
+@media (max-width: 760px) {
+  #coria-hub-wrapper #coria-hub-handouts-search-toolbar {
+    gap: 10px;
+  }
+
+  #coria-hub-wrapper .coria-handouts-search-box {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  #coria-hub-wrapper .coria-handouts-toolbar-actions {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .coria-handouts-dialog .coria-hd-choice-grid {
+    grid-template-columns: 1fr;
+  }
 }
