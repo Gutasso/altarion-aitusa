@@ -343,7 +343,8 @@ export class CoriaResonantArcana {
 
     // 4. Fallback: Look back through recent messages (last 45s) for a spell card preceding a manual save roll
     const msgTs = Number(message.timestamp || Date.now());
-    const recentMsgs = Array.from(game.messages || []).slice(-12).reverse();
+    const allMsgs = game.messages?.contents || Array.from(game.messages || []);
+    const recentMsgs = allMsgs.slice(-12).reverse();
     for (const m of recentMsgs) {
       if (!m || m.id === message.id) continue;
       const mTs = Number(m.timestamp || 0);

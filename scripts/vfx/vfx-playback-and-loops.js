@@ -17,6 +17,23 @@ import {
   pickPlayableClipsForVariant
 } from "./vfx-shaders-and-geometry.js";
 
+import {
+  vfxBurstScheduler,
+  centralVfxTicker,
+  sharedLoopVideoPool,
+  vfxAssetPrewarmer,
+  isPointInViewportBounds
+} from "./vfx-performance.js";
+
+function emitWorkshopVfxPayloads(payloads) {
+  if (!game?.socket || !Array.isArray(payloads) || payloads.length === 0) return;
+  if (payloads.length === 1) {
+    game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: payloads[0] });
+  } else {
+    game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfxBatch", params: { payloads } });
+  }
+}
+
 export class VfxPlaybackAndLoopsMixin {
   static playPayloadLocally(payload) {
     if (!payload || !canvas?.ready) return;
@@ -78,8 +95,12 @@ export class VfxPlaybackAndLoopsMixin {
     const toSize = payload.toSize || this._getTokenSizePx(null, payload.to);
     const fromRotationDeg = Number(payload.fromRotationDeg || 0) || 0;
 
-    const scheduleChannel = (channel, cfg, delayMs) => {
+    const scheduleChannel = (channel, cfg, delayMs, clipIndex = 0) => {
       const cleanDelay = Math.max(0, Math.round(Number(delayMs || 0)));
+      const clipSig = cfg.id || cfg.animationId || channel;
+      const burstDedupeKey = cfg.loop
+        ? ""
+        : `${payload.actorId || ""}:${payload.itemSlug || ""}:${payload.targetTokenId || ""}:${clipSig}:${clipIndex}:${Math.round(payload.to?.x || 0)},${Math.round(payload.to?.y || 0)}`;
       const run = () => {
         if (!canvas?.ready) return;
         if (payload.sceneId && canvas.scene?.id && payload.sceneId !== canvas.scene.id) return;
@@ -98,12 +119,19 @@ export class VfxPlaybackAndLoopsMixin {
           itemSlug: payload.itemSlug || normalizeKey(payload.itemName || "")
         });
       };
+      const admit = () => {
+        vfxBurstScheduler.enqueue({
+          dedupeKey: burstDedupeKey,
+          isLoop: Boolean(cfg.loop),
+          run
+        });
+      };
       if (cleanDelay <= 0) {
-        run();
+        admit();
       } else {
         const tid = setTimeout(() => {
           this._pendingVfxTimers.delete(tid);
-          run();
+          admit();
         }, cleanDelay);
         this._pendingVfxTimers.add(tid);
       }
@@ -111,16 +139,17 @@ export class VfxPlaybackAndLoopsMixin {
 
     if (hasClipsArr) {
       let cumulativeDelayMs = 0;
+      let clipIdx = 0;
       for (const clip of payload.clips) {
         if (!clip?.animationId) continue;
         cumulativeDelayMs += Math.max(0, Math.round(Number(clip.delay ?? 0) || 0));
         const hint = clip.startAnchor === "caster" && clip.endAnchor === "target" ? "trail" : "area";
-        scheduleChannel(hint, clip, cumulativeDelayMs);
+        scheduleChannel(hint, clip, cumulativeDelayMs, clipIdx++);
       }
     } else {
       const trailDelayMs = Math.max(0, Math.round(Number(payload.trail?.delay ?? 0) || 0));
       if (payload.trail?.animationId) {
-        scheduleChannel("trail", payload.trail, trailDelayMs);
+        scheduleChannel("trail", payload.trail, trailDelayMs, 0);
       }
       if (payload.area?.animationId) {
         const hasExplicitAreaDelay = payload.area.delay !== undefined && payload.area.delay !== null;
@@ -129,7 +158,7 @@ export class VfxPlaybackAndLoopsMixin {
           : payload.trail?.animationId && !payload.trail.loop
             ? trailDelayMs + Math.round(300 / Math.max(0.4, Number(payload.trail.speed || 1)))
             : 0;
-        scheduleChannel("area", payload.area, areaDelayMs);
+        scheduleChannel("area", payload.area, areaDelayMs, 1);
       }
     }
 
@@ -368,6 +397,7 @@ export class VfxPlaybackAndLoopsMixin {
     this._recentEffectTokenTriggers ??= new Map();
     const now = Date.now();
 
+    const batchPayloads = [];
     for (const tok of targetTokens) {
       const loopGroupKey = `${casterId}:${match.itemSlug}:${tok.id}`;
       const tokDedupeKey = loopGroupKey;
@@ -401,10 +431,9 @@ export class VfxPlaybackAndLoopsMixin {
         fromRotationDeg
       };
       this.playPayloadLocally(payload);
-      if (game.socket) {
-        game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: payload });
-      }
+      batchPayloads.push(payload);
     }
+    emitWorkshopVfxPayloads(batchPayloads);
   }
 
   static stopLoopsForActorEffect(actorId, effectNameLower, tokenId = "", { isCasterWide = false } = {}) {
@@ -510,6 +539,7 @@ export class VfxPlaybackAndLoopsMixin {
   static restoreCapturedLoops(payloads = []) {
     if (!Array.isArray(payloads) || payloads.length === 0) return;
     const now = Date.now();
+    const restoredPayloads = [];
     for (const raw of payloads) {
       if (!raw || !raw.loopGroupKey) continue;
       const existingHandles = this._activeLoops.get(raw.loopGroupKey);
@@ -558,10 +588,9 @@ export class VfxPlaybackAndLoopsMixin {
       if (canvas?.ready && (!p.sceneId || canvas.scene?.id === p.sceneId)) {
         this.playPayloadLocally(p);
       }
-      if (game.socket) {
-        game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: p });
-      }
+      restoredPayloads.push(p);
     }
+    emitWorkshopVfxPayloads(restoredPayloads);
   }
 
   static getDefaultArcaneBladeConfigs() {
@@ -725,6 +754,7 @@ export class VfxPlaybackAndLoopsMixin {
     const fromRotationDeg = this._getTokenRotationDeg(casterCenter?.token);
 
     const hasBladeFollowLoop = clips.some(c => Boolean(c?.loop && c?.followTarget));
+    const bladePayloads = [];
     for (const dest of destinations) {
       const toSize = this._getTokenSizePx(dest?.token, dest);
       const targetTokenId = dest?.token?.id || "";
@@ -751,10 +781,9 @@ export class VfxPlaybackAndLoopsMixin {
         fromRotationDeg
       };
       this.playPayloadLocally(payload);
-      if (game.socket) {
-        game.socket.emit(SOCKET_NAME, { type: "coriaPlayWorkshopVfx", params: payload });
-      }
+      bladePayloads.push(payload);
     }
+    emitWorkshopVfxPayloads(bladePayloads);
   }
 
   /**
@@ -854,6 +883,7 @@ export class VfxPlaybackAndLoopsMixin {
       const hasPerTokenLoop =
         forcePerTokenKey || batchClips.some(c => Boolean(c?.loop && (c?.followTarget || c?.applyToAffectedTokens)));
       let auraSent = false;
+      const payloadsToEmit = [];
       for (const dest of batchDests) {
         const toSize = this._getTokenSizePx(dest?.token, dest);
         const targetTokenId = dest?.token?.id || "";
@@ -887,13 +917,9 @@ export class VfxPlaybackAndLoopsMixin {
         };
         auraSent = true;
         this.playPayloadLocally(payload);
-        if (game.socket) {
-          game.socket.emit(SOCKET_NAME, {
-            type: "coriaPlayWorkshopVfx",
-            params: payload
-          });
-        }
+        payloadsToEmit.push(payload);
       }
+      emitWorkshopVfxPayloads(payloadsToEmit);
     };
 
     if (standardClips.length > 0 || (resolved.aura?.enabled && affectedClips.length === 0)) {
@@ -1371,7 +1397,7 @@ export class VfxPlaybackAndLoopsMixin {
       return (cellPx * 1.18 * (Number(liveCfg.scale || 1.15))) / tw;
     };
 
-    const onTick = (delta) => {
+    const onTick = (delta, viewportBounds = null) => {
       try {
         if (destroyed || !canvas?.ready) return;
         if (!token || token.destroyed || token.document?.hidden || !token.visible) {
@@ -1385,6 +1411,11 @@ export class VfxPlaybackAndLoopsMixin {
         const cx = Number(token.x || 0) + Number(token.w || gridSz) / 2;
         const cy = Number(token.y || 0) + Number(token.h || gridSz) / 2;
         root.position.set(cx, cy);
+
+        // Viewport culling: skip expensive 28-bone rope / particle updates when off-screen!
+        if (viewportBounds && !isPointInViewportBounds(viewportBounds, cx, cy, cellPx * 2.5)) {
+          return;
+        }
 
         // Enforce hidden legacy mesh if Foundry redraws the token
         if (token.mesh && !token.mesh.destroyed) {
@@ -1752,12 +1783,13 @@ export class VfxPlaybackAndLoopsMixin {
       } catch (_e) {}
     };
 
-    ticker.add(onTick);
+    centralVfxTicker.add(onTick);
     onTick(1);
 
     const stop = () => {
       if (destroyed) return;
       destroyed = true;
+      centralVfxTicker.remove(onTick);
       try {
         ticker.remove(onTick);
       } catch (_e) {}
@@ -1904,6 +1936,8 @@ export class VfxPlaybackAndLoopsMixin {
       setTimeout(() => this.refreshCache({ notify: false }), 3500);
       setTimeout(() => this.syncAllSummonTokens(), 600);
       setTimeout(() => ArcaneWardVfxController.syncAllSceneTokens(this), 750);
+      // Pre-compile WebGL shaders & pre-decode scene VFX textures during idle startup so first attack has ZERO ~3s freeze!
+      vfxAssetPrewarmer.warmUpScene(this, { delayMs: 1100 });
 
       // Listen for multi-client VFX broadcast on existing module socket
       if (game.socket) {
@@ -1911,6 +1945,10 @@ export class VfxPlaybackAndLoopsMixin {
           try {
             if (payload?.type === "coriaPlayWorkshopVfx" && payload.params) {
               this.playPayloadLocally(payload.params);
+            } else if (payload?.type === "coriaPlayWorkshopVfxBatch" && Array.isArray(payload.params?.payloads)) {
+              for (const itemPayload of payload.params.payloads) {
+                this.playPayloadLocally(itemPayload);
+              }
             } else if (payload?.type === "coriaPlaySummonAttack" && payload.params) {
               this.playSummonAttackLocally(payload.params);
             } else if (payload?.type === "coriaStopWorkshopVfx" && (payload.params?.actorId || payload.params?.tokenId)) {
@@ -1935,6 +1973,7 @@ export class VfxPlaybackAndLoopsMixin {
       for (const rec of this._summonRigs.values()) rec.stop();
       this._summonRigs.clear();
       this.syncAllSummonTokens();
+      vfxAssetPrewarmer.warmUpScene(this, { delayMs: 1100 });
     });
 
     Hooks.on("createToken", () => this.syncAllSummonTokens());
@@ -1964,6 +2003,8 @@ export class VfxPlaybackAndLoopsMixin {
     });
 
     Hooks.on("canvasTearDown", () => {
+      vfxAssetPrewarmer.cancel();
+      vfxBurstScheduler.clear();
       for (const tid of Array.from(this._pendingVfxTimers || [])) {
         clearTimeout(tid);
       }
@@ -1982,6 +2023,8 @@ export class VfxPlaybackAndLoopsMixin {
       this._belowVfxHolders?.clear?.();
       for (const rec of this._summonRigs.values()) rec.stop();
       this._summonRigs.clear();
+      sharedLoopVideoPool.clear();
+      centralVfxTicker.clear();
       this._summonLayer = null;
       this._vfxLayer = null;
     });

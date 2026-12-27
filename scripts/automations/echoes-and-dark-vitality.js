@@ -613,7 +613,8 @@ export class EchoesAndDarkVitalityMixin {
           // Try to identify the creature that cast the healing effect
           let sourceMsg = options?.originatingMessage || null;
           if (!sourceMsg) {
-            sourceMsg = Array.from(game.messages || [])
+            const allMsgs = game.messages?.contents || Array.from(game.messages || []);
+            sourceMsg = allMsgs
               .slice(-8)
               .reverse()
               .find(m => {

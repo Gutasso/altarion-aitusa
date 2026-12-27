@@ -301,8 +301,14 @@ export class AurasAndInteractiveSavesMixin {
   }
 
   static async checkWardingBondTokenDistanceOnMove(_movedTokenDoc, positionOverrides = null) {
-    if (!canvas?.ready) return;
-    for (const actor of game.actors || []) {
+    if (!canvas?.ready || !canvas?.tokens?.placeables?.length) return;
+    const checkedActorIds = new Set();
+    for (const targetTok of canvas.tokens.placeables) {
+      const actor = targetTok?.actor;
+      if (!actor || targetTok.destroyed) continue;
+      if (checkedActorIds.has(actor.id)) continue;
+      checkedActorIds.add(actor.id);
+
       const wbEff = actor.effects?.find(
         e =>
           !e.disabled &&
@@ -315,9 +321,8 @@ export class AurasAndInteractiveSavesMixin {
       const casterActor = casterId ? game.actors?.get(casterId) : null;
       if (!casterActor) continue;
 
-      const targetTok = this.getActorCanvasToken(actor);
       const casterTok = this.getActorCanvasToken(casterActor);
-      if (!targetTok || !casterTok) continue;
+      if (!casterTok) continue;
 
       const distFt = this.getTokenDistanceFt(casterTok, targetTok, positionOverrides);
       if (distFt !== null && distFt > 60) {
@@ -635,8 +640,7 @@ export class AurasAndInteractiveSavesMixin {
 
   static async handleSpiritGuardiansTokenMove(_movedTokenDoc, positionOverrides = null) {
     if (!canvas?.ready || !canvas?.scene) return;
-    CoriaAuraEngine.syncAllSceneAuras();
-    // Re-evaluate all tokens on the scene using destination coordinates (zero movement lag!)
+    // Re-evaluate Spirit Guardians tokens using destination coordinates (CoriaAuraEngine already tracks positions in O(1)!)
     await this.evaluateSpiritGuardiansAuraForScene({ triggerEntryDamage: true, positionOverrides });
   }
 
@@ -1810,7 +1814,8 @@ export class AurasAndInteractiveSavesMixin {
 
     // Fallback: Locate the recent interactive save card matching `rollMessageId` or `rollerActorId`
     if (!cardMessage) {
-      const recentMsgs = Array.from(game.messages || []).slice(-30).reverse();
+      const allMsgs = game.messages?.contents || Array.from(game.messages || []);
+      const recentMsgs = allMsgs.slice(-30).reverse();
       for (const m of recentMsgs) {
         const st = m.flags?.["altarion-aitusa"]?.interactiveSaveCard;
         if (!st?.targets) continue;

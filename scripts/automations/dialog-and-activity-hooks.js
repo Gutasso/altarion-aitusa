@@ -90,7 +90,8 @@ export class DialogAndActivityHooksMixin {
     }
 
     // 2. Check recent ChatMessages for this spell that have the linkedCastingUsed flag
-    const recentMsgs = Array.from(game.messages || []).slice(-15).reverse();
+    const allMsgs = game.messages?.contents || Array.from(game.messages || []);
+    const recentMsgs = allMsgs.slice(-15).reverse();
     for (const msg of recentMsgs) {
       const linkedFlag = msg.flags?.["altarion-aitusa"]?.linkedCastingUsed;
       if (!linkedFlag) continue;
@@ -1203,7 +1204,8 @@ export class DialogAndActivityHooksMixin {
         (itemNameLower.includes("legendary resistance") || itemNameLower.includes("resistência lendária")) &&
         !globalThis.FlinnManager?._usingLegendaryResistanceReactionBtn
       ) {
-        const recentSaveMsg = Array.from(game.messages || [])
+        const allMsgs = game.messages?.contents || Array.from(game.messages || []);
+        const recentSaveMsg = allMsgs
           .slice(-25)
           .reverse()
           .find(m => {

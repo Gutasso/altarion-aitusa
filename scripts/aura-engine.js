@@ -23,7 +23,57 @@
  *    - `CoriaAuraEngine.buildAuraFlag(config)`
  */
 
+import { computeCanvasWorldViewportBounds, isPointInViewportBounds } from "./vfx/vfx-performance.js";
+
 const MODULE_ID = "altarion-aitusa";
+
+const _activeAuraTicks = new Set();
+let _attachedAuraTicker = null;
+let _auraSyncScheduled = false;
+let _auraSyncRafId = null;
+
+function _sharedAuraTickerStep() {
+  if (_activeAuraTicks.size === 0) {
+    _detachSharedAuraTicker();
+    return;
+  }
+  if (typeof document !== "undefined" && document.hidden) return;
+  const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const viewportBounds = computeCanvasWorldViewportBounds(400);
+  for (const fn of Array.from(_activeAuraTicks)) {
+    try {
+      fn(viewportBounds, nowMs);
+    } catch (_e) {}
+  }
+}
+
+function _attachSharedAuraTickerIfNeeded() {
+  const ticker = typeof canvas !== "undefined" ? canvas.app?.ticker : null;
+  if (!ticker) return;
+  if (_attachedAuraTicker === ticker) return;
+  _detachSharedAuraTicker();
+  ticker.add(_sharedAuraTickerStep);
+  _attachedAuraTicker = ticker;
+}
+
+function _detachSharedAuraTicker() {
+  if (_attachedAuraTicker) {
+    try {
+      _attachedAuraTicker.remove(_sharedAuraTickerStep);
+    } catch (_e) {}
+    _attachedAuraTicker = null;
+  }
+}
+
+function _isAuraRelevantEffect(effect) {
+  if (!effect) return false;
+  const fl = effect.flags?.[MODULE_ID] || {};
+  if (fl.coriaAura || fl.isSpiritGuardiansCaster || fl.isSpiritShroudEffect) return true;
+  if (fl.statusId === "spirit-guardians-caster" || fl.statusId === "spirit-shroud") return true;
+  if (effect.statuses?.has?.("spirit-guardians-caster") || effect.statuses?.has?.("spirit-shroud")) return true;
+  const nameLower = String(effect.name || "").trim().toLowerCase();
+  return nameLower.includes("spirit guardians") || nameLower.includes("spirit shroud") || nameLower.includes("aura");
+}
 
 export class CoriaAuraEngine {
   static _initialized = false;
@@ -716,10 +766,11 @@ export class CoriaAuraEngine {
     pulseRingGraphics.visible = hasCircleEffect;
     container.addChild(pulseRingGraphics);
 
-    // 5. Register 60 FPS Ticker callback for smooth rotation, breathing glow, and GPU-scaled harmonic wave rings
+    // 5. Register callback on single centralized aura ticker (auto-pauses on document.hidden + viewport culling!)
     const startTime = performance.now();
     const span = Math.max(10, totalRadiusPx - tokenHalfWidthPx);
-    const tickerFn = () => {
+    const cullRadiusPx = totalRadiusPx + 64;
+    const tickerFn = (viewportBounds = null, nowMs = performance.now()) => {
       try {
         if (container.destroyed || !canvas?.ready) return;
         if (!token || token.destroyed || token.document?.hidden || !token.visible) {
@@ -736,8 +787,9 @@ export class CoriaAuraEngine {
         }
 
         if (!hasCircleEffect) return;
+        if (viewportBounds && !isPointInViewportBounds(viewportBounds, cx, cy, cullRadiusPx)) return;
 
-        const elapsedSec = (performance.now() - startTime) / 1000;
+        const elapsedSec = (nowMs - startTime) / 1000;
 
         // Smooth counter-rotations (zero geometry rebuild cost!)
         spinClockwise.rotation = elapsedSec * 0.38;
@@ -757,9 +809,8 @@ export class CoriaAuraEngine {
       }
     };
 
-    if (canvas?.app?.ticker) {
-      canvas.app.ticker.add(tickerFn);
-    }
+    _activeAuraTicks.add(tickerFn);
+    _attachSharedAuraTickerIfNeeded();
 
     root.addChild(container);
     this._updateAuraVisualPosition(token, { container });
@@ -789,15 +840,15 @@ export class CoriaAuraEngine {
       ? this._brightenColorInt(cfg.gridHighlightColor, 0.38)
       : cfg.borderColor;
 
-    // A. Concentric radial glow bands from inner token edge out to totalRadiusPx (skipped when visualStyle === "none")
+    // A. Concentric radial glow bands (4 smooth layers = 60% less GPU fragment overdraw than 10!)
     if (hasCircleEffect) {
-      const steps = 10;
+      const steps = 4;
       const span = Math.max(10, totalRadiusPx - tokenHalfWidthPx);
       for (let i = steps; i >= 1; i--) {
         const ratio = i / steps;
         const r = tokenHalfWidthPx + span * ratio;
         const color = i % 2 === 0 ? cfg.primaryColor : cfg.secondaryColor;
-        const bandAlpha = (0.028 + 0.018 * (1 - ratio)) * baseOpacity;
+        const bandAlpha = (0.055 + 0.04 * (1 - ratio)) * baseOpacity;
         g.beginFill(color, bandAlpha);
         g.drawCircle(0, 0, r);
         g.endFill();
@@ -815,6 +866,9 @@ export class CoriaAuraEngine {
       const wBlocks = Math.max(1, Math.round(Number(token.document?.width || 1)));
       const hBlocks = Math.max(1, Math.round(Number(token.document?.height || 1)));
       const maxSteps = Math.ceil(cfg.radiusFt / gridDistFt) + 1;
+      // Generous Euclidean reach ceiling to cull impossible outer corner cells before calling canvas.grid.measurePath
+      const maxReachPx = cfg.radiusFt * (gridSizePx / gridDistFt) * 1.45 + gridSizePx * 0.75;
+      const maxReachSq = maxReachPx * maxReachPx;
 
       const localTokenCenters = [];
       const startX = -(wBlocks * gridSizePx) / 2;
@@ -839,24 +893,32 @@ export class CoriaAuraEngine {
 
           const cellLocalX = startX + dc * gridSizePx;
           const cellLocalY = startY + dr * gridSizePx;
+          const cellCenterLocalX = cellLocalX + gridSizePx / 2;
+          const cellCenterLocalY = cellLocalY + gridSizePx / 2;
           const cellCenterWorld = {
-            x: worldCenterX + cellLocalX + gridSizePx / 2,
-            y: worldCenterY + cellLocalY + gridSizePx / 2
+            x: worldCenterX + cellCenterLocalX,
+            y: worldCenterY + cellCenterLocalY
           };
 
-          let minDist = Infinity;
+          let inRange = false;
           for (const lc of localTokenCenters) {
+            const dx = cellCenterLocalX - lc.x;
+            const dy = cellCenterLocalY - lc.y;
+            if (dx * dx + dy * dy > maxReachSq) continue;
             const originWorld = { x: worldCenterX + lc.x, y: worldCenterY + lc.y };
             try {
               const res = canvas.grid.measurePath([originWorld, cellCenterWorld]);
               const d = Number(res?.distance ?? Infinity);
-              if (d < minDist) minDist = d;
+              if (d <= cfg.radiusFt) {
+                inRange = true;
+                break;
+              }
             } catch (_e) {
               // ignore
             }
           }
 
-          if (minDist <= cfg.radiusFt) {
+          if (inRange) {
             g.lineStyle(1.4, gridBorderColor, 0.34 * gridOpacity);
             g.beginFill(gridFillColor, 0.08 * gridOpacity);
             g.drawRoundedRect(cellLocalX + 3, cellLocalY + 3, gridSizePx - 6, gridSizePx - 6, 8);
@@ -975,11 +1037,10 @@ export class CoriaAuraEngine {
 
   static _destroyAuraVisual(vis) {
     if (!vis) return;
-    if (vis.tickerFn && canvas?.app?.ticker) {
-      try {
-        canvas.app.ticker.remove(vis.tickerFn);
-      } catch (_e) {
-        // ignore
+    if (vis.tickerFn) {
+      _activeAuraTicks.delete(vis.tickerFn);
+      if (_activeAuraTicks.size === 0) {
+        _detachSharedAuraTicker();
       }
     }
     if (vis.container && !vis.container.destroyed) {
@@ -991,24 +1052,58 @@ export class CoriaAuraEngine {
     }
   }
 
+  static _scheduleSyncAllSceneAuras() {
+    if (_auraSyncScheduled) return;
+    _auraSyncScheduled = true;
+    const flush = () => {
+      _auraSyncScheduled = false;
+      _auraSyncRafId = null;
+      this.syncAllSceneAuras();
+    };
+    if (typeof requestAnimationFrame === "function") {
+      _auraSyncRafId = requestAnimationFrame(flush);
+    } else {
+      _auraSyncRafId = setTimeout(flush, 16);
+    }
+  }
+
   /* -------------------------------------------- */
   /*  Hooks Registration                          */
   /* -------------------------------------------- */
 
   static _registerCanvasAndDocumentHooks() {
     Hooks.on("canvasReady", () => {
-      this._visualsByToken.clear();
-      this._rootContainer = null;
-      this.syncAllSceneAuras();
-    });
-
-    Hooks.on("canvasTearDown", () => {
       for (const auraMap of this._visualsByToken.values()) {
         for (const vis of auraMap.values()) {
           this._destroyAuraVisual(vis);
         }
       }
       this._visualsByToken.clear();
+      _activeAuraTicks.clear();
+      _detachSharedAuraTicker();
+      this._rootContainer = null;
+      this.syncAllSceneAuras();
+    });
+
+    Hooks.on("canvasTearDown", () => {
+      if (_auraSyncRafId !== null) {
+        if (typeof cancelAnimationFrame === "function") {
+          try {
+            cancelAnimationFrame(_auraSyncRafId);
+          } catch (_e) {}
+        }
+        clearTimeout(_auraSyncRafId);
+        _auraSyncRafId = null;
+      }
+      _auraSyncScheduled = false;
+      for (const auraMap of this._visualsByToken.values()) {
+        for (const vis of auraMap.values()) {
+          this._destroyAuraVisual(vis);
+        }
+      }
+      this._visualsByToken.clear();
+      _activeAuraTicks.clear();
+      _detachSharedAuraTicker();
       this._rootContainer = null;
     });
 
@@ -1022,10 +1117,10 @@ export class CoriaAuraEngine {
       }
     });
 
-    Hooks.on("createToken", () => this.syncAllSceneAuras());
+    Hooks.on("createToken", () => this._scheduleSyncAllSceneAuras());
     Hooks.on("updateToken", (tokenDoc, changed) => {
       if ("hidden" in changed || "width" in changed || "height" in changed) {
-        this.syncAllSceneAuras();
+        this._scheduleSyncAllSceneAuras();
       } else if (("x" in changed || "y" in changed) && this._visualsByToken.has(tokenDoc?.id)) {
         const token = tokenDoc?.object;
         const auraMap = this._visualsByToken.get(tokenDoc.id);
@@ -1057,8 +1152,15 @@ export class CoriaAuraEngine {
       }
     });
 
-    Hooks.on("createActiveEffect", () => this.syncAllSceneAuras());
-    Hooks.on("updateActiveEffect", () => this.syncAllSceneAuras());
-    Hooks.on("deleteActiveEffect", () => this.syncAllSceneAuras());
+    const onRelevantEffectChange = effect => {
+      if (_isAuraRelevantEffect(effect) || this._visualsByToken.size > 0) {
+        if (_isAuraRelevantEffect(effect)) {
+          this._scheduleSyncAllSceneAuras();
+        }
+      }
+    };
+    Hooks.on("createActiveEffect", onRelevantEffectChange);
+    Hooks.on("updateActiveEffect", onRelevantEffectChange);
+    Hooks.on("deleteActiveEffect", onRelevantEffectChange);
   }
 }

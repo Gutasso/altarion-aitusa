@@ -11,6 +11,7 @@
  */
 
 import { isIgnoredBackupActor } from "./sync-guard.js";
+import { yieldToMain, scheduleIdleSlice } from "./vfx/vfx-performance.js";
 
 const MODULE_ID = "altarion-aitusa";
 const DEFAULT_WORKSHOP_URL = "https://coriaworkshop.com";
@@ -128,6 +129,22 @@ export class CoriaWorkshopBridge {
           default: true
         });
       }
+      if (!game.settings.settings?.has(`${MODULE_ID}.workshopPerformanceMode`)) {
+        game.settings.register(MODULE_ID, "workshopPerformanceMode", {
+          name: "Coria VFX — Modo de Performance",
+          hint: "Controla orçamento de bursts simultâneos, taxa de upload de vídeo e shaders pesados no canvas. 'Automático' detecta PCs mais modestos (<=4 núcleos / <=4 GB RAM) e reduz carga sem desligar animações.",
+          scope: "client",
+          config: true,
+          type: String,
+          choices: {
+            auto: "Automático (Detecta Hardware — Recomendado)",
+            high: "Alto (Máxima Fidelidade Visual)",
+            balanced: "Equilibrado (Padrão Suave)",
+            low: "Leve (Ideal para PCs Antigos / Sem GPU Dedicada)"
+          },
+          default: "auto"
+        });
+      }
     } catch (_e) {
       // ignore if already registered
     }
@@ -139,10 +156,11 @@ export class CoriaWorkshopBridge {
 
       // Active GM automatically keeps Coria Workshop in sync whenever party members level up,
       // gain/edit/delete items/spells/features, change portraits/tokens, or edit Handouts/Journals!
+      // Deferred past the initial roll/attack window and scheduled in idle slices to eliminate boot hitches.
       if (game.user?.isGM) {
         this._bindAutoPartySyncHooks();
         if (game.users?.activeGM?.id === game.user.id) {
-          this.scheduleAutoWorldSync(6500);
+          this.scheduleAutoWorldSync(16000);
         }
       } else {
         // Non-GM Maintainer (e.g. Altarion logged into Official) still syncs player-visible visual content
@@ -150,8 +168,10 @@ export class CoriaWorkshopBridge {
         const normName = String(game.user?.name || "").trim().toLowerCase();
         if (normName.includes("altarion")) {
           setTimeout(() => {
-            this.syncFoundryVisualIndex({ silent: true, playerOnly: true }).catch(() => {});
-          }, 8000);
+            scheduleIdleSlice(() => {
+              this.syncFoundryVisualIndex({ silent: true, playerOnly: true }).catch(() => {});
+            }, 3000);
+          }, 22000);
         }
       }
     });
@@ -168,7 +188,9 @@ export class CoriaWorkshopBridge {
     if (this._autoSyncTimer) clearTimeout(this._autoSyncTimer);
     this._autoSyncTimer = setTimeout(() => {
       this._autoSyncTimer = null;
-      this.syncCurrentWorldToWorkshop({ silent: true }).catch(() => {});
+      scheduleIdleSlice(() => {
+        this.syncCurrentWorldToWorkshop({ silent: true }).catch(() => {});
+      }, 2500);
     }, delayMs);
   }
 
@@ -1062,6 +1084,7 @@ export class CoriaWorkshopBridge {
             const cleanSub = String(sub || "").replace(/\/+$/, "");
             const lastSeg = cleanSub.split("/").pop()?.toLowerCase() || "";
             if (skipSet.has(lastSeg) || lastSeg.startsWith(".")) continue;
+            await yieldToMain();
             await walk(cleanSub, depth + 1);
           }
         }

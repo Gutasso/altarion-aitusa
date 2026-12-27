@@ -246,7 +246,8 @@ export class CoriaRollLedger {
     }
     if (!capturedMsg && actor) {
       // Fallback: check the very last message in game.messages if created within the last 3s
-      const lastMsg = Array.from(game.messages || []).slice(-4).reverse().find(
+      const rawMsgs = game.messages?.contents || Array.from(game.messages || []);
+      const lastMsg = rawMsgs.slice(-4).reverse().find(
         m => m?.rolls?.length && m.speaker?.actor === actor.id && Date.now() - Number(m.timestamp || 0) < 3000
       );
       if (lastMsg) capturedMsg = lastMsg;

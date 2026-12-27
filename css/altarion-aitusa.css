@@ -5394,21 +5394,26 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   padding: 0;
   margin-left: -12px;
   opacity: 0;
+  visibility: hidden;
   overflow: hidden;
   pointer-events: none;
   border-radius: 0 999px 999px 0;
   border: 1px solid transparent;
   background: rgba(15, 13, 24, 0.92);
-  backdrop-filter: blur(10px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
-  transition: max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s ease, opacity 0.18s ease, border-color 0.2s ease;
+  transition: max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s ease, opacity 0.18s ease, border-color 0.2s ease, visibility 0.2s ease;
 }
 
 #coria-gm-dock-wrapper.is-open #coria-gm-dock-tray {
   max-width: 520px;
   padding: 6px 12px 6px 22px;
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-color: rgba(229, 184, 105, 0.45);
 }
 

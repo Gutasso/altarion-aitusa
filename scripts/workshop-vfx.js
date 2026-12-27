@@ -34,6 +34,15 @@ import {
   computeDualAnchorGeometry
 } from "./vfx/vfx-shaders-and-geometry.js";
 import { VfxPlaybackAndLoopsMixin } from "./vfx/vfx-playback-and-loops.js";
+import {
+  resolvePerformanceProfile,
+  isPointInViewportBounds,
+  getSharedGlowDotTexture,
+  sharedLoopVideoPool,
+  centralVfxTicker,
+  vfxBurstScheduler,
+  vfxAssetPrewarmer
+} from "./vfx/vfx-performance.js";
 
 function smoothstep(edge0, edge1, x) {
   const t = Math.min(1, Math.max(0, (x - edge0) / Math.max(1e-6, edge1 - edge0)));
@@ -197,19 +206,24 @@ export class CoriaWorkshopVfx {
         if (res.ok) {
           const data = await res.json();
           if (data?.characters) {
-            const prevJson = this._cache ? JSON.stringify(this._cache) : "";
-            const nextJson = JSON.stringify(data);
+            const sameExport =
+              Boolean(this._cache?.exportedAt && data.exportedAt && this._cache.exportedAt === data.exportedAt);
+            const prevJson = !sameExport && this._cache ? JSON.stringify(this._cache) : "";
+            const nextJson = sameExport ? prevJson : JSON.stringify(data);
             this._cache = data;
-            try {
-              localStorage.setItem(this._getVfxStorageKey(worldId), nextJson);
-            } catch (_lsErr) {}
-            if (prevJson !== nextJson) {
+            if (!sameExport) {
+              try {
+                localStorage.setItem(this._getVfxStorageKey(worldId), nextJson);
+              } catch (_lsErr) {}
+            }
+            if (!sameExport && prevJson !== nextJson) {
               try {
                 globalThis.CoriaAuraEngine?.syncAllSceneAuras?.();
                 this.syncAllSummonTokens();
                 ArcaneWardVfxController.handleCacheRefreshed?.(this);
               } catch (_e) {}
             }
+            vfxAssetPrewarmer.warmUpScene(this, { delayMs: 500 });
             if (notify) {
               ui.notifications?.info?.(
                 `[Coria Workshop VFX] Animações, Auras e Tokens atualizados para o world "${worldId}"!`
@@ -613,6 +627,8 @@ export class CoriaWorkshopVfx {
 
     const initialCasterToken = actorId ? this._findLiveTokenForActorId(actorId) : null;
     const initialTargetToken = followTargetLive ? resolveLiveTargetToken() : null;
+    let cachedCasterToken = initialCasterToken;
+    let cachedTargetToken = initialTargetToken;
     const primaryMountToken =
       (posCfg.startAnchor === "target" ? initialTargetToken : initialCasterToken) ||
       initialCasterToken ||
@@ -625,7 +641,10 @@ export class CoriaWorkshopVfx {
       if (trackAnyLive) {
         let visToken = null;
         if (followCasterLive) {
-          const liveTok = this._findLiveTokenForActorId(actorId);
+          if (!cachedCasterToken || cachedCasterToken.destroyed) {
+            cachedCasterToken = this._findLiveTokenForActorId(actorId);
+          }
+          const liveTok = cachedCasterToken;
           if (liveTok && !liveTok.destroyed) {
             casterPt.x = Number(liveTok.x || 0) + Number(liveTok.w || gridSz) / 2;
             casterPt.y = Number(liveTok.y || 0) + Number(liveTok.h || gridSz) / 2;
@@ -636,7 +655,10 @@ export class CoriaWorkshopVfx {
           }
         }
         if (followTargetLive) {
-          const liveTarget = resolveLiveTargetToken();
+          if (!cachedTargetToken || cachedTargetToken.destroyed) {
+            cachedTargetToken = resolveLiveTargetToken();
+          }
+          const liveTarget = cachedTargetToken;
           if (liveTarget && !liveTarget.destroyed) {
             targetTokenSeen = true;
             targetTokenMissingFrames = 0;
@@ -673,8 +695,14 @@ export class CoriaWorkshopVfx {
       return initialGeom;
     };
 
+    const perfProfile = resolvePerformanceProfile();
+    const videoMinIntervalMs = 1000 / Math.max(15, Number(perfProfile.videoUpdateFps || 30));
+    const cullRadiusPx = Math.max(240, 220 * effScale + dist);
+
     const holder = new PIXI.Container();
-    const gradingFilter = createVfxGradingFilter(config, scaleGridFactor);
+    const gradingFilter = createVfxGradingFilter(config, scaleGridFactor, {
+      lowPower: !perfProfile.allowHeavyShaderFx
+    });
     if (gradingFilter) {
       holder.filters = [gradingFilter];
     }
@@ -701,6 +729,13 @@ export class CoriaWorkshopVfx {
     let videoBaseTex = null;
     let videoTex = null;
     let videoReady = false;
+    let sharedVideoLease = null;
+    let sharedVideoActive = false;
+    let videoHasNewFrame = false;
+    let lastUploadedVideoTime = -1;
+    let lastVideoUploadMs = 0;
+    let videoRvfcHandle = null;
+    let isViewportCulled = false;
     let sprite = null;
     let graphics = null;
     let choreo = null;
@@ -1105,7 +1140,8 @@ export class CoriaWorkshopVfx {
         }
       }
 
-      const sparkCount = mode === "arcane-impact" || mode === "dark-impact" ? 16 : 26;
+      const rawSparkCount = mode === "arcane-impact" || mode === "dark-impact" ? 16 : 26;
+      const sparkCount = Math.max(6, Math.round(rawSparkCount * (perfProfile.sparkScale || 1)));
       const sparks = [];
       for (let i = 0; i < sparkCount; i++) {
         const s1 = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
@@ -1118,6 +1154,23 @@ export class CoriaWorkshopVfx {
           isPink: i % 2 === 0
         });
       }
+
+      // For continuous arcane-ward-loop, replace per-frame fxG.drawCircle() CPU triangulation with lightweight GPU glow sprites!
+      let wardMoteSprites = null;
+      if (mode === "arcane-ward-loop") {
+        const dotTex = getSharedGlowDotTexture();
+        if (dotTex) {
+          const moteCount = Math.min(10, sparks.length);
+          wardMoteSprites = [];
+          for (let i = 0; i < moteCount; i++) {
+            const sp = makeLayerSprite(dotTex, null, true);
+            sp.alpha = 0;
+            rig.addChild(sp);
+            wardMoteSprites.push(sp);
+          }
+        }
+      }
+
       choreo = {
         rig,
         mainSp,
@@ -1126,6 +1179,7 @@ export class CoriaWorkshopVfx {
         echo2,
         fxG,
         sparks,
+        wardMoteSprites,
         mode,
         isArcaneWard,
         trailWrap,
@@ -1139,28 +1193,72 @@ export class CoriaWorkshopVfx {
       if (config.mediaType === "video") {
         sprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
         sprite.visible = false;
-        videoEl = document.createElement("video");
-        // CRITICAL: set crossOrigin BEFORE assigning src so WebGL never taints the video texture!
-        videoEl.crossOrigin = "anonymous";
-        videoEl.muted = true;
-        videoEl.playsInline = true;
-        videoEl.preload = "auto";
-        videoEl.loop = isLoop;
-        videoEl.playbackRate = effSpeed;
-        videoEl.addEventListener("loadeddata", bindVideoTexture);
-        videoEl.addEventListener("canplay", () => {
-          bindVideoTexture();
-          if (!destroyed && videoEl && videoEl.paused && !videoEl.ended) {
-            videoEl.play().catch(() => {});
+
+        if (isLoop) {
+          // Shared ref-counted decoder & BaseTexture pool: N tokens with the same loop share 1 <video> + 1 GPU texture!
+          const lease = sharedLoopVideoPool.acquire(mediaUrl, effSpeed, {
+            isCulled: () => destroyed || isViewportCulled || !holder.visible,
+            onReady: entry => {
+              if (destroyed || !sprite || !entry?.texture) return;
+              videoEl = entry.videoEl;
+              videoBaseTex = entry.baseTex;
+              videoTex = entry.texture;
+              videoReady = true;
+              sprite.texture = entry.texture;
+              sprite.visible = true;
+              syncLocalSpriteScale();
+              markReadyOnce();
+            },
+            onError: () => {
+              if (!destroyed) stop();
+            }
+          });
+          if (lease) {
+            sharedVideoLease = lease;
+            sharedVideoActive = true;
+            videoEl = lease.entry.videoEl;
           }
-        });
-        videoEl.addEventListener("playing", bindVideoTexture);
-        videoEl.addEventListener("error", () => {
-          if (!destroyed) stop();
-        });
-        videoEl.src = mediaUrl;
-        videoEl.load();
-        videoEl.play().catch(() => {});
+        }
+
+        if (!sharedVideoActive) {
+          videoEl = document.createElement("video");
+          // CRITICAL: set crossOrigin BEFORE assigning src so WebGL never taints the video texture!
+          videoEl.crossOrigin = "anonymous";
+          videoEl.muted = true;
+          videoEl.playsInline = true;
+          videoEl.preload = "auto";
+          videoEl.loop = isLoop;
+          videoEl.playbackRate = effSpeed;
+          const scheduleOneShotRvfc = () => {
+            if (destroyed || !videoEl || typeof videoEl.requestVideoFrameCallback !== "function") return;
+            videoRvfcHandle = videoEl.requestVideoFrameCallback(() => {
+              videoHasNewFrame = true;
+              scheduleOneShotRvfc();
+            });
+          };
+          videoEl.addEventListener("loadeddata", () => {
+            videoHasNewFrame = true;
+            bindVideoTexture();
+          });
+          videoEl.addEventListener("canplay", () => {
+            videoHasNewFrame = true;
+            bindVideoTexture();
+            if (!destroyed && videoEl && videoEl.paused && !videoEl.ended) {
+              videoEl.play().catch(() => {});
+            }
+          });
+          videoEl.addEventListener("playing", () => {
+            videoHasNewFrame = true;
+            bindVideoTexture();
+          });
+          videoEl.addEventListener("error", () => {
+            if (!destroyed) stop();
+          });
+          scheduleOneShotRvfc();
+          videoEl.src = mediaUrl;
+          videoEl.load();
+          videoEl.play().catch(() => {});
+        }
       } else {
         sprite = PIXI.Sprite.from(mediaUrl);
       }
@@ -1188,21 +1286,45 @@ export class CoriaWorkshopVfx {
       if (destroyed) return;
       destroyed = true;
       fadingOut = false;
-      ticker.remove(onTick);
-      detachLoopRegistration();
-      if (videoEl) {
-        try {
-          videoEl.pause();
-          videoEl.removeAttribute("src");
-          videoEl.load();
-        } catch (_e) {}
+      centralVfxTicker.remove(onTick);
+      try {
+        ticker.remove(onTick);
+      } catch (_e) {}
+      if (!isLoop && handle) {
+        vfxBurstScheduler.unregisterActiveOneshot(handle);
       }
-      if (videoTex) {
+      detachLoopRegistration();
+      if (sharedVideoLease) {
         try {
-          videoTex.destroy(true);
+          if (sprite && !sprite.destroyed) sprite.texture = PIXI.Texture.EMPTY;
         } catch (_e) {}
+        sharedVideoLease.release();
+        sharedVideoLease = null;
+        sharedVideoActive = false;
+        videoEl = null;
         videoTex = null;
         videoBaseTex = null;
+      } else {
+        if (videoEl) {
+          try {
+            if (videoRvfcHandle !== null && typeof videoEl.cancelVideoFrameCallback === "function") {
+              videoEl.cancelVideoFrameCallback(videoRvfcHandle);
+            }
+          } catch (_e) {}
+          videoRvfcHandle = null;
+          try {
+            videoEl.pause();
+            videoEl.removeAttribute("src");
+            videoEl.load();
+          } catch (_e) {}
+        }
+        if (videoTex) {
+          try {
+            videoTex.destroy(true);
+          } catch (_e) {}
+          videoTex = null;
+          videoBaseTex = null;
+        }
       }
       holder.filters = null;
       this._belowVfxHolders.delete(holder);
@@ -1245,7 +1367,7 @@ export class CoriaWorkshopVfx {
       }
     };
 
-    const onTick = (delta) => {
+    const onTick = (delta, viewportBounds = null, nowMs = performance.now()) => {
       if (destroyed) return;
       if (!canvas?.ready || holder.destroyed) {
         destroyNow();
@@ -1267,6 +1389,17 @@ export class CoriaWorkshopVfx {
       elapsedSec += (delta / 60) * effSpeed;
       visualState.elapsedSec = elapsedSec;
 
+      // Viewport culling for persistent loops: keep tracking position cheaply, skip GPU redraws & uploads when off-screen!
+      if (isLoop && viewportBounds) {
+        if (trackAnyLive) applyHolderPos(0);
+        isViewportCulled = !isPointInViewportBounds(viewportBounds, holder.x, holder.y, cullRadiusPx);
+        if (isViewportCulled || !holder.visible) {
+          return;
+        }
+      } else {
+        isViewportCulled = false;
+      }
+
       if (choreo) {
         const normT = elapsedSec / baseDurationSec;
         if (!isLoop && !fadingOut && normT >= 1) {
@@ -1287,6 +1420,7 @@ export class CoriaWorkshopVfx {
           echo2,
           fxG,
           sparks,
+          wardMoteSprites,
           mode: cMode,
           isArcaneWard: isWardMode,
           trailMask,
@@ -1298,7 +1432,9 @@ export class CoriaWorkshopVfx {
         const texW =
           mainSp.texture?.baseTexture?.valid && mainSp.texture.width >= 256 ? mainSp.texture.width : 1024;
         const p = isLoop ? normT % 1 : Math.min(1, Math.max(0, normT));
-        fxG.clear();
+        if (!wardMoteSprites) {
+          fxG.clear();
+        }
         if (!isWardMode) {
           checkChoreoNearEnd();
         }
@@ -2056,22 +2192,39 @@ export class CoriaWorkshopVfx {
 
           // Gentle orbiting perimeter sparks strictly on outer ring (r = 62..72 * effScale, hollow center)
           const moteCount = Math.min(10, sparks.length);
-          for (let i = 0; i < moteCount; i++) {
-            const s = sparks[i];
-            const orbitDir = s.isPink ? 1 : -1;
-            const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25);
-            const r = (62 + s.f2 * 10) * effScale;
-            const sa = 0.32 + 0.3 * (0.5 + 0.5 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
-            const sr = Math.max(1.1, (1.2 + s.f3 * 1.4) * effScale);
-            const sx = Math.cos(a) * r;
-            const sy = Math.sin(a) * r;
-            fxG.beginFill(s.isPink ? cPink : cViolet, sa);
-            fxG.drawCircle(sx, sy, sr);
-            fxG.endFill();
-            if (s.f2 > 0.6) {
-              fxG.beginFill(0xffffff, sa * 0.72);
-              fxG.drawCircle(sx, sy, sr * 0.42);
+          if (Array.isArray(wardMoteSprites) && wardMoteSprites.length > 0) {
+            const count = Math.min(moteCount, wardMoteSprites.length);
+            for (let i = 0; i < count; i++) {
+              const s = sparks[i];
+              const sp = wardMoteSprites[i];
+              const orbitDir = s.isPink ? 1 : -1;
+              const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25);
+              const r = (62 + s.f2 * 10) * effScale;
+              const sa = 0.36 + 0.34 * (0.5 + 0.5 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
+              const sr = Math.max(1.3, (1.4 + s.f3 * 1.5) * effScale);
+              sp.position.set(Math.cos(a) * r, Math.sin(a) * r);
+              sp.scale.set((sr * 2.4) / 24);
+              sp.alpha = sa;
+              sp.tint = s.isPink ? cPink : cViolet;
+            }
+          } else {
+            for (let i = 0; i < moteCount; i++) {
+              const s = sparks[i];
+              const orbitDir = s.isPink ? 1 : -1;
+              const a = s.f1 * Math.PI * 2 + elapsedSec * orbitDir * (0.35 + s.f3 * 0.25);
+              const r = (62 + s.f2 * 10) * effScale;
+              const sa = 0.32 + 0.3 * (0.5 + 0.5 * Math.sin(elapsedSec * 2.4 + s.f3 * 12));
+              const sr = Math.max(1.1, (1.2 + s.f3 * 1.4) * effScale);
+              const sx = Math.cos(a) * r;
+              const sy = Math.sin(a) * r;
+              fxG.beginFill(s.isPink ? cPink : cViolet, sa);
+              fxG.drawCircle(sx, sy, sr);
               fxG.endFill();
+              if (s.f2 > 0.6) {
+                fxG.beginFill(0xffffff, sa * 0.72);
+                fxG.drawCircle(sx, sy, sr * 0.42);
+                fxG.endFill();
+              }
             }
           }
 
@@ -2692,11 +2845,21 @@ export class CoriaWorkshopVfx {
 
       if (sprite) {
         if (videoEl) {
-          if (!videoReady && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
-            bindVideoTexture();
-          }
-          if (videoReady && videoBaseTex && videoEl.readyState >= 2) {
-            videoBaseTex.update();
+          if (!sharedVideoActive) {
+            if (!videoReady && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+              bindVideoTexture();
+            }
+            if (videoReady && videoBaseTex && videoEl.readyState >= 2) {
+              const curT = videoEl.currentTime;
+              const elapsedUpload = nowMs - lastVideoUploadMs;
+              const frameChanged = videoHasNewFrame || Math.abs(curT - lastUploadedVideoTime) > 0.001;
+              if (frameChanged && (lastUploadedVideoTime < 0 || elapsedUpload >= videoMinIntervalMs * 0.85)) {
+                videoHasNewFrame = false;
+                lastUploadedVideoTime = curT;
+                lastVideoUploadMs = nowMs;
+                videoBaseTex.update();
+              }
+            }
           }
           const moveT =
             videoEl.duration > 0 && Number.isFinite(videoEl.duration)
@@ -2787,7 +2950,7 @@ export class CoriaWorkshopVfx {
       return Math.round((baseDurationSec / effSpeed) * 1000);
     };
 
-    ticker.add(onTick);
+    centralVfxTicker.add(onTick);
     handle = {
       stop,
       loopGroupKey,
@@ -2804,8 +2967,10 @@ export class CoriaWorkshopVfx {
       const list = this._activeLoops.get(loopGroupKey) || [];
       list.push(handle);
       this._activeLoops.set(loopGroupKey, list);
+    } else if (!isLoop) {
+      vfxBurstScheduler.registerActiveOneshot(handle);
     }
-    onTick(1);
+    onTick(1, null, typeof performance !== "undefined" ? performance.now() : Date.now());
     if (!destroyed) {
       if (choreo) {
         const bt = choreo.mainSp?.texture?.baseTexture;

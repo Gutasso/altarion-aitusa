@@ -1057,24 +1057,26 @@ function onRenderChatMessage(message, html) {
 
   // Live check in case render happens before message.update completes
   if (!wardFlag) {
-    const speakerActor = ChatMessage.getSpeakerActor?.(message.speaker) || game.actors?.get(message.speaker?.actor);
     const dndFlags = message.flags?.dnd5e || {};
-    const itemId = dndFlags.item?.id || dndFlags.use?.itemId;
-    const item = message.getAssociatedItem?.() || (itemId ? speakerActor?.items?.get(itemId) : null);
-    const rollType = dndFlags.roll?.type || dndFlags.activity?.type;
+    if (dndFlags.item || dndFlags.use) {
+      const speakerActor = ChatMessage.getSpeakerActor?.(message.speaker) || game.actors?.get(message.speaker?.actor);
+      const itemId = dndFlags.item?.id || dndFlags.use?.itemId;
+      const item = message.getAssociatedItem?.() || (itemId ? speakerActor?.items?.get(itemId) : null);
+      const rollType = dndFlags.roll?.type || dndFlags.activity?.type;
 
-    if (
-      speakerActor &&
-      item &&
-      (item.flags?.["altarion-aitusa"]?.isAncestralWeapon || item.name?.toLowerCase() === "ancestral weapon") &&
-      rollType !== "damage" &&
-      hasAncestralWardActive(speakerActor) &&
-      Number(speakerActor.system?.attributes?.hp?.temp ?? 0) > 0
-    ) {
-      wardFlag = true;
-      spellDc =
-        speakerActor.system?.attributes?.spell?.dc ||
-        8 + Number(speakerActor.system?.abilities?.int?.mod ?? 3) + Number(speakerActor.system?.attributes?.prof ?? 2);
+      if (
+        speakerActor &&
+        item &&
+        (item.flags?.["altarion-aitusa"]?.isAncestralWeapon || item.name?.toLowerCase() === "ancestral weapon") &&
+        rollType !== "damage" &&
+        hasAncestralWardActive(speakerActor) &&
+        Number(speakerActor.system?.attributes?.hp?.temp ?? 0) > 0
+      ) {
+        wardFlag = true;
+        spellDc =
+          speakerActor.system?.attributes?.spell?.dc ||
+          8 + Number(speakerActor.system?.abilities?.int?.mod ?? 3) + Number(speakerActor.system?.attributes?.prof ?? 2);
+      }
     }
   }
 

@@ -440,6 +440,9 @@ export class FlinnReactionsAndHooksMixin {
         return;
       }
       if (rootEl.querySelector(".coria-d20-reactions-bar")) return;
+      // Skip expensive actor/distance scans for historical chat cards from earlier sessions (>20 min old)
+      const msgTs = Number(message.timestamp || 0);
+      if (msgTs > 0 && Date.now() - msgTs > 20 * 60 * 1000) return;
 
       const roll = message.rolls?.[0];
       if (!roll) return;

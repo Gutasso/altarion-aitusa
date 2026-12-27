@@ -232,52 +232,59 @@ export class CoriaShadowHorde {
   }
 
   static _bindRealtimeHooks() {
+    const isTrackedShadowActorId = actorId => {
+      if (!actorId) return false;
+      try {
+        const entries = game.settings?.get(MODULE_ID, SETTING_KEY)?.entries;
+        return Array.isArray(entries) && entries.some(e => e?.actorId === actorId);
+      } catch (_e) {
+        return false;
+      }
+    };
+
     const refreshIfShadowRelated = doc => {
       try {
         const actorId = doc?.id || doc?.actorId || doc?.actor?.id;
-        if (!actorId) return;
-        const entries = this.getRawEntries();
-        if (entries.some(e => e.actorId === actorId)) {
-          this.updateFloatingBadge();
-          this.refreshOpenHordeDialog();
-        }
+        if (!isTrackedShadowActorId(actorId)) return;
+        this.updateFloatingBadge();
+        this.refreshOpenHordeDialog();
       } catch (_e) {}
     };
 
     Hooks.on("updateActor", actor => {
-      refreshIfShadowRelated(actor);
-      if (game.user?.isGM && actor?.id && this.getRawEntries().some(e => e.actorId === actor.id)) {
+      if (!isTrackedShadowActorId(actor?.id)) return;
+      this.updateFloatingBadge();
+      this.refreshOpenHordeDialog();
+      if (game.user?.isGM) {
         this.scheduleWorkshopShadowSync();
       }
     });
     Hooks.on("createItem", item => {
       const parentId = item?.parent?.id;
-      if (game.user?.isGM && parentId && this.getRawEntries().some(e => e.actorId === parentId)) {
+      if (game.user?.isGM && isTrackedShadowActorId(parentId)) {
         this.scheduleWorkshopShadowSync();
       }
     });
     Hooks.on("updateItem", item => {
       const parentId = item?.parent?.id;
-      if (game.user?.isGM && parentId && this.getRawEntries().some(e => e.actorId === parentId)) {
+      if (game.user?.isGM && isTrackedShadowActorId(parentId)) {
         this.scheduleWorkshopShadowSync();
       }
     });
     Hooks.on("deleteItem", item => {
       const parentId = item?.parent?.id;
-      if (game.user?.isGM && parentId && this.getRawEntries().some(e => e.actorId === parentId)) {
+      if (game.user?.isGM && isTrackedShadowActorId(parentId)) {
         this.scheduleWorkshopShadowSync();
       }
     });
     Hooks.on("deleteActor", actor => {
-      if (!actor?.id) return;
+      if (!actor?.id || !isTrackedShadowActorId(actor.id)) return;
       const raw = this.getRawEntries();
-      if (raw.some(e => e.actorId === actor.id)) {
-        if (game.user?.isGM && game.users?.activeGM?.id === game.user.id) {
-          this.saveEntries(raw.filter(e => e.actorId !== actor.id));
-        } else {
-          this.updateFloatingBadge();
-          this.refreshOpenHordeDialog();
-        }
+      if (game.user?.isGM && game.users?.activeGM?.id === game.user.id) {
+        this.saveEntries(raw.filter(e => e.actorId !== actor.id));
+      } else {
+        this.updateFloatingBadge();
+        this.refreshOpenHordeDialog();
       }
     });
     Hooks.on("createToken", tokenDoc => {

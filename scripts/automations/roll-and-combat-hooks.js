@@ -1464,8 +1464,11 @@ export class RollAndCombatHooksMixin {
         }
       }
 
-      // Collect both world actors and unlinked token actors on the active scene
-      const allCandidateActors = new Set(Array.from(game.actors || []));
+      // Collect only combatants and active scene token actors (avoids scanning hundreds of off-scene world actors every turn)
+      const allCandidateActors = new Set();
+      for (const combatant of combat.combatants || []) {
+        if (combatant?.actor) allCandidateActors.add(combatant.actor);
+      }
       for (const tok of canvas?.tokens?.placeables || []) {
         if (tok?.actor) allCandidateActors.add(tok.actor);
       }

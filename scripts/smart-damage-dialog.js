@@ -209,7 +209,7 @@ export class CoriaSmartDamageDialog {
       }
 
       // 2. Scan last 12 chat messages for a matching recent attack roll by this actor & item
-      const recentMsgs = Array.from(game.messages?.contents || []).slice(-12).reverse();
+      const recentMsgs = (game.messages?.contents || []).slice(-12).reverse();
       const now = Date.now();
       for (const m of recentMsgs) {
         if (now - Number(m.timestamp || 0) > ATTACK_CONTEXT_TTL_MS) continue;

@@ -123,6 +123,108 @@ export const TINT_BLEND_INDEX_MAP = new Map([
   ["value", 19]
 ]);
 
+export const CORIA_VFX_GRADING_FAST_FRAG = `
+  precision mediump float;
+  varying vec2 vTextureCoord;
+  uniform sampler2D uSampler;
+
+  uniform float uHue;
+  uniform float uSaturation;
+  uniform float uValue;
+  uniform float uBrightness;
+  uniform float uContrast;
+  uniform vec3 uTintColor;
+  uniform float uTintMode;
+  uniform float uTintFactor;
+
+  vec3 rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+  }
+
+  vec3 hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+  }
+
+  float blendOverlayCh(float a, float b) {
+    return a < 0.5 ? (2.0 * a * b) : (1.0 - 2.0 * (1.0 - a) * (1.0 - b));
+  }
+
+  float blendSoftLightCh(float a, float b) {
+    if (b <= 0.5) {
+      return a - (1.0 - 2.0 * b) * a * (1.0 - a);
+    }
+    float d = a <= 0.25 ? ((16.0 * a - 12.0) * a + 4.0) * a : sqrt(max(0.0, a));
+    return a + (2.0 * b - 1.0) * (d - a);
+  }
+
+  float blendDodgeCh(float a, float b) {
+    return b >= 0.999 ? 1.0 : min(1.0, a / max(0.001, 1.0 - b));
+  }
+
+  float blendBurnCh(float a, float b) {
+    return b <= 0.001 ? 0.0 : 1.0 - min(1.0, (1.0 - a) / max(0.001, b));
+  }
+
+  vec3 applyTintBlend(vec3 a, vec3 b, float mode) {
+    if (mode < 0.5) return a * b;
+    if (mode < 1.5) return b;
+    if (mode < 2.5) return vec3(blendOverlayCh(a.r, b.r), blendOverlayCh(a.g, b.g), blendOverlayCh(a.b, b.b));
+    if (mode < 3.5) return 1.0 - (1.0 - a) * (1.0 - b);
+    if (mode < 4.5) return min(vec3(1.0), a + b);
+    if (mode < 5.5) return max(a, b);
+    if (mode < 6.5) return min(a, b);
+    if (mode < 7.5) return vec3(blendSoftLightCh(a.r, b.r), blendSoftLightCh(a.g, b.g), blendSoftLightCh(a.b, b.b));
+    if (mode < 8.5) return vec3(blendOverlayCh(b.r, a.r), blendOverlayCh(b.g, a.g), blendOverlayCh(b.b, a.b));
+    if (mode < 9.5) return clamp(a + 2.0 * b - 1.0, 0.0, 1.0);
+    if (mode < 10.5) return vec3(blendDodgeCh(a.r, b.r), blendDodgeCh(a.g, b.g), blendDodgeCh(a.b, b.b));
+    if (mode < 11.5) return vec3(blendBurnCh(a.r, b.r), blendBurnCh(a.g, b.g), blendBurnCh(a.b, b.b));
+    if (mode < 12.5) return abs(a - b);
+    if (mode < 13.5) return a + b - 2.0 * a * b;
+    if (mode < 14.5) return max(vec3(0.0), a - b);
+    if (mode < 15.5) {
+      return vec3(
+        b.r <= 0.001 ? 1.0 : min(1.0, a.r / b.r),
+        b.g <= 0.001 ? 1.0 : min(1.0, a.g / b.g),
+        b.b <= 0.001 ? 1.0 : min(1.0, a.b / b.b)
+      );
+    }
+    vec3 ha = rgb2hsv(a);
+    vec3 hb = rgb2hsv(b);
+    if (mode < 16.5) return hsv2rgb(vec3(hb.x, ha.y, ha.z));
+    if (mode < 17.5) return hsv2rgb(vec3(ha.x, hb.y, ha.z));
+    if (mode < 18.5) return hsv2rgb(vec3(hb.x, hb.y, ha.z));
+    return hsv2rgb(vec3(ha.x, ha.y, hb.z));
+  }
+
+  void main(void) {
+    vec4 basePremul = texture2D(uSampler, vTextureCoord);
+    float outAlpha = clamp(basePremul.a, 0.0, 1.0);
+    if (outAlpha <= 0.0005) {
+      gl_FragColor = vec4(0.0);
+      return;
+    }
+    vec3 straightRgb = clamp(basePremul.rgb / outAlpha, 0.0, 1.0);
+    vec3 hsv = rgb2hsv(straightRgb);
+    hsv.x = fract(hsv.x + uHue);
+    hsv.y = clamp(hsv.y * uSaturation, 0.0, 1.0);
+    hsv.z = clamp(hsv.z * uValue, 0.0, 2.5);
+    vec3 rgb = hsv2rgb(hsv);
+    rgb = clamp((rgb - 0.5) * uContrast + 0.5 + uBrightness, 0.0, 1.0);
+    if (uTintFactor > 0.001) {
+      vec3 blended = applyTintBlend(rgb, uTintColor, uTintMode);
+      rgb = mix(rgb, clamp(blended, 0.0, 1.0), uTintFactor);
+    }
+    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0) * outAlpha, outAlpha);
+  }
+`;
+
 export const CORIA_VFX_GRADING_FRAG = `
   precision highp float;
   varying vec2 vTextureCoord;
@@ -288,31 +390,30 @@ export const CORIA_VFX_GRADING_FRAG = `
 
     if (uGlare > 0.01) {
       vec3 bloomPremul = vec3(0.0);
-      float bloomWeight = 0.0;
       vec2 g1 = texel * (3.5 + uGlare * 3.0);
       vec2 g2 = texel * (7.5 + uGlare * 6.5);
+      // 8-sample ring (cardinal + diagonal) with single grading pass per bright sample
       for (int i = 0; i < 8; i++) {
         float ang = float(i) * 0.785398163;
         vec2 dir = vec2(cos(ang), sin(ang));
         vec4 sp1 = texture2D(uSampler, vTextureCoord + dir * g1);
-        if (sp1.a > 0.01) {
-          vec3 c1 = gradeAndTint(sp1.rgb / sp1.a);
+        if (sp1.a > 0.02) {
+          vec3 c1 = sp1.rgb / sp1.a;
           float lum1 = dot(c1, vec3(0.299, 0.587, 0.114));
           float hi1 = smoothstep(0.28, 0.92, lum1);
-          bloomPremul += c1 * (sp1.a * hi1 * 0.65);
+          if (hi1 > 0.01) bloomPremul += c1 * (sp1.a * hi1 * 0.65);
         }
         vec4 sp2 = texture2D(uSampler, vTextureCoord + dir * g2);
-        if (sp2.a > 0.01) {
-          vec3 c2 = gradeAndTint(sp2.rgb / sp2.a);
+        if (sp2.a > 0.02) {
+          vec3 c2 = sp2.rgb / sp2.a;
           float lum2 = dot(c2, vec3(0.299, 0.587, 0.114));
           float hi2 = smoothstep(0.32, 0.95, lum2);
-          bloomPremul += c2 * (sp2.a * hi2 * 0.35);
+          if (hi2 > 0.01) bloomPremul += c2 * (sp2.a * hi2 * 0.35);
         }
-        bloomWeight += 1.0;
       }
-      vec3 bloomAvg = (bloomPremul / max(1.0, bloomWeight)) * (uGlare * 1.65);
+      vec3 bloomAvg = gradeAndTint(clamp((bloomPremul / 8.0) * (uGlare * 1.65), 0.0, 1.0));
       float bloomEnergy = max(bloomAvg.r, max(bloomAvg.g, bloomAvg.b));
-      vec3 premulOut = rgb * outAlpha + bloomAvg;
+      vec3 premulOut = rgb * outAlpha + bloomAvg * min(1.0, bloomEnergy * 1.15);
       float finalAlpha = clamp(max(outAlpha, clamp(bloomEnergy * 0.85, 0.0, 1.0)), 0.0, 1.0);
       gl_FragColor = vec4(clamp(premulOut, 0.0, 1.0), finalAlpha);
       return;
@@ -329,31 +430,57 @@ export function hexToRgbFloatTuple(hexStr) {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
-export function hasActiveGradingOrFx(cfg) {
+export function hasHeavyFxPass(cfg) {
   if (!cfg) return false;
-  const hasTint = Boolean(cfg.tint && Number(cfg.tintFactor ?? 1) > 0.001);
   return (
-    hasTint ||
-    Math.abs(Number(cfg.hue ?? 0)) > 0.01 ||
-    Math.abs(Number(cfg.saturation ?? 1) - 1) > 0.005 ||
-    Math.abs(Number(cfg.value ?? 1) - 1) > 0.005 ||
-    Math.abs(Number(cfg.brightness ?? 0)) > 0.005 ||
-    Math.abs(Number(cfg.contrast ?? 1) - 1) > 0.005 ||
     Number(cfg.blur ?? 0) > 0.01 ||
     Number(cfg.sharpness ?? 0) > 0.01 ||
     Number(cfg.glare ?? 0) > 0.01
   );
 }
 
-export function createVfxGradingFilter(cfg, scaleGridFactor = 1) {
-  if (typeof PIXI === "undefined" || !PIXI?.Filter || !hasActiveGradingOrFx(cfg)) return null;
+export function hasActiveGradingOrFx(cfg, { lowPower = false } = {}) {
+  if (!cfg) return false;
+  const hasTint = Boolean(cfg.tint && Number(cfg.tintFactor ?? 1) > 0.001);
+  const hasColorGrading =
+    hasTint ||
+    Math.abs(Number(cfg.hue ?? 0)) > 0.01 ||
+    Math.abs(Number(cfg.saturation ?? 1) - 1) > 0.005 ||
+    Math.abs(Number(cfg.value ?? 1) - 1) > 0.005 ||
+    Math.abs(Number(cfg.brightness ?? 0)) > 0.005 ||
+    Math.abs(Number(cfg.contrast ?? 1) - 1) > 0.005;
+  if (lowPower) return hasColorGrading;
+  return hasColorGrading || hasHeavyFxPass(cfg);
+}
+
+export function createVfxGradingFilter(cfg, scaleGridFactor = 1, { lowPower = false } = {}) {
+  if (typeof PIXI === "undefined" || !PIXI?.Filter || !hasActiveGradingOrFx(cfg, { lowPower })) return null;
   const tintRgb = hexToRgbFloatTuple(cfg.tint);
   const blendKey = String(cfg.tintBlendMode || "multiply").trim().toLowerCase();
   const blendIdx = TINT_BLEND_INDEX_MAP.has(blendKey) ? TINT_BLEND_INDEX_MAP.get(blendKey) : 0;
   const tintFactor = cfg.tint ? Math.min(1, Math.max(0, Number(cfg.tintFactor ?? 1))) : 0;
-  const blur = Math.min(18, Math.max(0, (Number(cfg.blur ?? 0) || 0) * scaleGridFactor));
-  const glare = Math.min(2, Math.max(0, Number(cfg.glare ?? 0) || 0));
+  const useHeavy = !lowPower && hasHeavyFxPass(cfg);
+  const blur = useHeavy ? Math.min(18, Math.max(0, (Number(cfg.blur ?? 0) || 0) * scaleGridFactor)) : 0;
+  const sharpness = useHeavy ? Math.min(2, Math.max(0, Number(cfg.sharpness ?? 0) || 0)) : 0;
+  const glare = useHeavy ? Math.min(2, Math.max(0, Number(cfg.glare ?? 0) || 0)) : 0;
+
   try {
+    if (!useHeavy) {
+      const fastFilter = new PIXI.Filter(undefined, CORIA_VFX_GRADING_FAST_FRAG, {
+        uHue: (Number(cfg.hue ?? 0) || 0) / 360,
+        uSaturation: Math.min(2.5, Math.max(0, Number(cfg.saturation ?? 1))),
+        uValue: Math.min(2.5, Math.max(0, Number(cfg.value ?? 1))),
+        uBrightness: Math.min(1, Math.max(-1, Number(cfg.brightness ?? 0) || 0)),
+        uContrast: Math.min(2.5, Math.max(0, Number(cfg.contrast ?? 1))),
+        uTintColor: tintRgb,
+        uTintMode: blendIdx,
+        uTintFactor: tintFactor
+      });
+      fastFilter.padding = 2;
+      fastFilter._coriaFastGrading = true;
+      return fastFilter;
+    }
+
     const filter = new PIXI.Filter(undefined, CORIA_VFX_GRADING_FRAG, {
       uHue: (Number(cfg.hue ?? 0) || 0) / 360,
       uSaturation: Math.min(2.5, Math.max(0, Number(cfg.saturation ?? 1))),
@@ -361,16 +488,76 @@ export function createVfxGradingFilter(cfg, scaleGridFactor = 1) {
       uBrightness: Math.min(1, Math.max(-1, Number(cfg.brightness ?? 0) || 0)),
       uContrast: Math.min(2.5, Math.max(0, Number(cfg.contrast ?? 1))),
       uBlur: blur,
-      uSharpness: Math.min(2, Math.max(0, Number(cfg.sharpness ?? 0) || 0)),
+      uSharpness: sharpness,
       uGlare: glare,
       uTintColor: tintRgb,
       uTintMode: blendIdx,
       uTintFactor: tintFactor
     });
     filter.padding = Math.ceil(blur * 2.5 + glare * 18 * scaleGridFactor + 4);
+    filter._coriaFastGrading = false;
     return filter;
   } catch (_e) {
     return null;
+  }
+}
+
+const _warmedShaderRenderers = new WeakMap();
+
+/**
+ * Pre-compile VFX WebGL fragment shaders on a tiny 2x2 offscreen RenderTexture during idle startup
+ * so ANGLE/Direct3D11 never freezes the main thread on a player's first attack roll.
+ */
+export function warmUpVfxShaders(renderer, { includeHeavy = false } = {}) {
+  if (!renderer || typeof renderer.render !== "function" || typeof PIXI === "undefined" || !PIXI?.Filter) {
+    return false;
+  }
+  const state = _warmedShaderRenderers.get(renderer) || { fast: false, heavy: false };
+  const needFast = !state.fast;
+  const needHeavy = Boolean(includeHeavy && !state.heavy);
+  if (!needFast && !needHeavy) return true;
+
+  let rt = null;
+  let sp = null;
+  try {
+    rt = PIXI.RenderTexture?.create?.({ width: 2, height: 2 });
+    if (!rt) return false;
+    sp = new PIXI.Sprite(PIXI.Texture.WHITE);
+    sp.width = 2;
+    sp.height = 2;
+
+    if (needFast) {
+      const f = createVfxGradingFilter({ tint: "#ffffff", tintFactor: 0.1 }, 1, { lowPower: true });
+      if (f) {
+        sp.filters = [f];
+        renderer.render(sp, { renderTexture: rt, clear: true });
+        sp.filters = null;
+      }
+      state.fast = true;
+    }
+
+    if (needHeavy) {
+      const hf = createVfxGradingFilter({ blur: 1, glare: 0.2 }, 1, { lowPower: false });
+      if (hf) {
+        sp.filters = [hf];
+        renderer.render(sp, { renderTexture: rt, clear: true });
+        sp.filters = null;
+      }
+      state.heavy = true;
+    }
+
+    _warmedShaderRenderers.set(renderer, state);
+    return true;
+  } catch (_e) {
+    return false;
+  } finally {
+    try {
+      if (sp) {
+        sp.filters = null;
+        sp.destroy();
+      }
+      if (rt) rt.destroy(true);
+    } catch (_e) {}
   }
 }
 

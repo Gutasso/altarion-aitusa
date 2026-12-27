@@ -27,6 +27,7 @@ import { FlinnReactionsAndHooksMixin } from "./flinn/reactions-and-hooks.js";
 import { FlinnIntuitiveArcanumAndSyncMixin } from "./flinn/intuitive-arcanum-and-sync.js";
 
 const MODULE_ID = "altarion-aitusa";
+let _cachedFlinnActorId = null;
 
 function applyStaticMixins(targetClass, mixins) {
   for (const mixin of mixins) {
@@ -329,12 +330,18 @@ export class FlinnManager {
   }
 
   static getFlinnActor() {
+    if (_cachedFlinnActorId && game.actors?.get) {
+      const cached = game.actors.get(_cachedFlinnActorId);
+      if (cached && this.isFlinn(cached)) return cached;
+      _cachedFlinnActorId = null;
+    }
     const candidates = (game.actors ? Array.from(game.actors) : []).filter(a => this.isFlinn(a));
-    return (
+    const found =
       candidates.find(a => String(a.name || "").trim().toLowerCase() === "flinn encantor") ||
       candidates[0] ||
-      null
-    );
+      null;
+    if (found?.id) _cachedFlinnActorId = found.id;
+    return found;
   }
 
   /**

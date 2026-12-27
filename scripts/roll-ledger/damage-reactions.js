@@ -6,6 +6,16 @@ import { isIgnoredBackupActor } from "../sync-guard.js";
 
 const MODULE_ID = "altarion-aitusa";
 
+const ELEMENTAL_KEYWORD_REGEXES = Object.freeze({
+  acid: /\b(?:acid|ácido|acido)\b/i,
+  cold: /\b(?:cold|frio|gelo)\b/i,
+  fire: /\b(?:fire|fogo|ígneo|igneo)\b/i,
+  lightning: /\b(?:lightning|elétrico|eletrico|relâmpago|relampago)\b/i,
+  thunder: /\b(?:thunder|trovão|trovao|trovejante)\b/i
+});
+
+const _capturingDamageLedgerIds = new Set();
+
 export class DamageReactionsMixin {
   /* ========================================================================== */
   /*  9. DAMAGE ROLL LEDGER & 4 DAMAGE REACTIONS                                */
@@ -195,15 +205,8 @@ export class DamageReactionsMixin {
     }
 
     const textToScan = `${message?.flavor || ""} ${message?.content || ""} ${assocItem?.name || ""}`.toLowerCase();
-    const keywordMap = {
-      acid: ["acid", "ácido", "acido"],
-      cold: ["cold", "frio", "gelo"],
-      fire: ["fire", "fogo", "ígneo", "igneo"],
-      lightning: ["lightning", "elétrico", "eletrico", "relâmpago", "relampago"],
-      thunder: ["thunder", "trovão", "trovao", "trovejante"]
-    };
-    for (const [elemKey, words] of Object.entries(keywordMap)) {
-      if (!(elemKey in byType) && words.some(w => new RegExp(`\\b${w}\\b`, "i").test(textToScan))) {
+    for (const [elemKey, regex] of Object.entries(ELEMENTAL_KEYWORD_REGEXES)) {
+      if (!(elemKey in byType) && regex.test(textToScan)) {
         byType[elemKey] = rawTotal;
       }
     }
@@ -373,9 +376,10 @@ export class DamageReactionsMixin {
     if (explicitVictims.length === 0) {
       const origMsgId = dndFlags.originatingMessage;
       const origMsg = origMsgId ? game.messages?.get(origMsgId) : null;
+      const allMsgs = origMsg ? null : (game.messages?.contents || Array.from(game.messages || []));
       const messagesToCheck = origMsg
         ? [origMsg]
-        : Array.from(game.messages || [])
+        : allMsgs
             .slice(-12)
             .reverse()
             .filter(
@@ -465,75 +469,83 @@ export class DamageReactionsMixin {
    */
   static async captureDamageRollSnapshot(message) {
     if (!message || !this.isDamageRollMessage(message)) return null;
-    const existing = message.flags?.[MODULE_ID]?.damageLedger;
+    const existing = message.flags?.[MODULE_ID]?.damageLedger || this._damageLedgersByMsgId.get(message.id);
     if (existing) {
       this._damageLedgersByMsgId.set(message.id, existing);
       return existing;
     }
-
-    const dmgInfo = this.extractDamageRollInfo(message);
-    const {
-      attackerActor,
-      attackerName,
-      attackerUuid,
-      explicitVictims,
-      candidateVictims
-    } = this.resolveDamageRollParticipants(message);
-
-    const actorsState = {};
-    const toSnapshot = new Map();
-    for (const v of [...explicitVictims, ...candidateVictims]) {
-      if (v?.id) toSnapshot.set(v.id, v);
+    if (message.id && _capturingDamageLedgerIds.has(message.id)) {
+      return this._damageLedgersByMsgId.get(message.id) || null;
     }
-    for (const tok of canvas?.tokens?.placeables || []) {
-      if (tok?.actor?.id) toSnapshot.set(tok.actor.id, tok.actor);
-    }
-    for (const act of game.actors || []) {
-      if (act?.type === "character") toSnapshot.set(act.id, act);
-    }
+    if (message.id) _capturingDamageLedgerIds.add(message.id);
 
-    for (const [id, act] of toSnapshot.entries()) {
-      actorsState[id] = {
-        actorId: act.id,
-        actorUuid: act.uuid,
-        actorName: act.name,
-        preHp: Number(act.system?.attributes?.hp?.value ?? 0),
-        preTemp: Number(act.system?.attributes?.hp?.temp ?? 0),
-        preWard: Number(act.system?.resources?.tertiary?.value ?? 0),
-        damageApplied: false,
-        appliedDamageTotal: 0
-      };
-    }
+    try {
+      const dmgInfo = this.extractDamageRollInfo(message);
+      const {
+        attackerActor,
+        attackerName,
+        attackerUuid,
+        explicitVictims,
+        candidateVictims
+      } = this.resolveDamageRollParticipants(message);
 
-    const ledger = {
-      messageId: message.id,
-      timestamp: Date.now(),
-      origTotalDamage: dmgInfo.origTotalDamage,
-      currentTotalDamage: dmgInfo.currentTotalDamage,
-      byType: dmgInfo.byType,
-      primaryElementalType: dmgInfo.primaryElementalType,
-      primaryElementalDamage: dmgInfo.primaryElementalDamage,
-      attackerUuid,
-      attackerActorId: attackerActor?.id || "",
-      attackerName,
-      targetActorIds: explicitVictims.map(v => v.id),
-      actorsState,
-      usedReactions: {}
-    };
-
-    this._damageLedgersByMsgId.set(message.id, ledger);
-
-    if (game.user?.isGM || message.isAuthor) {
-      try {
-        await message.update({
-          [`flags.${MODULE_ID}.damageLedger`]: ledger
-        });
-      } catch (_e) {
-        // ignore
+      const actorsState = {};
+      const toSnapshot = new Map();
+      for (const v of [...explicitVictims, ...candidateVictims]) {
+        if (v?.id) toSnapshot.set(v.id, v);
       }
-    }
+      for (const tok of canvas?.tokens?.placeables || []) {
+        if (tok?.actor?.id) toSnapshot.set(tok.actor.id, tok.actor);
+      }
+      for (const act of game.actors || []) {
+        if (act?.type === "character" && !isIgnoredBackupActor(act)) toSnapshot.set(act.id, act);
+      }
 
-    return ledger;
+      for (const [id, act] of toSnapshot.entries()) {
+        actorsState[id] = {
+          actorId: act.id,
+          actorUuid: act.uuid,
+          actorName: act.name,
+          preHp: Number(act.system?.attributes?.hp?.value ?? 0),
+          preTemp: Number(act.system?.attributes?.hp?.temp ?? 0),
+          preWard: Number(act.system?.resources?.tertiary?.value ?? 0),
+          damageApplied: false,
+          appliedDamageTotal: 0
+        };
+      }
+
+      const ledger = {
+        messageId: message.id,
+        timestamp: Date.now(),
+        origTotalDamage: dmgInfo.origTotalDamage,
+        currentTotalDamage: dmgInfo.currentTotalDamage,
+        byType: dmgInfo.byType,
+        primaryElementalType: dmgInfo.primaryElementalType,
+        primaryElementalDamage: dmgInfo.primaryElementalDamage,
+        attackerUuid,
+        attackerActorId: attackerActor?.id || "",
+        attackerName,
+        targetActorIds: explicitVictims.map(v => v.id),
+        actorsState,
+        usedReactions: {}
+      };
+
+      this._damageLedgersByMsgId.set(message.id, ledger);
+
+      if (game.user?.isGM || message.isAuthor) {
+        try {
+          await message.update({
+            [`flags.${MODULE_ID}.damageLedger`]: ledger
+          });
+        } catch (_e) {
+          // ignore
+        }
+      }
+
+      return ledger;
+    } finally {
+      if (message.id) _capturingDamageLedgerIds.delete(message.id);
+    }
   }
 
   /**
@@ -568,7 +580,8 @@ export class DamageReactionsMixin {
     };
     const damageLayers = this.computeDamageLayersDiff(beforeLayers, afterLayers, totalLost);
 
-    const recentMsgs = Array.from(game.messages || []).slice(-10).reverse();
+    const allMsgs = game.messages?.contents || Array.from(game.messages || []);
+    const recentMsgs = allMsgs.slice(-10).reverse();
     const dmgMsg = recentMsgs.find(
       m =>
         this.isDamageRollMessage(m) &&
@@ -633,7 +646,14 @@ export class DamageReactionsMixin {
    */
   static renderDamageReactionsBar(message, rootEl, { forceRefresh = false } = {}) {
     if (!message || !rootEl || !this.isDamageRollMessage(message)) return;
-    if (!this._damageLedgersByMsgId.has(message.id) && !message.flags?.[MODULE_ID]?.damageLedger) {
+    // Only auto-capture missing damageLedger for recent live rolls (<5 min) to avoid login DB write storms on historical chat!
+    const msgAgeMs = Date.now() - Number(message.timestamp || 0);
+    if (
+      msgAgeMs < 5 * 60 * 1000 &&
+      !this._damageLedgersByMsgId.has(message.id) &&
+      !message.flags?.[MODULE_ID]?.damageLedger &&
+      !_capturingDamageLedgerIds.has(message.id)
+    ) {
       this.captureDamageRollSnapshot(message);
     }
 
@@ -843,32 +863,40 @@ export class DamageReactionsMixin {
 
   /**
    * Ensure `.coria-damage-reactions-bar` and `.coria-d20-reactions-bar` always render BELOW the `.dice-roll`
-   * result box, even when `dnd5e` injects or enriches `.dice-roll` / `<damage-application>` asynchronously.
+   * result box, without causing redundant multi-pass DOM reflows when already settled in position.
    */
   static placeReactionBarBelowRollResult(rootEl, bar) {
     if (!rootEl || !bar) return;
     const place = () => {
-      if (!rootEl.isConnected && !bar.parentElement) return;
+      if (!rootEl.isConnected && !bar.parentElement) return false;
       const contentContainer = rootEl.querySelector(".message-content") || rootEl;
       const diceRolls = contentContainer.querySelectorAll(".dice-roll, .dnd5e2.roll-card, .roll-card");
       const banner = contentContainer.querySelector(".coria-roll-mod-banner");
       if (diceRolls.length > 0) {
         const lastRoll = diceRolls[diceRolls.length - 1];
         if (banner) {
-          lastRoll.insertAdjacentElement("afterend", banner);
-          banner.insertAdjacentElement("afterend", bar);
-        } else {
+          if (lastRoll.nextElementSibling !== banner) lastRoll.insertAdjacentElement("afterend", banner);
+          if (banner.nextElementSibling !== bar) banner.insertAdjacentElement("afterend", bar);
+        } else if (lastRoll.nextElementSibling !== bar) {
           lastRoll.insertAdjacentElement("afterend", bar);
         }
-      } else {
-        if (banner) contentContainer.appendChild(banner);
+        return true;
+      }
+      if (banner && banner.parentElement !== contentContainer) contentContainer.appendChild(banner);
+      if (bar.parentElement !== contentContainer || contentContainer.lastElementChild !== bar) {
         contentContainer.appendChild(bar);
       }
+      return false;
     };
-    place();
-    requestAnimationFrame(place);
-    setTimeout(place, 40);
-    setTimeout(place, 150);
+    const foundRollBox = place();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        const settled = place();
+        if (!foundRollBox && !settled) {
+          setTimeout(place, 80);
+        }
+      });
+    }
   }
 
   /**
