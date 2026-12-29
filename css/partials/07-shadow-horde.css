@@ -276,14 +276,18 @@
 .coria-sh-list::-webkit-scrollbar,
 .coria-sh-picker-list::-webkit-scrollbar,
 .coria-sh-target-list::-webkit-scrollbar,
-.coria-summon-target-list::-webkit-scrollbar {
+.coria-summon-target-list::-webkit-scrollbar,
+.coria-dialog.coria-shadow-horde-dialog .dialog-content::-webkit-scrollbar,
+.coria-dialog.coria-summon-action-dialog .dialog-content::-webkit-scrollbar {
   width: 6px;
 }
 
 .coria-sh-list::-webkit-scrollbar-thumb,
 .coria-sh-picker-list::-webkit-scrollbar-thumb,
 .coria-sh-target-list::-webkit-scrollbar-thumb,
-.coria-summon-target-list::-webkit-scrollbar-thumb {
+.coria-summon-target-list::-webkit-scrollbar-thumb,
+.coria-dialog.coria-shadow-horde-dialog .dialog-content::-webkit-scrollbar-thumb,
+.coria-dialog.coria-summon-action-dialog .dialog-content::-webkit-scrollbar-thumb {
   background: rgba(96, 62, 126, 0.65);
   border-radius: 999px;
 }
@@ -813,22 +817,24 @@
   background: rgba(153, 27, 27, 0.95);
 }
 
-/* Summoned Shadow Token Double-Click Action & Attack Dialog (Fluid Resizable) */
+/* Summoned Shadow Token Double-Click Action & Attack Dialog (Fluid Resizable + Scroll-Safe) */
 .coria-sh-action-root {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-height: 0;
-  height: 100%;
-  gap: 10px;
+  min-height: 100%;
+  height: auto;
+  gap: 8px;
+  padding-bottom: 4px;
   text-align: left;
+  box-sizing: border-box;
 }
 
 .coria-sh-action-header {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 9px 11px;
+  gap: 10px;
+  padding: 7px 10px;
   border-radius: 9px;
   background: linear-gradient(135deg, rgba(44, 24, 62, 0.88), rgba(13, 8, 19, 0.95));
   border: 1px solid rgba(107, 71, 138, 0.52);
@@ -836,8 +842,8 @@
 }
 
 .coria-sh-action-portrait {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   border-radius: 9px;
   object-fit: cover;
   border: 2px solid #6B478A;
@@ -850,8 +856,8 @@
 }
 
 .coria-sh-action-title-wrap h3 {
-  margin: 0 0 4px;
-  font-size: 1.04rem;
+  margin: 0 0 3px;
+  font-size: 1.02rem;
   font-weight: 900;
   color: #F4EFFA;
 }
@@ -907,18 +913,45 @@
 .coria-sh-field-group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
+.coria-sh-vfx-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.coria-sh-vfx-inline-row .coria-sh-field-label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.coria-sh-vfx-inline-row .coria-sh-select {
+  flex: 1 1 auto !important;
+  min-width: 0;
+  padding: 5px 8px !important;
+  font-size: 0.8rem !important;
+}
+
+.coria-sh-vfx-hint {
+  font-size: 0.7rem;
+  color: #c4b5fd;
+  line-height: 1.25;
+  opacity: 0.9;
+}
+
 #coria-sh-target-section {
-  flex: 1 1 auto;
-  min-height: 95px;
+  flex: 1 1 130px;
+  min-height: 92px;
   overflow: hidden;
 }
 
 #coria-sh-attack-controls {
   flex-shrink: 0;
+  padding-bottom: 2px;
 }
 
 .coria-sh-field-label {
@@ -949,12 +982,12 @@
 .coria-sh-opt-preview {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 9px;
+  padding: 7px 9px;
   border-radius: 8px;
   background: rgba(20, 11, 29, 0.88);
   border: 1px solid rgba(96, 62, 126, 0.38);
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .coria-sh-opt-ico {

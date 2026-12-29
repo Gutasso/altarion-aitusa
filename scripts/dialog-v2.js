@@ -190,59 +190,161 @@ function getCoriaDialogV2Class() {
       this._coriaIsPointerResizing = false;
     }
 
-    _bindCoriaResizePersistence(el) {
+    _bindCoriaResizeHandling(el) {
       this._cleanupCoriaResizeListeners();
-      if (!this._coriaPersistSizeKey || !el) return;
+      if (!el || !this.options?.window?.resizable) return;
 
-      const onPointerDown = (ev) => {
-        const target = ev.target instanceof Element ? ev.target : null;
-        if (!target || !target.closest(".window-resize-handle, [data-resize-handle]")) return;
-        this._coriaPersistReady = true;
-        this._coriaIsPointerResizing = true;
-        if (!this._coriaInitialSize) {
-          this._coriaInitialSize = this._measureCoriaSize();
+      // Enforce configured minimum bounds on the dialog frame so Foundry's setPosition respects them
+      if (this._coriaMinWidth > 0) el.style.minWidth = `${this._coriaMinWidth}px`;
+      if (this._coriaMinHeight > 0) el.style.minHeight = `${this._coriaMinHeight}px`;
+
+      let handle = el.querySelector(".window-resize-handle, [data-resize-handle]");
+      if (!handle) {
+        handle = document.createElement("div");
+        handle.className = "window-resize-handle";
+        el.appendChild(handle);
+      }
+
+      let activePointerId = null;
+      let startClientX = 0;
+      let startClientY = 0;
+      let startWidth = 0;
+      let startHeight = 0;
+      let dragScale = 1;
+      let moveRafId = null;
+      let pendingWidth = null;
+      let pendingHeight = null;
+
+      const applyLiveSize = (nextW, nextH) => {
+        const vw = globalThis.window?.innerWidth || 1920;
+        const vh = globalThis.window?.innerHeight || 1080;
+        const w = clampDialogDimension(nextW, this._coriaMinWidth, vw);
+        const h = clampDialogDimension(nextH, this._coriaMinHeight, vh);
+
+        try {
+          this.setPosition({ width: w, height: h });
+        } catch (_e) {}
+
+        // Guarantee inline CSS dimensions match even if Foundry's internal clamping lags or ignores a dimension
+        el.style.width = `${w}px`;
+        el.style.height = `${h}px`;
+        if (this.position && typeof this.position === "object") {
+          this.position.width = w;
+          this.position.height = h;
         }
-        if (this._coriaResizeReleaseTimer) {
-          clearTimeout(this._coriaResizeReleaseTimer);
-          this._coriaResizeReleaseTimer = null;
+
+        const measured = { width: w, height: h };
+        if (this._coriaPersistSizeKey && this._hasCoriaSizeChanged(measured)) {
+          this._coriaLastSize = measured;
+          this._coriaSizeDirty = true;
         }
       };
 
-      const onPointerUp = () => {
+      const onPointerMove = (ev) => {
         if (!this._coriaIsPointerResizing) return;
-        if (this._coriaResizeReleaseTimer) clearTimeout(this._coriaResizeReleaseTimer);
-        this._coriaResizeReleaseTimer = setTimeout(() => {
-          this._coriaResizeReleaseTimer = null;
-          const measured = this._measureCoriaSize();
-          if (measured && this._hasCoriaSizeChanged(measured)) {
-            this._coriaLastSize = measured;
-            this._coriaSizeDirty = true;
-          }
-          this._coriaIsPointerResizing = false;
-          this._flushCoriaSavedSize();
-        }, 120);
+        if (activePointerId !== null && ev.pointerId !== undefined && ev.pointerId !== activePointerId) return;
+        ev.preventDefault();
+        pendingWidth = startWidth + (ev.clientX - startClientX) / dragScale;
+        pendingHeight = startHeight + (ev.clientY - startClientY) / dragScale;
+        if (moveRafId !== null) return;
+        const run = () => {
+          moveRafId = null;
+          if (!this._coriaIsPointerResizing || pendingWidth === null || pendingHeight === null) return;
+          applyLiveSize(pendingWidth, pendingHeight);
+        };
+        if (typeof requestAnimationFrame === "function") {
+          moveRafId = requestAnimationFrame(run);
+        } else {
+          run();
+        }
       };
 
-      el.addEventListener("pointerdown", onPointerDown, true);
-      el.addEventListener("mousedown", onPointerDown, true);
-      window.addEventListener("pointerup", onPointerUp, true);
-      window.addEventListener("pointercancel", onPointerUp, true);
-      window.addEventListener("mouseup", onPointerUp, true);
-
-      this._coriaResizeCleanup = () => {
-        el.removeEventListener("pointerdown", onPointerDown, true);
-        el.removeEventListener("mousedown", onPointerDown, true);
+      const detachDragWindowListeners = () => {
+        if (moveRafId !== null && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(moveRafId);
+        }
+        moveRafId = null;
+        window.removeEventListener("pointermove", onPointerMove, true);
         window.removeEventListener("pointerup", onPointerUp, true);
         window.removeEventListener("pointercancel", onPointerUp, true);
         window.removeEventListener("mouseup", onPointerUp, true);
       };
 
-      requestAnimationFrame(() => {
-        if (!this._coriaInitialSize) {
-          this._coriaInitialSize = this._measureCoriaSize();
+      const onPointerUp = (ev) => {
+        if (!this._coriaIsPointerResizing) return;
+        if (activePointerId !== null && ev?.pointerId !== undefined && ev.pointerId !== activePointerId) return;
+        if (pendingWidth !== null && pendingHeight !== null) {
+          applyLiveSize(pendingWidth, pendingHeight);
         }
+        detachDragWindowListeners();
+        activePointerId = null;
+        pendingWidth = null;
+        pendingHeight = null;
+        this._coriaIsPointerResizing = false;
+        try {
+          if (typeof this._onResize === "function") this._onResize(ev);
+        } catch (_e) {}
+        if (this._coriaPersistSizeKey) {
+          const measured = this._measureCoriaSize();
+          if (measured && this._hasCoriaSizeChanged(measured)) {
+            this._coriaLastSize = measured;
+            this._coriaSizeDirty = true;
+          }
+          this._flushCoriaSavedSize();
+        }
+      };
+
+      const onHandlePointerDown = (ev) => {
+        if (ev.button !== undefined && ev.button !== 0) return;
+        if (this.minimized || el.classList?.contains?.("minimized")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation?.();
+
+        const rect = el.getBoundingClientRect();
+        dragScale = Number(this.position?.scale || 1) || 1;
+        startWidth = (rect.width > 0 ? rect.width : Number(this.position?.width) || this._coriaMinWidth) / dragScale;
+        startHeight = (rect.height > 0 ? rect.height : Number(this.position?.height) || this._coriaMinHeight) / dragScale;
+        startClientX = ev.clientX;
+        startClientY = ev.clientY;
+        activePointerId = ev.pointerId ?? null;
+        pendingWidth = startWidth;
+        pendingHeight = startHeight;
+
         this._coriaPersistReady = true;
-      });
+        this._coriaIsPointerResizing = true;
+        if (!this._coriaInitialSize) {
+          this._coriaInitialSize = this._measureCoriaSize() || {
+            width: Math.round(startWidth),
+            height: Math.round(startHeight)
+          };
+        }
+        if (this._coriaResizeReleaseTimer) {
+          clearTimeout(this._coriaResizeReleaseTimer);
+          this._coriaResizeReleaseTimer = null;
+        }
+
+        window.addEventListener("pointermove", onPointerMove, true);
+        window.addEventListener("pointerup", onPointerUp, true);
+        window.addEventListener("pointercancel", onPointerUp, true);
+        window.addEventListener("mouseup", onPointerUp, true);
+      };
+
+      handle.addEventListener("pointerdown", onHandlePointerDown, true);
+
+      this._coriaResizeCleanup = () => {
+        detachDragWindowListeners();
+        handle.removeEventListener("pointerdown", onHandlePointerDown, true);
+      };
+
+      if (this._coriaPersistSizeKey) {
+        requestAnimationFrame(() => {
+          if (!this._coriaInitialSize) {
+            this._coriaInitialSize = this._measureCoriaSize();
+          }
+          this._coriaPersistReady = true;
+        });
+      }
     }
 
     setPosition(position) {
@@ -295,8 +397,8 @@ function getCoriaDialogV2Class() {
             }
           } catch (_e) {}
         });
-        if (this._coriaPersistSizeKey) {
-          this._bindCoriaResizePersistence(el);
+        if (this.options?.window?.resizable) {
+          this._bindCoriaResizeHandling(el);
         }
         if (this._coriaRenderCb) {
           try {
@@ -325,8 +427,8 @@ function getCoriaDialogV2Class() {
     _onClose(options) {
       if (this._coriaPersistSizeKey) {
         this._flushCoriaSavedSize();
-        this._cleanupCoriaResizeListeners();
       }
+      this._cleanupCoriaResizeListeners();
       super._onClose(options);
       if (this._coriaCloseCb && !this._coriaCloseFired) {
         this._coriaCloseFired = true;

@@ -2580,15 +2580,17 @@ export class CoriaShadowHorde {
             </div>
 
             <div id="coria-sh-vfx-variant-group" class="coria-sh-field-group" style="display:none;">
-              <label class="coria-sh-field-label" for="coria-sh-vfx-variant-select">
-                <i class="fas fa-film"></i> Versão do VFX — Shadow Strike (Osiris):
-              </label>
-              <select id="coria-sh-vfx-variant-select" class="coria-sh-select">
-                ${OSIRIS_SHADOW_STRIKE_VARIANT_LIST.map(
-                  v => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.label)}</option>`
-                ).join("")}
-              </select>
-              <div id="coria-sh-vfx-variant-hint" style="font-size:0.72rem; color:#c4b5fd; margin-top:4px; line-height:1.3;"></div>
+              <div class="coria-sh-vfx-inline-row">
+                <label class="coria-sh-field-label" for="coria-sh-vfx-variant-select">
+                  <i class="fas fa-film"></i> VFX (Osiris):
+                </label>
+                <select id="coria-sh-vfx-variant-select" class="coria-sh-select">
+                  ${OSIRIS_SHADOW_STRIKE_VARIANT_LIST.map(
+                    v => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.label)}</option>`
+                  ).join("")}
+                </select>
+              </div>
+              <div id="coria-sh-vfx-variant-hint" class="coria-sh-vfx-hint"></div>
             </div>
 
             <div id="coria-sh-target-section" class="coria-sh-field-group">
@@ -2747,8 +2749,8 @@ export class CoriaShadowHorde {
                   )
                 );
                 vfxVariantHint.textContent = hasWsOverride
-                  ? "Animação personalizada salva na Coria Workshop está ativa para esta sombra (prevalece sobre o seletor rápido)."
-                  : "Troca instantaneamente entre as 3 versões do Osiris (ou personalize livremente na Coria Workshop).";
+                  ? "Animação salva na Coria Workshop ativa (prevalece sobre o seletor rápido)."
+                  : "Troca instantânea entre as 3 versões do Osiris (ou personalize na Coria Workshop).";
               }
             }
 

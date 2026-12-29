@@ -516,3 +516,172 @@ test("Shadow Horde executeShadowTokenAttack resolves globalThis.AltarionAutomati
     CoriaWorkshopVfx.playForItem = origPlayForItem;
   }
 });
+
+test("Shadow Horde & Summon action dialogs allow scrolling, remove form max-height cap, and expose elevated resize handle", () => {
+  const compiledCss = fs.readFileSync(path.join(ROOT, "css/altarion-aitusa.css"), "utf8");
+  assert.match(
+    compiledCss,
+    /\.coria-dialog\s+\.window-resize-handle\s*\{[^}]*z-index:\s*40\s*!important/s,
+    "Compiled CSS must elevate .window-resize-handle above dialog content"
+  );
+  assert.match(
+    compiledCss,
+    /\.coria-dialog\.coria-shadow-horde-dialog\s+\.dialog-form\s*\{[^}]*max-height:\s*none\s*!important/s,
+    "Compiled CSS must remove 84vh max-height cap on resizable Shadow Horde dialog form"
+  );
+  assert.match(
+    compiledCss,
+    /\.coria-dialog\.coria-shadow-horde-dialog\s+\.dialog-content\s*\{[^}]*overflow-y:\s*auto\s*!important/s,
+    "Compiled CSS must allow vertical scrolling on Shadow Horde dialog content so rollmode pills never clip"
+  );
+  assert.match(
+    compiledCss,
+    /\.coria-sh-vfx-inline-row\s*\{[^}]*display:\s*flex/s,
+    "Compiled CSS must style the compact inline Osiris VFX selector row"
+  );
+});
+
+test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHeight, and persists size", async () => {
+  const windowListeners = new Map();
+  const handleListeners = new Map();
+  const storageMap = new Map();
+
+  const prevWindow = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  const prevDialogV2 = globalThis.foundry.applications.api.DialogV2;
+
+  try {
+    globalThis.requestAnimationFrame = cb => {
+      cb();
+      return 1;
+    };
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.window = {
+      innerWidth: 1440,
+      innerHeight: 900,
+      localStorage: {
+        getItem: k => storageMap.get(k) ?? null,
+        setItem: (k, v) => storageMap.set(k, String(v))
+      },
+      addEventListener: (type, fn) => {
+        if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+        windowListeners.get(type).add(fn);
+      },
+      removeEventListener: (type, fn) => {
+        windowListeners.get(type)?.delete(fn);
+      }
+    };
+
+    const handleEl = {
+      className: "window-resize-handle",
+      addEventListener: (type, fn) => {
+        if (!handleListeners.has(type)) handleListeners.set(type, new Set());
+        handleListeners.get(type).add(fn);
+      },
+      removeEventListener: (type, fn) => {
+        handleListeners.get(type)?.delete(fn);
+      }
+    };
+
+    const dialogEl = {
+      style: { width: "500px", height: "710px", minWidth: "", minHeight: "" },
+      classList: { contains: () => false },
+      getBoundingClientRect: () => ({
+        width: parseFloat(dialogEl.style.width) || 500,
+        height: parseFloat(dialogEl.style.height) || 710
+      }),
+      querySelector: sel => (sel.includes("window-resize-handle") ? handleEl : null),
+      contains: () => false
+    };
+
+    class MockDialogV2 {
+      constructor(cfg) {
+        this.options = cfg;
+        this.position = { ...(cfg.position || {}), scale: 1 };
+        this.element = dialogEl;
+        this.minimized = false;
+      }
+      setPosition(pos = {}) {
+        Object.assign(this.position, pos);
+        if (pos.width) this.element.style.width = `${pos.width}px`;
+        if (pos.height) this.element.style.height = `${pos.height}px`;
+        return this.position;
+      }
+      _onRender() {}
+      _onClose() {}
+      async close() {
+        this._onClose();
+      }
+    }
+
+    globalThis.foundry.applications.api.DialogV2 = MockDialogV2;
+
+    // Import fresh dialog-v2 with cache-busting query so _CoriaDialogV2Class subclasses MockDialogV2
+    const { createV2Dialog, readSavedDialogSize } = await import(
+      `../../scripts/dialog-v2.js?resizeTest=${Date.now()}`
+    );
+
+    const dlg = createV2Dialog(
+      { title: "Shadow Hound", content: "<div></div>", buttons: { ok: { label: "OK" } } },
+      {
+        width: 500,
+        height: 710,
+        minWidth: 360,
+        minHeight: 360,
+        resizable: true,
+        persistSizeKey: "shadow-action-resize-test"
+      }
+    );
+
+    dlg._onRender({}, {});
+    assert.equal(dialogEl.style.minWidth, "360px");
+    assert.equal(dialogEl.style.minHeight, "360px");
+
+    const fireHandle = (type, ev) => {
+      for (const fn of handleListeners.get(type) || []) fn(ev);
+    };
+    const fireWindow = (type, ev) => {
+      for (const fn of Array.from(windowListeners.get(type) || [])) fn(ev);
+    };
+
+    // 1. Drag larger (+120px width, +90px height)
+    fireHandle("pointerdown", {
+      button: 0,
+      pointerId: 1,
+      clientX: 500,
+      clientY: 710,
+      preventDefault() {},
+      stopPropagation() {},
+      stopImmediatePropagation() {}
+    });
+    fireWindow("pointermove", { pointerId: 1, clientX: 620, clientY: 800, preventDefault() {} });
+    fireWindow("pointerup", { pointerId: 1, clientX: 620, clientY: 800 });
+
+    assert.equal(dlg.position.width, 620, "Dragging handle outward must grow width");
+    assert.equal(dlg.position.height, 800, "Dragging handle downward must grow height");
+    assert.deepEqual(readSavedDialogSize("shadow-action-resize-test"), { width: 620, height: 800 });
+
+    // 2. Drag smaller past min bounds (-400px width, -600px height -> clamped to 360x360)
+    fireHandle("pointerdown", {
+      button: 0,
+      pointerId: 2,
+      clientX: 620,
+      clientY: 800,
+      preventDefault() {},
+      stopPropagation() {},
+      stopImmediatePropagation() {}
+    });
+    fireWindow("pointermove", { pointerId: 2, clientX: 220, clientY: 200, preventDefault() {} });
+    fireWindow("pointerup", { pointerId: 2, clientX: 220, clientY: 200 });
+
+    assert.equal(dlg.position.width, 360, "Dragging handle inward must shrink width down to minWidth");
+    assert.equal(dlg.position.height, 360, "Dragging handle upward must shrink height down to minHeight");
+    assert.deepEqual(readSavedDialogSize("shadow-action-resize-test"), { width: 360, height: 360 });
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+    globalThis.foundry.applications.api.DialogV2 = prevDialogV2;
+  }
+});
