@@ -756,3 +756,76 @@ export function computeDualAnchorGeometry({
     baseAngle
   };
 }
+
+/**
+ * Returns true when a video VFX clip represents a proportional directional melee lunge
+ * (e.g. Osiris's Shadow Strike Doberman lunge) that must never be squashed horizontally
+ * on adjacent 5-ft attacks.
+ */
+export function isMeleeLungeVideoClip(config) {
+  if (!config || config.mediaType !== "video") return false;
+  const mode = String(config.animationMode || "").trim().toLowerCase();
+  const animId = String(config.animationId || "").trim().toLowerCase();
+  const mediaUrl = String(config.mediaUrl || config.foundryFallbackUrl || "").trim().toLowerCase();
+  return (
+    mode === "melee-lunge" ||
+    mode === "melee_lunge" ||
+    mode === "melee_strike" ||
+    Boolean(config.preserveAspectLunge) ||
+    animId.includes("osiris-shadow-strike") ||
+    mediaUrl.includes("osiris-shadow-strike")
+  );
+}
+
+/**
+ * Computes aspect-preserving scale & anchor for a West->East 16:9 directional melee lunge video
+ * so it frames cleanly across adjacent 5-ft strikes, short lunges (10-15 ft), and no-target casts.
+ */
+export function computeMeleeLungeSpriteTransform({ tw, th, dist = 0, gridSize = 100, userScale = 1 } = {}) {
+  const safeTw = Math.max(1, Number(tw) || 960);
+  const safeTh = Math.max(1, Number(th) || 540);
+  const safeGrid = Math.max(20, Number(gridSize) || 100);
+  const safeUserScale = Math.max(0.25, Number(userScale) || 1);
+  const rawDist = Math.max(0, Number(dist) || 0);
+  const hasRealTarget = rawDist > 10;
+  const effectiveDist = hasRealTarget ? rawDist : safeGrid * 1.45;
+
+  const minSpan = safeGrid * 2.15;
+  const spanW = Math.max(minSpan, effectiveDist * 1.42) * safeUserScale;
+  const sx = spanW / safeTw;
+  const maxHeightPx = safeGrid * 2.35 * safeUserScale;
+  const sy = Math.min(sx, maxHeightPx / safeTh);
+
+  const anchorX = hasRealTarget
+    ? Math.max(0.06, Math.min(0.34, (spanW - rawDist) / (2 * spanW)))
+    : 0.16;
+
+  return {
+    anchorX,
+    anchorY: 0.5,
+    sx,
+    sy,
+    spanW,
+    spanH: safeTh * sy
+  };
+}
+
+/**
+ * Resolves a clean forward target point when a directional melee lunge is triggered
+ * with no target selected on the canvas.
+ */
+export function resolveDirectionalFallbackTargetPoint(casterCenter, fromRotationDeg = 0, gridSize = 100) {
+  if (!casterCenter || !Number.isFinite(Number(casterCenter.x)) || !Number.isFinite(Number(casterCenter.y))) {
+    return null;
+  }
+  const safeGrid = Math.max(20, Number(gridSize) || 100);
+  const rotDeg = Number(fromRotationDeg) || 0;
+  // Foundry tokens face South (+90 deg) at rotation 0, but unrotated top-down tokens default to East (0 rad)
+  // unless explicitly rotated by the user.
+  const angleRad = Math.abs(rotDeg) > 0.5 ? ((rotDeg + 90) * Math.PI) / 180 : 0;
+  const reachPx = safeGrid * 1.45;
+  return {
+    x: Number(casterCenter.x) + Math.cos(angleRad) * reachPx,
+    y: Number(casterCenter.y) + Math.sin(angleRad) * reachPx
+  };
+}

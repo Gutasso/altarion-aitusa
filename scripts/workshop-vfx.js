@@ -31,8 +31,15 @@ import {
   variantHasConfiguredVfx,
   normalizeLegacyTrailAreaToClips,
   resolveClipPositioningConfig,
-  computeDualAnchorGeometry
+  computeDualAnchorGeometry,
+  isMeleeLungeVideoClip,
+  computeMeleeLungeSpriteTransform
 } from "./vfx/vfx-shaders-and-geometry.js";
+import {
+  isOsirisShadowStrikeAttack,
+  buildDefaultOsirisShadowStrikeVfxConfig,
+  registerOsirisShadowStrikeSetting
+} from "./vfx/shadow-strike-vfx.js";
 import { VfxPlaybackAndLoopsMixin } from "./vfx/vfx-playback-and-loops.js";
 import {
   resolvePerformanceProfile,
@@ -88,6 +95,7 @@ export class CoriaWorkshopVfx {
     if (this._initialized) return;
     this._initialized = true;
     globalThis.CoriaWorkshopVfx = this;
+    registerOsirisShadowStrikeSetting();
 
     this._registerHooks();
     console.log("[Altarion & Aitusa] CoriaWorkshopVfx engine initialized.");
@@ -266,21 +274,21 @@ export class CoriaWorkshopVfx {
   }
 
   /**
-   * Lookup configured `{ trail, area, variantKey }` for a specific character's item instance & optional runtime variant.
+   * Returns true if the live Workshop cache has an explicit saved VFX configuration for this actor + item.
    */
-  static resolveItemVfxConfig(actor, item, variantHint = "") {
-    if (!this._cache?.characters || !actor || !item) return null;
+  static hasExplicitWorkshopOverride(actor, item, variantHint = "") {
+    if (!this._cache?.characters || !actor || !item) return false;
     const charKey = resolveCharacterKey(actor);
-    if (!charKey) return null;
+    if (!charKey) return false;
 
     const charBucket = this._cache.characters[charKey];
-    if (!charBucket || typeof charBucket !== "object") return null;
+    if (!charBucket || typeof charBucket !== "object") return false;
 
     const itemName = String(item.name || "").trim();
     const normName = normalizeKey(itemName);
     const idBoundKey = item.id ? normalizeKey(`${itemName}-${item.id}`) : "";
 
-    let itemRecord =
+    const itemRecord =
       (idBoundKey && charBucket[idBoundKey]) ||
       charBucket[normName] ||
       Object.values(charBucket).find(
@@ -291,34 +299,76 @@ export class CoriaWorkshopVfx {
       ) ||
       null;
 
-    if (!itemRecord?.variants) return null;
+    if (!itemRecord?.variants) return false;
 
     const vHint = normalizeKey(variantHint || this.detectRuntimeVariant(actor, item));
-    let chosenVariant =
+    const chosenVariant =
       (vHint && itemRecord.variants[vHint]) ||
       itemRecord.variants.default ||
       Object.values(itemRecord.variants).find(v => variantHasConfiguredVfx(v)) ||
       null;
 
-    if (!chosenVariant || !variantHasConfiguredVfx(chosenVariant)) {
-      return null;
+    return Boolean(chosenVariant && variantHasConfiguredVfx(chosenVariant));
+  }
+
+  /**
+   * Lookup configured `{ trail, area, variantKey }` for a specific character's item instance & optional runtime variant.
+   */
+  static resolveItemVfxConfig(actor, item, variantHint = "") {
+    if (!actor || !item) return null;
+    const charKey = resolveCharacterKey(actor);
+    const charBucket = charKey && this._cache?.characters ? this._cache.characters[charKey] : null;
+
+    if (charBucket && typeof charBucket === "object") {
+      const itemName = String(item.name || "").trim();
+      const normName = normalizeKey(itemName);
+      const idBoundKey = item.id ? normalizeKey(`${itemName}-${item.id}`) : "";
+
+      const itemRecord =
+        (idBoundKey && charBucket[idBoundKey]) ||
+        charBucket[normName] ||
+        Object.values(charBucket).find(
+          rec =>
+            (item.id && rec?.foundryId === item.id) ||
+            rec?.normalizedNameKey === normName ||
+            normalizeKey(rec?.itemName) === normName
+        ) ||
+        null;
+
+      if (itemRecord?.variants) {
+        const vHint = normalizeKey(variantHint || this.detectRuntimeVariant(actor, item));
+        const chosenVariant =
+          (vHint && itemRecord.variants[vHint]) ||
+          itemRecord.variants.default ||
+          Object.values(itemRecord.variants).find(v => variantHasConfiguredVfx(v)) ||
+          null;
+
+        if (chosenVariant && variantHasConfiguredVfx(chosenVariant)) {
+          return {
+            charKey,
+            itemKey: itemRecord.itemKey || normName,
+            itemName,
+            variantKey: chosenVariant.variantKey || vHint || "default",
+            animations: Array.isArray(chosenVariant.animations)
+              ? chosenVariant.animations
+              : normalizeLegacyTrailAreaToClips(chosenVariant),
+            randomEnabled: Boolean(chosenVariant.randomEnabled),
+            randomPool: Array.isArray(chosenVariant.randomPool) ? chosenVariant.randomPool : [],
+            trail: chosenVariant.trail || null,
+            area: chosenVariant.area || null,
+            aura: chosenVariant.aura || null,
+            token: chosenVariant.token || null
+          };
+        }
+      }
     }
 
-    return {
-      charKey,
-      itemKey: itemRecord.itemKey || normName,
-      itemName,
-      variantKey: chosenVariant.variantKey || vHint || "default",
-      animations: Array.isArray(chosenVariant.animations)
-        ? chosenVariant.animations
-        : normalizeLegacyTrailAreaToClips(chosenVariant),
-      randomEnabled: Boolean(chosenVariant.randomEnabled),
-      randomPool: Array.isArray(chosenVariant.randomPool) ? chosenVariant.randomPool : [],
-      trail: chosenVariant.trail || null,
-      area: chosenVariant.area || null,
-      aura: chosenVariant.aura || null,
-      token: chosenVariant.token || null
-    };
+    // Zero-config built-in fallback for Osiris (Kyrion's Shadow Hound) — Shadow Strike
+    if (isOsirisShadowStrikeAttack(actor, item)) {
+      return buildDefaultOsirisShadowStrikeVfxConfig(actor, item);
+    }
+
+    return null;
   }
 
   /**
@@ -470,9 +520,13 @@ export class CoriaWorkshopVfx {
 
   static _getActorTokenCenter(actor) {
     if (!actor || !canvas?.tokens?.placeables) return null;
+    const directTok = actor.token?.object;
+    if (directTok && !directTok.destroyed && directTok.center) {
+      return { x: directTok.center.x, y: directTok.center.y, token: directTok };
+    }
     const tok =
-      canvas.tokens.controlled?.find(t => t.actor?.id === actor.id) ||
-      canvas.tokens.placeables.find(t => t.actor?.id === actor.id) ||
+      canvas.tokens.controlled?.find(t => t && !t.destroyed && (t.actor?.id === actor.id || t.document?.actorId === actor.id)) ||
+      canvas.tokens.placeables.find(t => t && !t.destroyed && (t.actor?.id === actor.id || t.document?.actorId === actor.id)) ||
       null;
     return tok ? { x: tok.center.x, y: tok.center.y, token: tok } : null;
   }
@@ -878,10 +932,23 @@ export class CoriaWorkshopVfx {
       if (!sprite) return;
       const tw = videoEl ? (videoEl.videoWidth || sprite.texture?.width || 0) : (sprite.texture?.width || 0);
       const th = videoEl ? (videoEl.videoHeight || sprite.texture?.height || 0) : (sprite.texture?.height || 0);
-      sprite.anchor.set(isStretch ? 0 : 0.5, 0.5);
+      const isMeleeLunge = isStretch && isMeleeLungeVideoClip(config);
+      if (!isMeleeLunge) {
+        sprite.anchor.set(isStretch ? 0 : 0.5, 0.5);
+      }
       if (tw > 1 && th > 1) {
         if (!videoEl && !sprite.visible) sprite.visible = true;
-        if (isStretch) {
+        if (isMeleeLunge) {
+          const tr = computeMeleeLungeSpriteTransform({
+            tw,
+            th,
+            dist,
+            gridSize: gridSz,
+            userScale
+          });
+          sprite.anchor.set(tr.anchorX, tr.anchorY);
+          sprite.scale.set(tr.sx, tr.sy);
+        } else if (isStretch) {
           const targetLen = Math.max(55 * scaleGridFactor, dist > 10 ? dist : 160 * scaleGridFactor);
           const aspect = tw / th;
           const sx = targetLen / tw;

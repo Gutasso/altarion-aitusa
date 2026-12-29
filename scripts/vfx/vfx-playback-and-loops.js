@@ -14,7 +14,9 @@ import {
   darkenHexInt,
   variantHasConfiguredVfx,
   normalizeLegacyTrailAreaToClips,
-  pickPlayableClipsForVariant
+  pickPlayableClipsForVariant,
+  isMeleeLungeVideoClip,
+  resolveDirectionalFallbackTargetPoint
 } from "./vfx-shaders-and-geometry.js";
 
 import {
@@ -865,7 +867,7 @@ export class VfxPlaybackAndLoopsMixin {
     const actorCenter = this._getActorTokenCenter(actor);
     const casterCenter = fromPoint || actorCenter;
     if (!casterCenter) return;
-    const destinations = Array.isArray(targetPoints) && targetPoints.length > 0
+    let destinations = Array.isArray(targetPoints) && targetPoints.length > 0
       ? targetPoints
       : this._resolveTargetCenters(casterCenter);
 
@@ -876,6 +878,22 @@ export class VfxPlaybackAndLoopsMixin {
     const affectedClips = clips.filter(c => Boolean(c?.applyToAffectedTokens));
     const standardClips = clips.filter(c => !c?.applyToAffectedTokens);
     const hasExplicitTargets = Array.isArray(targetPoints) && targetPoints.length > 0;
+
+    // Clean directional fallback when a melee lunge attack (e.g. Osiris's Shadow Strike) is rolled without a selected target
+    const hasDirectionalMeleeLunge = standardClips.some(
+      c => isMeleeLungeVideoClip(c) && (c.startAnchor || "caster") === "caster" && (c.endAnchor || "target") === "target"
+    );
+    if (
+      hasDirectionalMeleeLunge &&
+      destinations.length === 1 &&
+      Math.hypot((destinations[0]?.x ?? 0) - casterCenter.x, (destinations[0]?.y ?? 0) - casterCenter.y) < 4
+    ) {
+      const gridSz = Math.max(20, Number(canvas?.scene?.grid?.size || 100));
+      const fallbackPt = resolveDirectionalFallbackTargetPoint(casterCenter, fromRotationDeg, gridSz);
+      if (fallbackPt) {
+        destinations = [fallbackPt];
+      }
+    }
     this._recentEffectTokenTriggers ??= new Map();
 
     const emitBatch = (batchClips, batchDests, { includeAura = false, forcePerTokenKey = false } = {}) => {

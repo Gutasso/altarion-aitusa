@@ -32,6 +32,12 @@
 
 import { createV2Dialog, CoriaWindowThemeManager } from "./dialog-v2.js";
 import { isIgnoredBackupActor } from "./sync-guard.js";
+import {
+  isOsirisShadowStrikeAttack,
+  OSIRIS_SHADOW_STRIKE_VARIANT_LIST,
+  getSelectedOsirisShadowStrikeVariant,
+  setSelectedOsirisShadowStrikeVariant
+} from "./vfx/shadow-strike-vfx.js";
 
 const MODULE_ID = "altarion-aitusa";
 const SETTING_KEY = "kyrionShadowHorde";
@@ -2573,6 +2579,18 @@ export class CoriaShadowHorde {
               </div>
             </div>
 
+            <div id="coria-sh-vfx-variant-group" class="coria-sh-field-group" style="display:none;">
+              <label class="coria-sh-field-label" for="coria-sh-vfx-variant-select">
+                <i class="fas fa-film"></i> Versão do VFX — Shadow Strike (Osiris):
+              </label>
+              <select id="coria-sh-vfx-variant-select" class="coria-sh-select">
+                ${OSIRIS_SHADOW_STRIKE_VARIANT_LIST.map(
+                  v => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.label)}</option>`
+                ).join("")}
+              </select>
+              <div id="coria-sh-vfx-variant-hint" style="font-size:0.72rem; color:#c4b5fd; margin-top:4px; line-height:1.3;"></div>
+            </div>
+
             <div id="coria-sh-target-section" class="coria-sh-field-group">
               <label class="coria-sh-field-label" id="coria-sh-target-label">
                 <i class="fas fa-crosshairs"></i> Selecione o Alvo (passe o mouse para destacar no mapa):
@@ -2685,6 +2703,9 @@ export class CoriaShadowHorde {
 
           const selectEl = root.querySelector("#coria-sh-action-select");
           const previewHost = root.querySelector("#coria-sh-opt-preview-host");
+          const vfxVariantGroup = root.querySelector("#coria-sh-vfx-variant-group");
+          const vfxVariantSelect = root.querySelector("#coria-sh-vfx-variant-select");
+          const vfxVariantHint = root.querySelector("#coria-sh-vfx-variant-hint");
           const targetSection = root.querySelector("#coria-sh-target-section");
           const targetLabel = root.querySelector("#coria-sh-target-label");
           const targetList = root.querySelector("#coria-sh-target-list");
@@ -2693,9 +2714,43 @@ export class CoriaShadowHorde {
           const execBtn = root.querySelector('button[data-button="execute"], button[data-action="execute"]');
           if (execBtn) execBtn.classList.add("coria-sh-exec-btn");
 
+          if (vfxVariantSelect) {
+            vfxVariantSelect.value = getSelectedOsirisShadowStrikeVariant({ kyrionActor: kyrion });
+            vfxVariantSelect.addEventListener("change", async () => {
+              const nextVariant = await setSelectedOsirisShadowStrikeVariant(vfxVariantSelect.value, {
+                kyrionActor: kyrion
+              });
+              const chosenSpec = OSIRIS_SHADOW_STRIKE_VARIANT_LIST.find(v => v.id === nextVariant);
+              if (chosenSpec) {
+                ui.notifications?.info?.(`[Shadow Strike] VFX definido para: ${chosenSpec.shortLabel}`);
+              }
+            });
+          }
+
           const syncUiForOption = opt => {
             if (!opt) return;
             if (previewHost) previewHost.innerHTML = buildOptionPreviewHtml(opt);
+
+            const isOsirisStrike = isOsirisShadowStrikeAttack(shadowActor, opt.item || opt.name, {
+              token: shadowToken
+            });
+            if (vfxVariantGroup) {
+              vfxVariantGroup.style.display = isOsirisStrike ? "" : "none";
+              if (isOsirisStrike && vfxVariantSelect) {
+                vfxVariantSelect.value = getSelectedOsirisShadowStrikeVariant({ kyrionActor: kyrion });
+              }
+              if (isOsirisStrike && vfxVariantHint) {
+                const hasWsOverride = Boolean(
+                  globalThis.CoriaWorkshopVfx?.hasExplicitWorkshopOverride?.(
+                    shadowActor,
+                    opt.item || { name: opt.name }
+                  )
+                );
+                vfxVariantHint.textContent = hasWsOverride
+                  ? "Animação personalizada salva na Coria Workshop está ativa para esta sombra (prevalece sobre o seletor rápido)."
+                  : "Troca instantaneamente entre as 3 versões do Osiris (ou personalize livremente na Coria Workshop).";
+              }
+            }
 
             const isAtk = opt.kind === "attack";
             const showTargets = isAtk || Boolean(opt.needsTarget);
@@ -2975,12 +3030,13 @@ export class CoriaShadowHorde {
       outcomeCardMsgId: ""
     };
 
-    // Trigger Workshop VFX configured for this shadow creature's attack item (if any)
+    // Trigger Workshop VFX configured for this shadow creature's attack item (or built-in Osiris Shadow Strike preset)
     try {
-      if (option.item && globalThis.CoriaWorkshopVfx?.playForItem) {
+      const vfxItemRef = option.item || (option.name ? { id: option.itemId || "shadow-strike", name: option.name } : null);
+      if (vfxItemRef && globalThis.CoriaWorkshopVfx?.playForItem) {
         globalThis.CoriaWorkshopVfx.playForItem({
           actor: shadowActor,
-          item: option.item,
+          item: vfxItemRef,
           sourceToken: shadowToken || null,
           targetTokens: targetCand.token ? [targetCand.token] : [],
           targetPoint: targetCand.token?.center || null
