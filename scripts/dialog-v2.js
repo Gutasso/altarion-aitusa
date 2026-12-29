@@ -194,9 +194,19 @@ function getCoriaDialogV2Class() {
       this._cleanupCoriaResizeListeners();
       if (!el || !this.options?.window?.resizable) return;
 
-      // Enforce configured minimum bounds on the dialog frame so Foundry's setPosition respects them
-      if (this._coriaMinWidth > 0) el.style.minWidth = `${this._coriaMinWidth}px`;
-      if (this._coriaMinHeight > 0) el.style.minHeight = `${this._coriaMinHeight}px`;
+      // Enforce configured minimum bounds via CSS variables scoped to open state
+      // so Foundry's .application.minimizing { min-height: unset } works cleanly on close/minimize
+      if (el.dataset) el.dataset.coriaResizable = "true";
+      if (this._coriaMinWidth > 0) {
+        el.style?.setProperty?.("--coria-dialog-min-width", `${this._coriaMinWidth}px`);
+      }
+      if (this._coriaMinHeight > 0) {
+        el.style?.setProperty?.("--coria-dialog-min-height", `${this._coriaMinHeight}px`);
+      }
+      if (el.style) {
+        el.style.minWidth = "";
+        el.style.minHeight = "";
+      }
 
       let handle = el.querySelector(".window-resize-handle, [data-resize-handle]");
       if (!handle) {
@@ -420,6 +430,12 @@ function getCoriaDialogV2Class() {
           }
         }
         this._flushCoriaSavedSize();
+      }
+      const el = this.element;
+      if (el?.style) {
+        el.style.minWidth = "";
+        el.style.minHeight = "";
+        el.style.maxWidth = "";
       }
       return super.close(options);
     }

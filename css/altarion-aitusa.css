@@ -5556,10 +5556,17 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   opacity: 1;
 }
 
-.coria-dialog.coria-summon-action-dialog,
-.coria-dialog.coria-shadow-horde-dialog {
-  max-height: calc(100vh - 20px) !important;
-  max-width: calc(100vw - 20px) !important;
+.coria-dialog[data-coria-resizable="true"]:not(.minimizing):not(.minimized):not(.maximizing) {
+  min-width: var(--coria-dialog-min-width, 320px);
+  min-height: var(--coria-dialog-min-height, 260px);
+}
+
+/* Keep viewport cap WITHOUT !important so Foundry v13 ApplicationV2#close()
+   can transition inline style.maxHeight -> 0px in 250ms instead of stalling for 1000ms */
+.coria-dialog.coria-summon-action-dialog:not(.minimizing):not(.minimized):not(.maximizing),
+.coria-dialog.coria-shadow-horde-dialog:not(.minimizing):not(.minimized):not(.maximizing) {
+  max-height: calc(100vh - 20px);
+  max-width: calc(100vw - 20px);
 }
 
 .coria-dialog.coria-summon-action-dialog .window-content,

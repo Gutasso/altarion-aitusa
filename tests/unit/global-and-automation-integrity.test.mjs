@@ -526,6 +526,21 @@ test("Shadow Horde & Summon action dialogs allow scrolling, remove form max-heig
   );
   assert.match(
     compiledCss,
+    /\.coria-dialog\.coria-summon-action-dialog:not\(\.minimizing\):not\(\.minimized\):not\(\.maximizing\),\s*\.coria-dialog\.coria-shadow-horde-dialog:not\(\.minimizing\):not\(\.minimized\):not\(\.maximizing\)\s*\{[^}]*max-height:\s*calc\(100vh\s*-\s*20px\);/s,
+    "Compiled CSS must scope dialog max-height to open state without !important so Foundry v13 close transition finishes in 250ms"
+  );
+  assert.doesNotMatch(
+    compiledCss,
+    /\.coria-dialog\.coria-(?:summon-action|shadow-horde)-dialog(?::[^\s,{]+)*\s*(?:,\s*\.coria-dialog\.coria-(?:summon-action|shadow-horde)-dialog(?::[^\s,{]+)*\s*)*\{[^}]*max-height:[^;]*!important/s,
+    "Compiled CSS must NEVER put !important on dialog root max-height (breaks Foundry v13 ApplicationV2#close transition and causes a 1000ms close stall)"
+  );
+  assert.match(
+    compiledCss,
+    /\.coria-dialog\[data-coria-resizable="true"\]:not\(\.minimizing\):not\(\.minimized\):not\(\.maximizing\)\s*\{[^}]*min-height:\s*var\(--coria-dialog-min-height/s,
+    "Compiled CSS must apply resizable dialog min-height via CSS variable scoped to non-minimizing state"
+  );
+  assert.match(
+    compiledCss,
     /\.coria-dialog\.coria-shadow-horde-dialog\s+\.dialog-form\s*\{[^}]*max-height:\s*none\s*!important/s,
     "Compiled CSS must remove 84vh max-height cap on resizable Shadow Horde dialog form"
   );
@@ -541,7 +556,7 @@ test("Shadow Horde & Summon action dialogs allow scrolling, remove form max-heig
   );
 });
 
-test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHeight, and persists size", async () => {
+test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHeight, and persists size without blocking close transition", async () => {
   const windowListeners = new Map();
   const handleListeners = new Map();
   const storageMap = new Map();
@@ -584,8 +599,17 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
       }
     };
 
+    const cssVars = new Map();
     const dialogEl = {
-      style: { width: "500px", height: "710px", minWidth: "", minHeight: "" },
+      dataset: {},
+      style: {
+        width: "500px",
+        height: "710px",
+        minWidth: "300px",
+        minHeight: "300px",
+        maxWidth: "800px",
+        setProperty: (k, v) => cssVars.set(k, v)
+      },
       classList: { contains: () => false },
       getBoundingClientRect: () => ({
         width: parseFloat(dialogEl.style.width) || 500,
@@ -595,6 +619,7 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
       contains: () => false
     };
 
+    let minBoundsDuringClose = null;
     class MockDialogV2 {
       constructor(cfg) {
         this.options = cfg;
@@ -611,6 +636,11 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
       _onRender() {}
       _onClose() {}
       async close() {
+        minBoundsDuringClose = {
+          minWidth: this.element.style.minWidth,
+          minHeight: this.element.style.minHeight,
+          maxWidth: this.element.style.maxWidth
+        };
         this._onClose();
       }
     }
@@ -635,8 +665,11 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
     );
 
     dlg._onRender({}, {});
-    assert.equal(dialogEl.style.minWidth, "360px");
-    assert.equal(dialogEl.style.minHeight, "360px");
+    assert.equal(dialogEl.dataset.coriaResizable, "true");
+    assert.equal(cssVars.get("--coria-dialog-min-width"), "360px");
+    assert.equal(cssVars.get("--coria-dialog-min-height"), "360px");
+    assert.equal(dialogEl.style.minWidth, "", "Inline minWidth must stay empty so Foundry minimizing transition is never blocked");
+    assert.equal(dialogEl.style.minHeight, "", "Inline minHeight must stay empty so Foundry minimizing transition is never blocked");
 
     const fireHandle = (type, ev) => {
       for (const fn of handleListeners.get(type) || []) fn(ev);
@@ -678,6 +711,12 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
     assert.equal(dlg.position.width, 360, "Dragging handle inward must shrink width down to minWidth");
     assert.equal(dlg.position.height, 360, "Dragging handle upward must shrink height down to minHeight");
     assert.deepEqual(readSavedDialogSize("shadow-action-resize-test"), { width: 360, height: 360 });
+
+    // 3. Closing must clear any inline min/max overrides before Foundry's super.close() runs
+    dialogEl.style.minWidth = "360px";
+    dialogEl.style.minHeight = "360px";
+    await dlg.close();
+    assert.deepEqual(minBoundsDuringClose, { minWidth: "", minHeight: "", maxWidth: "" });
   } finally {
     globalThis.window = prevWindow;
     globalThis.requestAnimationFrame = prevRaf;
