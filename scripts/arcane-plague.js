@@ -23,6 +23,7 @@
 
 import { createV2Dialog } from "./dialog-v2.js";
 import { CoriaRollLedger } from "./roll-ledger.js";
+import { AltarionAutomationManager } from "./automations.js";
 import { isIgnoredBackupActor } from "./sync-guard.js";
 
 const MODULE_ID = "altarion-aitusa";

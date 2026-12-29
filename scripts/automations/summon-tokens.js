@@ -10,6 +10,7 @@ export class SummonTokensMixin {
   static _cancelActiveSummonPlacement = null;
 
   static registerSummonTokenHooks() {
+    const manager = this;
     const wrapTokenDoubleClick = () => {
       const tokenClass = CONFIG.Token?.objectClass;
       if (!tokenClass?.prototype || tokenClass.prototype._coriaSummonClick2Wrapped) return;
@@ -37,7 +38,7 @@ export class SummonTokensMixin {
         if (summonData?.isCoriaSummonToken) {
           event?.preventDefault?.();
           event?.stopPropagation?.();
-          AltarionAutomationManager.openSummonTokenAttackDialog(this, summonData);
+          manager.openSummonTokenAttackDialog(this, summonData);
           return;
         }
         return origOnClickLeft2.call(this, event);

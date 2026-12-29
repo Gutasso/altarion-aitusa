@@ -1718,7 +1718,7 @@ export class SpellAutomationsMixin {
 
       appliedNames.push(tok.name || targetActor.name);
       if (tok.center) {
-        targetPoints.push({ x: tok.center.x, y: tok.center.y });
+        targetPoints.push({ x: tok.center.x, y: tok.center.y, token: tok });
       }
     }
 

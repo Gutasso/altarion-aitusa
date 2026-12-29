@@ -1168,14 +1168,14 @@ export class FlinnPortentAndBrowserMixin {
       await actor.update({ "system.spells.pact.value": Math.max(0, cur - 1) });
     }
 
-    // If Altarion casts an Abjuration spell (like Shield), recharge Arcane Ward (+2 * slotLevel)
+    // If Altarion casts an Abjuration spell (like Shield), weave/recharge Arcane Ward (+2 * slotLevel)
     const school = String(spellItem.system?.school || "").toLowerCase();
     if (
       school === "abj" &&
       AltarionAutomationManager.isAltarion(actor) &&
-      typeof AltarionAutomationManager.rechargeArcaneWard === "function"
+      typeof AltarionAutomationManager.handleArcaneWardAbjurationCast === "function"
     ) {
-      await AltarionAutomationManager.rechargeArcaneWard(actor, slotLevel || 1, spellItem.name);
+      await AltarionAutomationManager.handleArcaneWardAbjurationCast(actor, spellItem, slotLevel || 1);
     }
   }
 

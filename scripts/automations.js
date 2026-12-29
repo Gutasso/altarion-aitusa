@@ -80,6 +80,7 @@ export class AltarionAutomationManager {
   static _activeLinkedCast = null;
 
   static init() {
+    globalThis.AltarionAutomationManager = this;
     if (this._initialized) return;
     this._initialized = true;
 
@@ -191,3 +192,5 @@ applyStaticMixins(AltarionAutomationManager, [
   EchoesAndDarkVitalityMixin,
   SpellAutomationsMixin
 ]);
+
+globalThis.AltarionAutomationManager = AltarionAutomationManager;

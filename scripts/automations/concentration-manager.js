@@ -31,6 +31,7 @@ export class ConcentrationManagerMixin {
   }
 
   static registerConcentrationPopupWrapper() {
+    const manager = this;
     const wrapConc = () => {
       const proto = CONFIG.Actor?.documentClass?.prototype || Actor?.implementation?.prototype;
       if (!proto || proto._coriaConcentrationWrapped) return;
@@ -57,14 +58,14 @@ export class ConcentrationManagerMixin {
             ability: resolvedAbility,
             spellNames
           };
-          AltarionAutomationManager._rememberConcentrationPrompt(payload.actorUuid || payload.actorId, resolvedDc);
+          manager._rememberConcentrationPrompt(payload.actorUuid || payload.actorId, resolvedDc);
           if (game.socket) {
             game.socket.emit("module.altarion-aitusa", {
               type: "coriaPromptConcentrationCheck",
               params: payload
             });
           }
-          await AltarionAutomationManager.handleConcentrationPromptPayload(payload);
+          await manager.handleConcentrationPromptPayload(payload);
           return null;
         } catch (err) {
           console.warn("[Altarion & Aitusa] challengeConcentration popup fallback:", err);

@@ -769,6 +769,7 @@ export class FlinnReactionsAndHooksMixin {
       }
     };
 
+    this.onRenderChatMsg = onRenderChatMsg;
     Hooks.on("renderChatMessageHTML", onRenderChatMsg);
   }
 

@@ -107,6 +107,16 @@ export class StatusAndSocketRelayMixin {
     return Number(wizClass?.system?.levels || 0);
   }
 
+  static getDragonRiderSpellSaveDC(altarion = null) {
+    altarion = altarion || this.getAltarionActor();
+    if (!altarion) return 14;
+    const directDc = Number(altarion.system?.attributes?.spell?.dc || 0);
+    if (Number.isFinite(directDc) && directDc > 0) return directDc;
+    const intMod = Number(altarion.system?.abilities?.int?.mod ?? 3);
+    const prof = Number(altarion.system?.attributes?.prof ?? 2);
+    return 8 + intMod + prof;
+  }
+
   static hasArcaneWardFeature(altarion = null) {
     altarion = altarion || this.getAltarionActor();
     if (!altarion || !this.isAltarion(altarion)) return false;
