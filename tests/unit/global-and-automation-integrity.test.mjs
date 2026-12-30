@@ -549,10 +549,15 @@ test("Shadow Horde & Summon action dialogs allow scrolling, remove form max-heig
     /\.coria-dialog\.coria-shadow-horde-dialog\s+\.dialog-content\s*\{[^}]*overflow-y:\s*auto\s*!important/s,
     "Compiled CSS must allow vertical scrolling on Shadow Horde dialog content so rollmode pills never clip"
   );
-  assert.match(
+  assert.doesNotMatch(
     compiledCss,
-    /\.coria-sh-vfx-inline-row\s*\{[^}]*display:\s*flex/s,
-    "Compiled CSS must style the compact inline Osiris VFX selector row"
+    /\.coria-dialog\s+\.window-resize-handle\s*\{[^}]*width:\s*18px/s,
+    "Compiled CSS must preserve Foundry's sleek native corner resize handle size instead of inflating it to 18px"
+  );
+  assert.doesNotMatch(
+    compiledCss,
+    /\.coria-sh-vfx-inline-row/,
+    "Compiled CSS must not contain dead Osiris VFX inline selector styles"
   );
   assert.match(
     compiledCss,

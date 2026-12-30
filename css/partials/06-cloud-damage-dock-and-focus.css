@@ -540,19 +540,10 @@
  * Ensures smooth fluid layout, scroll fallback, and reliable corner resizing
  * ============================================================================ */
 .coria-dialog .window-resize-handle {
-  position: absolute !important;
-  inset: auto 2px 2px auto !important;
-  width: 18px !important;
-  height: 18px !important;
   z-index: 40 !important;
   cursor: nwse-resize !important;
   pointer-events: auto !important;
   touch-action: none !important;
-  opacity: 0.85;
-}
-
-.coria-dialog .window-resize-handle:hover {
-  opacity: 1;
 }
 
 .coria-dialog[data-coria-resizable="true"]:not(.minimizing):not(.minimized):not(.maximizing) {

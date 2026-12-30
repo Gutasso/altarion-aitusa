@@ -164,7 +164,7 @@ test("Osiris Shadow Strike variant preference persists cleanly via Kyrion actor 
   assert.equal(getSelectedOsirisShadowStrikeVariant({ kyrionActor }), "omni-t2v");
 });
 
-test("workshop-vfx.js, vfx-playback-and-loops.js, and shadow-horde.js wire automatic Osiris Shadow Strike playback and variant selector", () => {
+test("workshop-vfx.js, vfx-playback-and-loops.js, and shadow-horde.js wire automatic Osiris Shadow Strike playback without cluttering the dialog", () => {
   const vfxSrc = fs.readFileSync(path.join(REPO_ROOT, "scripts", "workshop-vfx.js"), "utf8");
   const playSrc = fs.readFileSync(path.join(REPO_ROOT, "scripts", "vfx", "vfx-playback-and-loops.js"), "utf8");
   const hordeSrc = fs.readFileSync(path.join(REPO_ROOT, "scripts", "shadow-horde.js"), "utf8");
@@ -174,7 +174,8 @@ test("workshop-vfx.js, vfx-playback-and-loops.js, and shadow-horde.js wire autom
   assert.ok(vfxSrc.includes("computeMeleeLungeSpriteTransform"), "workshop-vfx.js must preserve melee lunge aspect ratio");
   assert.ok(vfxSrc.includes("actor.token?.object"), "_getActorTokenCenter must prioritize unlinked token object");
   assert.ok(playSrc.includes("resolveDirectionalFallbackTargetPoint"), "broadcastAndPlay must have clean no-target fallback");
-  assert.ok(hordeSrc.includes("coria-sh-vfx-variant-select"), "shadow-horde.js must expose Shadow Strike variant selector");
+  assert.ok(!hordeSrc.includes("coria-sh-vfx-variant-select"), "shadow-horde.js must not inject redundant VFX selector into the shadow action dialog");
+  assert.ok(hordeSrc.includes("CoriaWorkshopVfx?.playForItem"), "shadow-horde.js must still trigger Workshop VFX playback on attack");
   assert.ok(hordeSrc.includes("collectInheritedCasterAttackBonuses"), "Shadow Horde inherited attack buffs must stay intact");
   assert.ok(hordeSrc.includes("collectInheritedCasterDamageBonuses"), "Shadow Horde inherited damage buffs must stay intact");
 });

@@ -917,32 +917,6 @@
   flex-shrink: 0;
 }
 
-.coria-sh-vfx-inline-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-}
-
-.coria-sh-vfx-inline-row .coria-sh-field-label {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.coria-sh-vfx-inline-row .coria-sh-select {
-  flex: 1 1 auto !important;
-  min-width: 0;
-  padding: 3px 7px !important;
-  font-size: 0.75rem !important;
-}
-
-.coria-sh-vfx-hint {
-  font-size: 0.66rem;
-  color: #c4b5fd;
-  line-height: 1.2;
-  opacity: 0.9;
-}
-
 #coria-sh-target-section {
   flex: 1 1 92px;
   min-height: 76px;

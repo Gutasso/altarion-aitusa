@@ -5541,19 +5541,10 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
  * Ensures smooth fluid layout, scroll fallback, and reliable corner resizing
  * ============================================================================ */
 .coria-dialog .window-resize-handle {
-  position: absolute !important;
-  inset: auto 2px 2px auto !important;
-  width: 18px !important;
-  height: 18px !important;
   z-index: 40 !important;
   cursor: nwse-resize !important;
   pointer-events: auto !important;
   touch-action: none !important;
-  opacity: 0.85;
-}
-
-.coria-dialog .window-resize-handle:hover {
-  opacity: 1;
 }
 
 .coria-dialog[data-coria-resizable="true"]:not(.minimizing):not(.minimized):not(.maximizing) {
@@ -6580,32 +6571,6 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   flex-direction: column;
   gap: 3px;
   flex-shrink: 0;
-}
-
-.coria-sh-vfx-inline-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-}
-
-.coria-sh-vfx-inline-row .coria-sh-field-label {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.coria-sh-vfx-inline-row .coria-sh-select {
-  flex: 1 1 auto !important;
-  min-width: 0;
-  padding: 3px 7px !important;
-  font-size: 0.75rem !important;
-}
-
-.coria-sh-vfx-hint {
-  font-size: 0.66rem;
-  color: #c4b5fd;
-  line-height: 1.2;
-  opacity: 0.9;
 }
 
 #coria-sh-target-section {
