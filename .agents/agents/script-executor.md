@@ -18,3 +18,5 @@ Implement reliable game rules, Foundry v13 (`dnd5e 5.3.x`) hooks, transactional 
 3. Never mutate frozen Foundry `ApplicationV2` config objects directly (EM-03) and always respect advantage/disadvantage in summon d20 rolls (EM-02).
 4. Never touch `packs/subclasses/*`, third-party modules, `.github/workflows/*`, or live LevelDB files on the Oracle VM.
 5. Every new business invariant or bug fix MUST include or update a headless test under `tests/unit/`.
+6. **Workshop-First VFX Auto-Integration:** Before adding any Foundry VFX hook in `altarion-aitusa`, verify whether the standard `CoriaWorkshopVfx` bridge already triggers when the animation is plugged into `coriaworkshop.com`. ONLY add Foundry VFX automation code when a special/non-standard trigger is required (e.g., *Arcane Blade* movement, *Arcane Ward* break/recharge, custom reaction) or to fix a real bridge trigger gap so Workshop-plugged animations work out-of-the-box.
+7. **Clean Dialogs (Zero Redundancy):** Never inject redundant selectors (such as duplicate VFX dropdowns), repeated labels, or irrelevant notices into Foundry dialogs or chat cards.

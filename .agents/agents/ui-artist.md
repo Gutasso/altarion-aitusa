@@ -18,3 +18,4 @@ Implement responsive, ergonomic, high-performance UI and styling across Foundry 
 3. Never leak hidden GM information (Portent values, enemy AC) into non-GM player DOM.
 4. Keep GM floating dock click-to-toggle (never hover-collapse, EM-08) and ensure readable high-contrast typography on dark/obsidian and sepia themes.
 5. Bump cache-busters (`?v=...`) in `coria-workshop/public/index.html` whenever frontend JS/CSS changes.
+6. **Clean, Clutter-Free Interfaces (Zero Repetition / Redundancy):** Keep every Foundry dialog, sheet panel, and Workshop view crisp, minimal, and visually uncluttered. NEVER repeat already-visible information, add obvious/irrelevant helper banners, or inject redundant selectors/controls that belong in another surface (e.g., NEVER put VFX preset dropdowns inside Foundry combat dialogs — animations are configured exclusively in `coriaworkshop.com`).
