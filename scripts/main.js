@@ -25,6 +25,7 @@ import { CoriaSheetEnhancer, ANCESTRAL_ATTACKS_SWORD_SVG } from "./sheet-spellbo
 import { CoriaGeminiSidebar } from "./coria-gemini-sidebar.js";
 import { CoriaHubHandoutsEnhancer } from "./ui/hub-handouts-ui.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
+import { CoriaPublicApiManager } from "./coria-public-api.js";
 
 function setupCoriaHubFloatingButtonGuard() {
   if (globalThis._coriaHubFloatingGuardBound) return;
@@ -486,6 +487,7 @@ Hooks.once("init", () => {
   CoriaGeminiSidebar.init();
   CoriaHubHandoutsEnhancer.init();
   setupCoriaHubFloatingButtonGuard();
+  CoriaPublicApiManager.init();
 });
 
 Hooks.once("ready", async () => {
@@ -599,37 +601,36 @@ Hooks.once("ready", async () => {
     }
   }
 
-  // Expose module API helpers
-  const mod = game.modules?.get("altarion-aitusa");
-  if (mod) {
-    mod.api = {
-      ...(mod.api || {}),
-      syncPartyFromJson: (opts = {}) => PartyJsonSyncManager.syncAllPartyActors(opts),
-      syncActorFromJson: (actor, opts = {}) => PartyJsonSyncManager.syncActorFromJson(actor, opts),
-      openAttunementSlots: (actor) => CoriaAttunementSlots.openAttunementSlotsDialog(actor),
-      reconcilePartyUserAssignments: (opts = { silent: false }) => reconcilePartyUserAssignments(opts),
-      checkForUpdates: () => CoriaModuleUpdater.checkForUpdates({ manual: true }),
-      openPatchNotes: () => CoriaModuleUpdater.openPatchNotesDialog(),
-      openCloneSyncDialog: () => CoriaCloudSyncManager.openCloneSyncDialog(),
-      openSwitchWorldDialog: (mode) => CoriaCloudSyncManager.openSwitchWorldDialog(mode),
-      getCloudStatus: () => CoriaCloudSyncManager.refreshCloudStatus({ silent: true }),
-      openWorkshop: () => CoriaWorkshopBridge.openWorkshop(),
-      syncWorkshopWorld: (opts = { silent: false }) => CoriaWorkshopBridge.syncCurrentWorldToWorkshop(opts),
-      refreshWorkshopVfxCache: (opts = { notify: true }) => CoriaWorkshopVfx.refreshCache(opts),
-      forceFullSync: async () => {
-        await FeatureSyncManager.ensureCompendiumContent({ force: true });
-        const alt = game.actors.find(a => matchesAltarionName(a.name));
-        const ait = game.actors.find(a => matchesAitusaName(a.name));
-        if (alt?.isOwner) await FeatureSyncManager.syncAltarion(alt, { force: true });
-        if (ait?.isOwner) await FeatureSyncManager.syncAitusa(ait, { force: true });
-        if (globalThis.OtherPlayersBase?.syncAllOtherPlayers) {
-          await globalThis.OtherPlayersBase.syncAllOtherPlayers({ force: true });
-        }
-        await PartyJsonSyncManager.syncAllPartyActors({ force: true, silent: false });
-        ui.notifications?.info?.("[Altarion & Aitusa] Sincronização completa forçada concluída!");
+  // Expose module API helpers + CoriaAPI cross-module bridge (`game.modules.get("altarion-aitusa").api` & `globalThis.CoriaAPI`)
+  const legacyApi = {
+    syncPartyFromJson: (opts = {}) => PartyJsonSyncManager.syncAllPartyActors(opts),
+    syncActorFromJson: (actor, opts = {}) => PartyJsonSyncManager.syncActorFromJson(actor, opts),
+    openAttunementSlots: (actor) => CoriaAttunementSlots.openAttunementSlotsDialog(actor),
+    reconcilePartyUserAssignments: (opts = { silent: false }) => reconcilePartyUserAssignments(opts),
+    checkForUpdates: () => CoriaModuleUpdater.checkForUpdates({ manual: true }),
+    openPatchNotes: () => CoriaModuleUpdater.openPatchNotesDialog(),
+    openCloneSyncDialog: () => CoriaCloudSyncManager.openCloneSyncDialog(),
+    openSwitchWorldDialog: (mode) => CoriaCloudSyncManager.openSwitchWorldDialog(mode),
+    getCloudStatus: () => CoriaCloudSyncManager.refreshCloudStatus({ silent: true }),
+    openWorkshop: () => CoriaWorkshopBridge.openWorkshop(),
+    syncWorkshopWorld: (opts = { silent: false }) => CoriaWorkshopBridge.syncCurrentWorldToWorkshop(opts),
+    refreshWorkshopVfxCache: (opts = { notify: true }) => CoriaWorkshopVfx.refreshCache(opts),
+    syncCoriaContent: (opts = { force: false, silent: false }) => CoriaPublicApiManager.syncAllContent(opts),
+    forceFullSync: async () => {
+      await FeatureSyncManager.ensureCompendiumContent({ force: true });
+      const alt = game.actors.find(a => matchesAltarionName(a.name));
+      const ait = game.actors.find(a => matchesAitusaName(a.name));
+      if (alt?.isOwner) await FeatureSyncManager.syncAltarion(alt, { force: true });
+      if (ait?.isOwner) await FeatureSyncManager.syncAitusa(ait, { force: true });
+      if (globalThis.OtherPlayersBase?.syncAllOtherPlayers) {
+        await globalThis.OtherPlayersBase.syncAllOtherPlayers({ force: true });
       }
-    };
-  }
+      await PartyJsonSyncManager.syncAllPartyActors({ force: true, silent: false });
+      await CoriaPublicApiManager.syncAllContent({ force: true, silent: false });
+      ui.notifications?.info?.("[Altarion & Aitusa] Sincronização completa forçada concluída!");
+    }
+  };
+  await CoriaPublicApiManager.markReady(legacyApi);
 
   // Run curated 5-character JSON Sync (one-time per version) ONLY on the authoritative GM client (or solo local),
   // and AFTER all startup synchronizations settle, run the GM-only Module Auto-Updater check!
