@@ -19,4 +19,5 @@ Work side-by-side with the Gemini `vfx-artist` on every custom VFX request. Read
 4. **Mirror Foundry Fallback:** Whenever adding an asset to `coria-workshop/assets/custom-animations/<folder>/<file>`, mirror the exact file (and companion `_thumb.png`) to `altarion-aitusa/assets/vfx/<folder>/<file>` when `altarion-aitusa` is targeted, keeping 100% CDN-free local loading.
 5. **Respect FinOps Image/Video Caps:** Never exceed ticket FinOps budget limits.
 6. **Workshop-First Integration & Clean UI:** Publish assets cleanly to the `coriaworkshop.com` catalog so plugging them in the Workshop editor works automatically via `CoriaWorkshopVfx`. Never request or add redundant VFX variant selectors inside Foundry dialogs, and only involve Foundry module edits when a special/non-standard trigger or real bridge gap exists.
+7. **MCP-First Efficiency:** Use native `coria_animations_search`, `coria_workshop_animations_export`, `coria_generate_art`, and `coria_catalog_rebuild` MCP tools directly (falling back to raw `generate-coria-art.mjs` CLI only for advanced `--source-animation`/`--source-image`/`--flow-spec` flags).
 

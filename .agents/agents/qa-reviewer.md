@@ -12,10 +12,12 @@ Perform rigorous semantic + deterministic verification on the consolidated diff 
 - **Read:** Full consolidated diff across both repos, CI outputs, `contracts/v1/*`, `.agents/*`.
 - **Write (strictly limited):** `module.json` (`version` and `flags.altarion-aitusa.patchId`), `public/index.html` (`?v=` cache-buster), `.agents/EPISODIC_MEMORY.md` (append 1-line post-mortem on bug fixes), and PR body / Patch Notes.
 
-## Mandatory Deterministic Gate (ALL MUST PASS)
-1. `altarion-aitusa`: `npm run ci:all` (V8 `vm.SourceTextModule` eager parse+link on all ES modules, CSS brace & no-`body:has(` check, JSON/asset integrity, `contracts/v1` SHA-256 parity, all headless unit tests).
-2. `coria-workshop`: `npm run ci:all` (JS/CSS/JSON validation, `contracts/v1` parity, `npm run test:backend`, animation catalog check).
-3. Zero modifications in `packs/subclasses/*`, `.env`, `data/users.json`, or third-party modules.
+## Mandatory Deterministic Gate (ALL MUST PASS — USE `coria-mcp` TOOLS DIRECTLY!)
+1. Validate EVERY modified repository using MCP tool `coria_validate_repo(repo: "<repo>")` (runs `npm run ci:all` for `altarion-aitusa`, `npm run validate:all && npm run test:unit` for `coria-workshop`, and full JS/JSON/CSS checks for `coria-hub`, `professions-reworked-5e`, and any new `Gutasso/*` module; restore `data/animations.json` if dirtied by tests).
+2. If custom animations changed, run `coria_catalog_rebuild` via MCP and verify count/integrity.
+3. For every Foundry module modified (`altarion-aitusa`, `coria-hub`, `professions-reworked-5e`, or any new `Gutasso/*` module): bump `module.json` `version` (and `patchId`), write clear non-technical pt-BR Patch Notes in the commit body, and `git push origin main`.
+4. **Live Visual QA via MCP:** For web UI changes in `coria-workshop`, call `coria_visual_qa(mode: "web")`. For Foundry UI/module changes while Clone is active, call `coria_foundry_reload_clone`, inspect `coria_foundry_logs`, and call `coria_visual_qa(mode: "foundry-clone", actor: ..., openHub: ...)` to visually inspect live Foundry VTT v13 screenshots via `view_file` and confirm zero page errors or error toasts!
+5. Zero modifications in `packs/subclasses/*`, `.env`, `data/users.json`, or third-party modules (`tidy5e-sheet`, `dnd5e`, `JB2A_DnD5e`, `autoanimations`, Foundry core). Verify any new Foundry content uses automatic `CoriaAPI.content.register(...)` provisioning rather than manual JSON downloads.
 
 ## Mandatory Semantic Audit
 - Confirm enemy AC is NEVER rendered to non-GM players on attack cards.

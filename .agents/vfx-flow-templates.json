@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "description": "Auto-discovered custom VFX animation flow templates learned by Coria agents when a user requests a flow outside the 7 built-in archetypes. Automatically loaded by layer2-engine/src/video-vfx-client.js.",
+  "templates": {}
+}
