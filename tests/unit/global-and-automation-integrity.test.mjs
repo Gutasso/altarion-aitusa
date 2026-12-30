@@ -554,6 +554,16 @@ test("Shadow Horde & Summon action dialogs allow scrolling, remove form max-heig
     /\.coria-sh-vfx-inline-row\s*\{[^}]*display:\s*flex/s,
     "Compiled CSS must style the compact inline Osiris VFX selector row"
   );
+  assert.match(
+    compiledCss,
+    /\.coria-summon-target-list\s*\{[^}]*max-height:\s*150px/s,
+    "Compiled CSS must keep auto-height summon target list compact by default"
+  );
+  assert.match(
+    compiledCss,
+    /\.coria-dialog\[data-coria-user-resized="true"\]\s+\.coria-summon-target-list\s*\{[^}]*max-height:\s*none/s,
+    "Compiled CSS must unlock summon target list height when the user resizes the dialog"
+  );
 });
 
 test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHeight, and persists size without blocking close transition", async () => {
@@ -603,8 +613,8 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
     const dialogEl = {
       dataset: {},
       style: {
-        width: "500px",
-        height: "710px",
+        width: "430px",
+        height: "550px",
         minWidth: "300px",
         minHeight: "300px",
         maxWidth: "800px",
@@ -612,8 +622,8 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
       },
       classList: { contains: () => false },
       getBoundingClientRect: () => ({
-        width: parseFloat(dialogEl.style.width) || 500,
-        height: parseFloat(dialogEl.style.height) || 710
+        width: parseFloat(dialogEl.style.width) || 430,
+        height: parseFloat(dialogEl.style.height) || 550
       }),
       querySelector: sel => (sel.includes("window-resize-handle") ? handleEl : null),
       contains: () => false
@@ -655,10 +665,10 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
     const dlg = createV2Dialog(
       { title: "Shadow Hound", content: "<div></div>", buttons: { ok: { label: "OK" } } },
       {
-        width: 500,
-        height: 710,
-        minWidth: 360,
-        minHeight: 360,
+        width: 430,
+        height: 550,
+        minWidth: 320,
+        minHeight: 280,
         resizable: true,
         persistSizeKey: "shadow-action-resize-test"
       }
@@ -666,8 +676,9 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
 
     dlg._onRender({}, {});
     assert.equal(dialogEl.dataset.coriaResizable, "true");
-    assert.equal(cssVars.get("--coria-dialog-min-width"), "360px");
-    assert.equal(cssVars.get("--coria-dialog-min-height"), "360px");
+    assert.equal(dialogEl.dataset.coriaUserResized, undefined, "Fresh dialog must not mark user-resized before drag");
+    assert.equal(cssVars.get("--coria-dialog-min-width"), "320px");
+    assert.equal(cssVars.get("--coria-dialog-min-height"), "280px");
     assert.equal(dialogEl.style.minWidth, "", "Inline minWidth must stay empty so Foundry minimizing transition is never blocked");
     assert.equal(dialogEl.style.minHeight, "", "Inline minHeight must stay empty so Foundry minimizing transition is never blocked");
 
@@ -682,39 +693,40 @@ test("CoriaDialogV2 pointer-drag resize grows, shrinks, clamps to minWidth/minHe
     fireHandle("pointerdown", {
       button: 0,
       pointerId: 1,
-      clientX: 500,
-      clientY: 710,
+      clientX: 430,
+      clientY: 550,
       preventDefault() {},
       stopPropagation() {},
       stopImmediatePropagation() {}
     });
-    fireWindow("pointermove", { pointerId: 1, clientX: 620, clientY: 800, preventDefault() {} });
-    fireWindow("pointerup", { pointerId: 1, clientX: 620, clientY: 800 });
+    fireWindow("pointermove", { pointerId: 1, clientX: 550, clientY: 640, preventDefault() {} });
+    fireWindow("pointerup", { pointerId: 1, clientX: 550, clientY: 640 });
 
-    assert.equal(dlg.position.width, 620, "Dragging handle outward must grow width");
-    assert.equal(dlg.position.height, 800, "Dragging handle downward must grow height");
-    assert.deepEqual(readSavedDialogSize("shadow-action-resize-test"), { width: 620, height: 800 });
+    assert.equal(dialogEl.dataset.coriaUserResized, "true", "Dragging resize handle must unlock target-list height");
+    assert.equal(dlg.position.width, 550, "Dragging handle outward must grow width");
+    assert.equal(dlg.position.height, 640, "Dragging handle downward must grow height");
+    assert.deepEqual(readSavedDialogSize("shadow-action-resize-test"), { width: 550, height: 640 });
 
-    // 2. Drag smaller past min bounds (-400px width, -600px height -> clamped to 360x360)
+    // 2. Drag smaller past min bounds (-400px width, -600px height -> clamped to 320x280)
     fireHandle("pointerdown", {
       button: 0,
       pointerId: 2,
-      clientX: 620,
-      clientY: 800,
+      clientX: 550,
+      clientY: 640,
       preventDefault() {},
       stopPropagation() {},
       stopImmediatePropagation() {}
     });
-    fireWindow("pointermove", { pointerId: 2, clientX: 220, clientY: 200, preventDefault() {} });
-    fireWindow("pointerup", { pointerId: 2, clientX: 220, clientY: 200 });
+    fireWindow("pointermove", { pointerId: 2, clientX: 150, clientY: 40, preventDefault() {} });
+    fireWindow("pointerup", { pointerId: 2, clientX: 150, clientY: 40 });
 
-    assert.equal(dlg.position.width, 360, "Dragging handle inward must shrink width down to minWidth");
-    assert.equal(dlg.position.height, 360, "Dragging handle upward must shrink height down to minHeight");
-    assert.deepEqual(readSavedDialogSize("shadow-action-resize-test"), { width: 360, height: 360 });
+    assert.equal(dlg.position.width, 320, "Dragging handle inward must shrink width down to minWidth");
+    assert.equal(dlg.position.height, 280, "Dragging handle upward must shrink height down to minHeight");
+    assert.deepEqual(readSavedDialogSize("shadow-action-resize-test"), { width: 320, height: 280 });
 
     // 3. Closing must clear any inline min/max overrides before Foundry's super.close() runs
-    dialogEl.style.minWidth = "360px";
-    dialogEl.style.minHeight = "360px";
+    dialogEl.style.minWidth = "320px";
+    dialogEl.style.minHeight = "280px";
     await dlg.close();
     assert.deepEqual(minBoundsDuringClose, { minWidth: "", minHeight: "", maxWidth: "" });
   } finally {

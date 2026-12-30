@@ -2865,12 +2865,12 @@ export class CoriaShadowHorde {
       },
       {
         classes: ["coria-dialog", "coria-shadow-horde-dialog", "coria-shadow-action-dialog"],
-        width: 500,
-        height: 710,
-        minWidth: 360,
-        minHeight: 360,
+        width: 430,
+        height: 550,
+        minWidth: 320,
+        minHeight: 280,
         resizable: true,
-        persistSizeKey: "shadow-action"
+        persistSizeKey: "shadow-action-v2"
       }
     );
 

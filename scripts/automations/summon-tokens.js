@@ -981,31 +981,31 @@ export class SummonTokensMixin {
       .map(c => {
         const distBadge =
           c.distFt !== null
-            ? `<span class="coria-summon-dist-badge ${c.distFt <= 10 ? "is-in-reach" : ""}" style="font-size: 0.75rem; padding: 1px 6px; border-radius: 4px; background: ${
+            ? `<span class="coria-summon-dist-badge ${c.distFt <= 10 ? "is-in-reach" : ""}" style="font-size: 0.69rem; padding: 1px 6px; border-radius: 4px; background: ${
                 c.distFt <= 10 ? "rgba(22, 163, 74, 0.3)" : "rgba(71, 85, 105, 0.4)"
               }; border: 1px solid ${
                 c.distFt <= 10 ? "#4ade80" : "#94a3b8"
               }; color: ${c.distFt <= 10 ? "#bbf7d0" : "#e2e8f0"};">${c.distFt} ft</span>`
             : "";
         return `
-          <label class="coria-creature-pick-row coria-summon-target-row ${c.isTargeted ? "is-targeted" : ""}" data-token-id="${c.tokenId}" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(15, 23, 42, 0.78); border: 1px solid ${
+          <label class="coria-creature-pick-row coria-summon-target-row ${c.isTargeted ? "is-targeted" : ""}" data-token-id="${c.tokenId}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.78); border: 1px solid ${
             c.isTargeted ? "#facc15" : "rgba(255, 255, 255, 0.14)"
-          }; cursor: pointer;">
-            <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+          }; cursor: pointer; flex-shrink: 0;">
+            <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
               <input type="radio" name="coriaSummonTargetToken" value="${c.tokenId}" ${
                 c.tokenId === preselectedTokenId ? "checked" : ""
               } />
-              <img class="coria-summon-target-img" src="${c.img}" style="width: 30px; height: 30px; border-radius: 5px; object-fit: cover; border: 1px solid rgba(255,255,255,0.25);" />
+              <img class="coria-summon-target-img" src="${c.img}" style="width: 26px; height: 26px; border-radius: 5px; object-fit: cover; border: 1px solid rgba(255,255,255,0.25);" />
               <div style="display: flex; flex-direction: column; text-align: left;">
-                <strong class="coria-summon-target-name" style="color: #f8fafc; font-size: 0.88rem;">${foundry.utils.escapeHTML(c.name)}</strong>
+                <strong class="coria-summon-target-name" style="color: #f8fafc; font-size: 0.8rem;">${foundry.utils.escapeHTML(c.name)}</strong>
                 ${
                   c.isTargeted
-                    ? `<span class="coria-summon-targeted-lbl" style="color: #fde047; font-size: 0.72rem; font-weight: 700;"><i class="fas fa-crosshairs"></i> Alvo Atual (Targeted)</span>`
+                    ? `<span class="coria-summon-targeted-lbl" style="color: #fde047; font-size: 0.67rem; font-weight: 700;"><i class="fas fa-crosshairs"></i> Alvo Atual (Targeted)</span>`
                     : ""
                 }
               </div>
             </div>
-            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
               ${distBadge}
             </div>
           </label>
@@ -1015,11 +1015,11 @@ export class SummonTokensMixin {
 
     const slotSelectHtml = isSpiritualWeapon
       ? `
-        <div style="margin-bottom: 10px; text-align: left;">
-          <label class="coria-summon-label is-accent" style="display: block; font-size: 0.8rem; font-weight: 700; color: #fde047; margin-bottom: 4px;">
+        <div style="margin-bottom: 7px; text-align: left; flex-shrink: 0;">
+          <label class="coria-summon-label is-accent" style="display: block; font-size: 0.73rem; font-weight: 700; color: #fde047; margin-bottom: 3px;">
             Nível do Espaço Conjurado (Escala +1d8 a cada 2 níveis acima do 2º):
           </label>
-          <select id="coria-summon-slot-select" class="coria-summon-slot-select" style="width: 100%; padding: 5px 8px; border-radius: 5px; background: #090e1a; color: #f8fafc; border: 1px solid #facc15; font-weight: 700;">
+          <select id="coria-summon-slot-select" class="coria-summon-slot-select" style="width: 100%; padding: 4px 8px; border-radius: 5px; background: #090e1a; color: #f8fafc; border: 1px solid #facc15; font-size: 0.78rem; font-weight: 700;">
             ${[2, 3, 4, 5, 6, 7, 8, 9]
               .map(
                 lvl =>
@@ -1037,14 +1037,14 @@ export class SummonTokensMixin {
       {
         title: `${tokenName} — Melee Spell Attack (${caster.name})`,
         content: `
-          <div class="coria-arcane-box coria-summon-action-box" style="text-align: left; padding: 12px 14px;">
-            <div class="coria-summon-action-head" style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.12); flex-shrink: 0;">
-              <img class="coria-summon-avatar" src="${img}" style="width: 44px; height: 44px; border-radius: 8px; border: 2px solid ${
+          <div class="coria-arcane-box coria-summon-action-box" style="text-align: left; padding: 9px 11px;">
+            <div class="coria-summon-action-head" style="display: flex; align-items: center; gap: 9px; margin-bottom: 7px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.12); flex-shrink: 0;">
+              <img class="coria-summon-avatar" src="${img}" style="width: 36px; height: 36px; border-radius: 7px; border: 1.5px solid ${
                 isSpiritualWeapon ? "#facc15" : "#38bdf8"
-              }; object-fit: cover;" />
+              }; object-fit: cover; flex-shrink: 0;" />
               <div>
-                <h3 class="coria-summon-title" style="margin: 0; font-size: 1.05rem; color: #ffffff;">${foundry.utils.escapeHTML(tokenName)}</h3>
-                <div class="coria-summon-meta" style="font-size: 0.82rem; color: #cbd5e1;">
+                <h3 class="coria-summon-title" style="margin: 0; font-size: 0.92rem; color: #ffffff;">${foundry.utils.escapeHTML(tokenName)}</h3>
+                <div class="coria-summon-meta" style="font-size: 0.74rem; color: #cbd5e1;">
                   Conjurador: <strong>${foundry.utils.escapeHTML(caster.name)}</strong> &bull;
                   Ataque Mágico: <strong class="coria-hl-info">${spellAttackModStr}</strong> (${abilLabel}) &bull;
                   Dano: <strong id="coria-summon-dmg-preview" class="coria-hl-gold">${getDamageFormulaForSlot(
@@ -1053,7 +1053,7 @@ export class SummonTokensMixin {
                 </div>
                 ${
                   !isSpiritualWeapon
-                    ? `<div class="coria-summon-sub" style="font-size: 0.76rem; color: #7dd3fc; margin-top: 2px;">
+                    ? `<div class="coria-summon-sub" style="font-size: 0.7rem; color: #7dd3fc; margin-top: 2px;">
                          <i class="fas fa-snowflake"></i> Ao acertar: reduz o deslocamento do alvo em <strong>10 ft</strong> até o início do próximo turno de ${foundry.utils.escapeHTML(
                            caster.name
                          )}.
@@ -1067,7 +1067,7 @@ export class SummonTokensMixin {
             ${slotSelectHtml}
 
             <div class="coria-summon-target-section">
-              <label class="coria-summon-label" style="display: block; font-size: 0.8rem; font-weight: 700; color: #bae6fd; margin-bottom: 5px; flex-shrink: 0;">
+              <label class="coria-summon-label" style="display: block; font-size: 0.73rem; font-weight: 700; color: #bae6fd; margin-bottom: 4px; flex-shrink: 0;">
                 Selecione o Alvo do Ataque (passe o mouse para destacar no mapa):
               </label>
               <div class="coria-summon-target-list">
@@ -1075,23 +1075,23 @@ export class SummonTokensMixin {
               </div>
             </div>
 
-            <div style="margin-bottom: 8px; text-align: left; flex-shrink: 0;">
-              <label class="coria-summon-label" style="display: block; font-size: 0.8rem; font-weight: 700; color: #bae6fd; margin-bottom: 4px;">
+            <div style="margin-bottom: 6px; text-align: left; flex-shrink: 0;">
+              <label class="coria-summon-label" style="display: block; font-size: 0.73rem; font-weight: 700; color: #bae6fd; margin-bottom: 3px;">
                 Bônus Situacional no Ataque (opcional — ex.: +1d4, +1d8, +2):
               </label>
-              <input type="text" id="coria-summon-sit-bonus" class="coria-summon-sit-input" placeholder="Ex.: +1d4, +1d8, +2, -1d4" style="width: 100%; padding: 5px 9px; border-radius: 5px; background: #090e1a; color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.55); font-weight: 700;" />
+              <input type="text" id="coria-summon-sit-bonus" class="coria-summon-sit-input" placeholder="Ex.: +1d4, +1d8, +2, -1d4" style="width: 100%; padding: 4px 8px; border-radius: 5px; background: #090e1a; color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.55); font-size: 0.78rem; font-weight: 700;" />
             </div>
 
-            <div style="display: flex; gap: 8px; justify-content: center; margin-top: 4px; flex-shrink: 0;">
-              <label class="coria-summon-rollmode-pill is-normal" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.45); cursor: pointer; font-size: 0.82rem; font-weight: 700; color: #f8fafc;">
+            <div style="display: flex; gap: 6px; justify-content: center; margin-top: 3px; flex-shrink: 0;">
+              <label class="coria-summon-rollmode-pill is-normal" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 6px; border-radius: 6px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.45); cursor: pointer; font-size: 0.76rem; font-weight: 700; color: #f8fafc;">
                 <input type="radio" name="coriaSummonRollMode" value="normal" checked />
                 <span>Normal</span>
               </label>
-              <label class="coria-summon-rollmode-pill is-adv" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(74, 222, 128, 0.5); cursor: pointer; font-size: 0.82rem; font-weight: 700; color: #bbf7d0;">
+              <label class="coria-summon-rollmode-pill is-adv" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 6px; border-radius: 6px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(74, 222, 128, 0.5); cursor: pointer; font-size: 0.76rem; font-weight: 700; color: #bbf7d0;">
                 <input type="radio" name="coriaSummonRollMode" value="advantage" />
                 <span>Vantagem</span>
               </label>
-              <label class="coria-summon-rollmode-pill is-dis" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(248, 113, 113, 0.5); cursor: pointer; font-size: 0.82rem; font-weight: 700; color: #fecaca;">
+              <label class="coria-summon-rollmode-pill is-dis" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 6px; border-radius: 6px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(248, 113, 113, 0.5); cursor: pointer; font-size: 0.76rem; font-weight: 700; color: #fecaca;">
                 <input type="radio" name="coriaSummonRollMode" value="disadvantage" />
                 <span>Desvantagem</span>
               </label>
@@ -1188,11 +1188,11 @@ export class SummonTokensMixin {
           "coria-summon-action-dialog",
           isSpiritualWeapon ? "is-spiritual-weapon" : "is-tentacle"
         ],
-        width: 480,
-        minWidth: 340,
-        minHeight: 320,
+        width: 420,
+        minWidth: 320,
+        minHeight: 280,
         resizable: true,
-        persistSizeKey: `summon-action:${summonData.summonType || (isSpiritualWeapon ? "spiritual-weapon" : "tentacle-of-the-deeps")}`
+        persistSizeKey: `summon-action-v2:${summonData.summonType || (isSpiritualWeapon ? "spiritual-weapon" : "tentacle-of-the-deeps")}`
       }
     );
     d.render(true);

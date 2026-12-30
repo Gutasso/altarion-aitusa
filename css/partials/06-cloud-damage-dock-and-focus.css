@@ -568,21 +568,34 @@
   max-width: calc(100vw - 20px);
 }
 
+.coria-dialog.coria-summon-action-dialog .window-header,
+.coria-dialog.coria-shadow-action-dialog .window-header {
+  flex: 0 0 36px !important;
+  min-height: 36px !important;
+  font-size: 1.12rem !important;
+  padding: 4px 11px !important;
+}
+
 .coria-dialog.coria-summon-action-dialog .window-content,
 .coria-dialog.coria-shadow-horde-dialog .window-content {
   display: flex !important;
   flex-direction: column !important;
-  flex: 1 1 0% !important;
+  flex: 1 1 auto !important;
   height: auto !important;
   min-height: 0 !important;
   overflow: hidden !important;
+}
+
+.coria-dialog.coria-summon-action-dialog .window-content,
+.coria-dialog.coria-shadow-action-dialog .window-content {
+  padding: 9px 11px !important;
 }
 
 .coria-dialog.coria-summon-action-dialog .dialog-form,
 .coria-dialog.coria-shadow-horde-dialog .dialog-form {
   display: flex !important;
   flex-direction: column !important;
-  flex: 1 1 0% !important;
+  flex: 1 1 auto !important;
   min-height: 0 !important;
   max-height: none !important;
   height: 100% !important;
@@ -593,11 +606,27 @@
 .coria-dialog.coria-shadow-horde-dialog .dialog-content {
   display: flex !important;
   flex-direction: column !important;
-  flex: 1 1 0% !important;
+  flex: 1 1 auto !important;
   min-height: 0 !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   padding-right: 4px;
+}
+
+.coria-dialog.coria-summon-action-dialog footer.form-footer,
+.coria-dialog.coria-summon-action-dialog .dialog-buttons,
+.coria-dialog.coria-shadow-action-dialog footer.form-footer,
+.coria-dialog.coria-shadow-action-dialog .dialog-buttons {
+  margin-top: 7px !important;
+  padding-top: 7px !important;
+  gap: 7px !important;
+}
+
+.coria-dialog.coria-summon-action-dialog .dialog-buttons button,
+.coria-dialog.coria-shadow-action-dialog .dialog-buttons button {
+  padding: 6px 10px !important;
+  min-height: 30px !important;
+  font-size: 0.8rem !important;
 }
 
 .coria-summon-action-box {
@@ -612,20 +641,24 @@
 .coria-summon-target-section {
   display: flex;
   flex-direction: column;
-  flex: 1 1 130px;
-  min-height: 95px;
-  margin-bottom: 10px;
+  flex: 1 1 auto;
+  min-height: 76px;
+  margin-bottom: 7px;
   overflow: hidden;
 }
 
 .coria-summon-target-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   flex: 1 1 auto;
-  min-height: 75px;
-  max-height: none;
+  min-height: 62px;
+  max-height: 150px;
   overflow-y: auto;
-  padding: 4px;
+  padding: 3px;
+}
+
+.coria-dialog[data-coria-user-resized="true"] .coria-summon-target-list {
+  max-height: none;
 }
 

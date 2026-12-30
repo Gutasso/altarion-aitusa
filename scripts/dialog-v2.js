@@ -129,6 +129,7 @@ function getCoriaDialogV2Class() {
           : null;
       this._coriaMinWidth = Number.isFinite(Number(hooks.minWidth)) ? Number(hooks.minWidth) : 320;
       this._coriaMinHeight = Number.isFinite(Number(hooks.minHeight)) ? Number(hooks.minHeight) : 260;
+      this._coriaHasSavedSize = Boolean(hooks.hasSavedSize);
       this._coriaPersistReady = false;
       this._coriaIsPointerResizing = false;
       this._coriaSizeDirty = false;
@@ -196,7 +197,10 @@ function getCoriaDialogV2Class() {
 
       // Enforce configured minimum bounds via CSS variables scoped to open state
       // so Foundry's .application.minimizing { min-height: unset } works cleanly on close/minimize
-      if (el.dataset) el.dataset.coriaResizable = "true";
+      if (el.dataset) {
+        el.dataset.coriaResizable = "true";
+        if (this._coriaHasSavedSize) el.dataset.coriaUserResized = "true";
+      }
       if (this._coriaMinWidth > 0) {
         el.style?.setProperty?.("--coria-dialog-min-width", `${this._coriaMinWidth}px`);
       }
@@ -238,6 +242,7 @@ function getCoriaDialogV2Class() {
         // Guarantee inline CSS dimensions match even if Foundry's internal clamping lags or ignores a dimension
         el.style.width = `${w}px`;
         el.style.height = `${h}px`;
+        if (el.dataset) el.dataset.coriaUserResized = "true";
         if (this.position && typeof this.position === "object") {
           this.position.width = w;
           this.position.height = h;
@@ -563,6 +568,7 @@ export function createV2Dialog(data = {}, options = {}) {
     render: data.render,
     close: data.close,
     persistSizeKey,
+    hasSavedSize: Boolean(savedSize),
     minWidth,
     minHeight
   });
