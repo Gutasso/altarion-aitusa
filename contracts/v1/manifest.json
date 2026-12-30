@@ -18,8 +18,8 @@
       "bytes": 2319
     },
     "ticket-spec.schema.json": {
-      "sha256": "abcc28bf1dd0466b95150b460fb8640b63b21438639456e0a9e3c004a19e8811",
-      "bytes": 6711
+      "sha256": "ff916a17d55abfe01cf146c6e5c934e939cf16c3b720f5cbbd96b7aeb5fe7060",
+      "bytes": 6705
     },
     "world-sync.schema.json": {
       "sha256": "b723e19f791b01dfde58ac84c6c6c933647c092417d21713f572ddc25e45467b",

@@ -19,7 +19,8 @@ Estas regras devem ser seguidas **SEMPRE** em todas as sessões e prompts neste 
 - *(Nota: o antigo fluxo de `data/requirements.json` e checagem periódica de 6h foi aposentado; pedidos dos jogadores e do Mestre são atendidos diretamente via **Pedro Parado** e **Pedro's Lair** em `https://coriaworkshop.com/pedros-lair`.)*
 
 ## 3. Escopo Seguro de Módulos
-- Nunca modifique arquivos de terceiros (`coria-hub`, `tidy5e-sheet`, `dnd5e`, `JB2A_DnD5e`, `autoanimations-main`, `dnd5e-animations-master` ou core do Foundry VTT). Toda integração deve ser feita exclusivamente dentro de `altarion-aitusa` e `coria-workshop`.
+- **Módulos próprios da campanha (editáveis com rigor total de CI/versionamento/Patch Notes):** `altarion-aitusa`, `coria-workshop`, `coria-hub`, `professions-reworked-5e` e quaisquer **novos módulos criados sob `Gutasso/*`** (versionados via Git + sincronizados automaticamente no Foundry da VM).
+- **Módulos de terceiros (NUNCA modificar):** `tidy5e-sheet`, `dnd5e`, `JB2A_DnD5e`, `autoanimations-main`, `dnd5e-animations-master` e o core do Foundry VTT. Toda integração com eles deve ser feita exclusivamente dentro dos nossos módulos próprios.
 
 ## 4. Preservação de Animações Existentes no Catálogo (`coriaworkshop.com`)
 - Ao gerar edições, variações de cor, melhorias ou ajustes a partir de qualquer animação existente no catálogo da `coriaworkshop.com` (`assets/custom-animations/**` e `manifest.json`), **NUNCA sobrescreva a animação original**. Em vez disso, crie sempre uma **animação adicional nova** (novo arquivo + nova entrada no catálogo com nome distinto) contendo as alterações solicitadas pelo usuário, mantendo a original intacta no catálogo.
