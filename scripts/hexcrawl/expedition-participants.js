@@ -150,6 +150,76 @@ function getAbilityMod(actor, key) {
   return 0;
 }
 
+function getAbilitySaveBonus(actor, key) {
+  const ab = actor?.system?.abilities?.[key];
+  if (ab?.save !== undefined && ab?.save !== null) {
+    if (typeof ab.save === "object" && Number.isFinite(Number(ab.save.value))) {
+      return Number(ab.save.value);
+    }
+    if (Number.isFinite(Number(ab.save))) {
+      return Number(ab.save);
+    }
+  }
+  const mod = getAbilityMod(actor, key);
+  const prof = Number(actor?.system?.attributes?.prof ?? 2) || 2;
+  const proficient = Number(ab?.proficient ?? 0) || 0;
+  return mod + Math.floor(prof * proficient);
+}
+
+function readActorPlagueSummary(actor, g = globalThis.game) {
+  if (!actor || isIgnoredBackupActor(actor)) {
+    return { role: null, infected: false, isNaturalBearer: false, ec: 0, effectiveEC: 0, dc: 10, storedEC: 0, safeLimit: 0 };
+  }
+  if (isAitusaActor(actor, g)) {
+    return { role: null, infected: false, isNaturalBearer: false, ec: 0, effectiveEC: 0, dc: 10, storedEC: 0, safeLimit: 0 };
+  }
+
+  const norm = normalizeName(actor.name);
+  const raw = actor.flags?.[MODULE_ID]?.plague || {};
+  let role = null;
+  if (isAltarionActor(actor, g)) role = "altarion";
+  else if (norm === "flinn" || norm.startsWith("flinn ")) role = "flinn";
+  else if (norm === "parva" || norm.startsWith("parva ")) role = "parva";
+  else if (norm === "kyrion" || norm.startsWith("kyrion ")) role = "kyrion";
+  else if (raw.infected) role = "infected-npc";
+
+  if (!role) {
+    return { role: null, infected: false, isNaturalBearer: false, ec: 0, effectiveEC: 0, dc: 10, storedEC: 0, safeLimit: 0 };
+  }
+
+  if (role === "altarion") {
+    const storedEC = Math.max(0, Math.floor(Number(raw.storedEC ?? 0) || 0));
+    const prof = Math.max(2, Number(actor.system?.attributes?.prof ?? 2) || 2);
+    const safeLimit = Math.ceil(prof / 2);
+    const rawExcess = Math.max(0, storedEC - safeLimit);
+    const effectiveEC = Math.max(0, Math.min(6, rawExcess));
+    return {
+      role,
+      infected: true,
+      isNaturalBearer: false,
+      ec: rawExcess,
+      effectiveEC,
+      dc: null,
+      storedEC,
+      safeLimit
+    };
+  }
+
+  const ec = Math.max(0, Math.min(6, Math.floor(Number(raw.ec ?? 0) || 0)));
+  const defaultDc = 10 + ec;
+  const dc = Math.max(10, Math.floor(Number(raw.dc ?? defaultDc) || defaultDc));
+  return {
+    role,
+    infected: true,
+    isNaturalBearer: true,
+    ec,
+    effectiveEC: ec,
+    dc,
+    storedEC: 0,
+    safeLimit: 0
+  };
+}
+
 function getSkillBonus(actor, skillKey, fallbackAbility = "wis") {
   const skill = actor?.system?.skills?.[skillKey];
   if (skill && Number.isFinite(Number(skill.total))) return Number(skill.total);
@@ -256,6 +326,18 @@ export function buildParticipantDescriptor(actor, { kind = "pc", g = globalThis.
   const spell1 = actor?.system?.spells?.spell1;
   const spell1Value = Number(spell1?.value ?? 0) || 0;
   const spell1Max = Number(spell1?.max ?? 0) || 0;
+  const pact = actor?.system?.spells?.pact;
+  const pactValue = Number(pact?.value ?? 0) || 0;
+  const pactMax = Number(pact?.max ?? 0) || 0;
+  const saves = {
+    str: getAbilitySaveBonus(actor, "str"),
+    dex: getAbilitySaveBonus(actor, "dex"),
+    con: getAbilitySaveBonus(actor, "con"),
+    int: getAbilitySaveBonus(actor, "int"),
+    wis: getAbilitySaveBonus(actor, "wis"),
+    cha: getAbilitySaveBonus(actor, "cha")
+  };
+  const plague = readActorPlagueSummary(actor, g);
 
   const badges = [];
   if (hasDeathlessNature) badges.push({ id: "deathless", label: "2 Turnos", title: "Deathless Nature: cobre os 2 turnos de Patrulha sem penalidade de descanso." });
@@ -274,6 +356,7 @@ export function buildParticipantDescriptor(actor, { kind = "pc", g = globalThis.
     actorType: String(actor.type || "character"),
     proficiencyBonus: prof,
     abilities,
+    saves,
     skills,
     exhaustion,
     hasDeathlessNature,
@@ -286,6 +369,9 @@ export function buildParticipantDescriptor(actor, { kind = "pc", g = globalThis.
     hasHerbalismKit,
     spell1Value,
     spell1Max,
+    pactValue,
+    pactMax,
+    plague,
     badges,
     isAltarion: isAltarionActor(actor, g),
     actorRef: actor

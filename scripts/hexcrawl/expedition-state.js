@@ -66,6 +66,7 @@ import {
 const _liveGmStateCache = new Map(); // sceneId -> sanitized gmState
 const _livePublicStateCache = new Map(); // sceneId -> sanitized publicSnapshot
 let _registeredResolutionEngine = null;
+let _registeredChatReporter = null;
 
 function clonePlain(obj) {
   if (obj === null || obj === undefined) return obj;
@@ -105,13 +106,15 @@ export function resetExpeditionStateCachesForTests() {
   _liveGmStateCache.clear();
   _livePublicStateCache.clear();
   _registeredResolutionEngine = null;
+  _registeredChatReporter = null;
 }
 
 /**
  * Plug-in hook for Part 2's full Eldalore auto-rolling resolution engine (`REQ-4` & `REQ-5`).
  */
-export function registerExpeditionResolutionEngine(engineFn) {
+export function registerExpeditionResolutionEngine(engineFn, { chatReporter = null } = {}) {
   _registeredResolutionEngine = typeof engineFn === "function" ? engineFn : null;
+  _registeredChatReporter = typeof chatReporter === "function" ? chatReporter : null;
 }
 
 export function getRegisteredExpeditionResolutionEngine() {
@@ -344,6 +347,10 @@ export function capturePreMutationSnapshot(
       pjBaseMax: gmState.pjBaseMax,
       pjSpent: gmState.pjSpent,
       nightTravelBonus: gmState.nightTravelBonus,
+      marchedPjToday: gmState.marchedPjToday ?? 0,
+      daysWithoutFood: gmState.daysWithoutFood ?? 0,
+      morningPenalty: gmState.morningPenalty ?? 0,
+      hostileExtraPjAppliedDay: gmState.hostileExtraPjAppliedDay ?? 0,
       action: gmState.action,
       roles: clonePlain(gmState.roles || {}),
       aitusaSupport: gmState.aitusaSupport || null,
@@ -354,6 +361,46 @@ export function capturePreMutationSnapshot(
     hexPublicStates,
     actorStates
   };
+}
+
+function mergeActorMutations(actorMutations = []) {
+  const byId = new Map();
+  for (const raw of actorMutations || []) {
+    const actorId = String(raw?.actorId || "").trim();
+    if (!actorId) continue;
+    const acc = byId.get(actorId) || { actorId };
+
+    if (raw.exhaustion !== undefined && raw.exhaustion !== null) {
+      acc.exhaustion = Number(raw.exhaustion);
+      delete acc.exhaustionDelta;
+    } else if (Number.isFinite(Number(raw.exhaustionDelta)) && Number(raw.exhaustionDelta) !== 0) {
+      acc.exhaustionDelta = (acc.exhaustionDelta || 0) + Math.round(Number(raw.exhaustionDelta));
+    }
+
+    if (raw.spell1Value !== undefined && raw.spell1Value !== null) {
+      acc.spell1Value = Number(raw.spell1Value);
+      delete acc.spell1Delta;
+    } else if (Number.isFinite(Number(raw.spell1Delta)) && Number(raw.spell1Delta) !== 0) {
+      acc.spell1Delta = (acc.spell1Delta || 0) + Math.round(Number(raw.spell1Delta));
+    }
+
+    if (raw.pactValue !== undefined && raw.pactValue !== null) {
+      acc.pactValue = Number(raw.pactValue);
+      delete acc.pactDelta;
+    } else if (Number.isFinite(Number(raw.pactDelta)) && Number(raw.pactDelta) !== 0) {
+      acc.pactDelta = (acc.pactDelta || 0) + Math.round(Number(raw.pactDelta));
+    }
+
+    if (raw.plaguePatch && typeof raw.plaguePatch === "object") {
+      acc.plaguePatch = { ...(acc.plaguePatch || {}), ...clonePlain(raw.plaguePatch) };
+    } else if (Number.isFinite(Number(raw.plagueEcDelta)) && Number(raw.plagueEcDelta) !== 0) {
+      acc.plagueEcDelta = (acc.plagueEcDelta || 0) + Math.round(Number(raw.plagueEcDelta));
+      if (raw.isAltarionPlague) acc.isAltarionPlague = true;
+    }
+
+    byId.set(actorId, acc);
+  }
+  return Array.from(byId.values());
 }
 
 function buildActorUpdatePayloadFromMutation(actor, mutation, baseline) {
@@ -437,7 +484,7 @@ export async function commitResolutionTransaction(
 
   const currentGm = getExpeditionGmState(scene, { g });
   const hexUpdates = plan.hexUpdates && typeof plan.hexUpdates === "object" ? plan.hexUpdates : {};
-  const actorMutations = Array.isArray(plan.actorMutations) ? plan.actorMutations : [];
+  const actorMutations = mergeActorMutations(Array.isArray(plan.actorMutations) ? plan.actorMutations : []);
 
   const hexCoordsToMutate = Object.keys(hexUpdates).map(normalizeHexCoord).filter(Boolean);
   const actorIdsToMutate = actorMutations.map(m => String(m?.actorId || "")).filter(Boolean);
@@ -523,6 +570,7 @@ export async function commitResolutionTransaction(
       publicSummary: String(plan.publicSummary || `${actionMeta.label} resolvido.`),
       gmSummary: String(plan.gmSummary || plan.publicSummary || `${actionMeta.label} resolvido.`),
       roleResults: Array.isArray(plan.roleResults) ? clonePlain(plan.roleResults) : [],
+      publicExtras: plan.publicExtras ? clonePlain(plan.publicExtras) : null,
       gmExtras: plan.gmExtras ? clonePlain(plan.gmExtras) : null
     };
 
@@ -562,6 +610,8 @@ export async function commitResolutionTransaction(
       Object.assign(nextGmConfig, clonePlain(plan.nextGmConfigPatch));
     }
 
+    const trackerPatch = plan.nextTrackerPatch && typeof plan.nextTrackerPatch === "object" ? plan.nextTrackerPatch : {};
+
     const nextState = {
       ...currentGm,
       day: nextTime.day,
@@ -569,6 +619,13 @@ export async function commitResolutionTransaction(
       pjBaseMax: nextTime.pjBaseMax,
       pjSpent: nextTime.pjSpent,
       nightTravelBonus: nextTime.nightTravelBonus,
+      marchedPjToday: trackerPatch.marchedPjToday !== undefined ? trackerPatch.marchedPjToday : currentGm.marchedPjToday ?? 0,
+      daysWithoutFood: trackerPatch.daysWithoutFood !== undefined ? trackerPatch.daysWithoutFood : currentGm.daysWithoutFood ?? 0,
+      morningPenalty: trackerPatch.morningPenalty !== undefined ? trackerPatch.morningPenalty : currentGm.morningPenalty ?? 0,
+      hostileExtraPjAppliedDay:
+        trackerPatch.hostileExtraPjAppliedDay !== undefined
+          ? trackerPatch.hostileExtraPjAppliedDay
+          : currentGm.hostileExtraPjAppliedDay ?? 0,
       action: nextAction,
       roles: plan.clearAssignments ? {} : clonePlain(currentGm.roles),
       aitusaSupport: plan.clearAssignments ? null : currentGm.aitusaSupport,
@@ -757,6 +814,10 @@ export async function undoLastResolution(
     pjBaseMax: prevExp.pjBaseMax ?? DAILY_PJ_POOL,
     pjSpent: prevExp.pjSpent,
     nightTravelBonus: prevExp.nightTravelBonus ?? 0,
+    marchedPjToday: prevExp.marchedPjToday ?? 0,
+    daysWithoutFood: prevExp.daysWithoutFood ?? 0,
+    morningPenalty: prevExp.morningPenalty ?? 0,
+    hostileExtraPjAppliedDay: prevExp.hostileExtraPjAppliedDay ?? 0,
     action: prevExp.action,
     roles: clonePlain(prevExp.roles || {}),
     aitusaSupport: prevExp.aitusaSupport || null,
@@ -829,7 +890,21 @@ export async function resolveExpeditionPeriod(
       g,
       extraOptions
     });
-    return commitResolutionTransaction(scene, plan, { g, JournalEntryClass, FolderClass });
+    const committed = await commitResolutionTransaction(scene, plan, { g, JournalEntryClass, FolderClass });
+    if (
+      committed?.ok &&
+      extraOptions?.emitChat !== false &&
+      typeof _registeredChatReporter === "function"
+    ) {
+      await _registeredChatReporter({
+        scene,
+        gmState: committed.gmState,
+        publicSnapshot: committed.publicSnapshot,
+        entry: committed.entry,
+        g
+      });
+    }
+    return committed;
   }
 
   // Part 1 baseline transactional period resolution (honors PJ, visibility isolation, Aitusa +2, Undo)

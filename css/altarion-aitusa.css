@@ -12970,6 +12970,12 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   background: rgba(148, 163, 184, 0.2);
 }
 
+.coria-exp-mini-badge.is-exhaustion {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.24);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
 .coria-exp-open-slot {
   font-size: 0.76rem;
   font-style: italic;
@@ -13348,6 +13354,142 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 
 .coria-exp-result-row.is-secret {
   border-left: 2px solid rgba(234, 179, 8, 0.65);
+}
+
+.coria-exp-outcome-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.38rem;
+  border-radius: 4px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  flex: 0 0 auto;
+}
+
+.coria-exp-outcome-pill.is-success {
+  color: #d1fae5;
+  background: rgba(16, 185, 129, 0.24);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+}
+
+.coria-exp-outcome-pill.is-failure {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.24);
+  border: 1px solid rgba(248, 113, 113, 0.48);
+}
+
+.coria-exp-outcome-pill.is-exempt {
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+
+.coria-exp-res-secret-tag {
+  color: #fde68a;
+  font-size: 0.7rem;
+}
+
+.coria-exp-callouts,
+.coria-exp-public-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+}
+
+.coria-exp-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.42rem;
+  padding: 0.34rem 0.52rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.coria-exp-callout i {
+  margin-top: 0.14rem;
+  flex: 0 0 auto;
+}
+
+.coria-exp-callout.is-success {
+  color: #d1fae5;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+}
+
+.coria-exp-callout.is-warn {
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+}
+
+.coria-exp-callout.is-danger {
+  color: #fee2e2;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+}
+
+.coria-exp-callout.is-arcane {
+  color: #e9d5ff;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+}
+
+.coria-exp-sub-line {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.coria-exp-sub-line i {
+  color: #eab308;
+  margin-right: 0.25rem;
+}
+
+.coria-exp-plague-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding: 0.38rem 0.52rem;
+  border-radius: 6px;
+  background: rgba(88, 28, 135, 0.16);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+}
+
+.coria-exp-plague-title {
+  font-size: 0.76rem;
+  color: #e9d5ff;
+}
+
+.coria-exp-plague-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.coria-exp-plague-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: #e2e8f0;
+}
+
+.coria-exp-chat-card ul {
+  margin: 0.35rem 0;
+  padding-left: 1.15rem;
+}
+
+.coria-exp-chat-alert {
+  margin: 0.3rem 0 0;
+  font-weight: 700;
 }
 
 .coria-exp-res-actor {

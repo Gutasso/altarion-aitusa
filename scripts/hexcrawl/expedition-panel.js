@@ -253,10 +253,16 @@ export function renderExpeditionPanelHtml({
               const bonusDisplay = occupant
                 ? (() => {
                     const base = getParticipantRoleBonus(occupant, role.id);
-                    const total = base + (hasAitusa ? AITUSA_SUPPORT_BONUS : 0);
+                    const exh = Number(occupant.exhaustion || 0);
+                    const total = base - exh + (hasAitusa ? AITUSA_SUPPORT_BONUS : 0);
                     return formatSigned(total);
                   })()
                 : "";
+
+              const exhBadgeHtml =
+                occupant && occupant.exhaustion > 0
+                  ? `<span class="coria-exp-mini-badge is-exhaustion" title="Penalidade de Exaustão (${occupant.exhaustion}) aplicada a testes de perícia e resistência">Exaustão −${occupant.exhaustion}</span>`
+                  : "";
 
               // Badges specific to the occupant in this role
               const occupantBadges = occupant
@@ -382,6 +388,7 @@ export function renderExpeditionPanelHtml({
                            <div class="coria-exp-occ-info">
                              <strong>${escapeHtml(occupant.shortName)}</strong>
                              <span class="coria-exp-bonus-tag" title="Modificador estimado na função">${escapeHtml(bonusDisplay)}</span>
+                             ${exhBadgeHtml}
                              ${occupantBadges}
                            </div>`
                         : `<span class="coria-exp-open-slot">Vaga aberta</span>`
@@ -676,6 +683,19 @@ export function renderExpeditionPanelHtml({
           ? displayResult.gmSummary || displayResult.publicSummary || ""
           : displayResult.publicSummary || "";
 
+        const outcomeBadgeHtml = outcome => {
+          if (outcome === "success") {
+            return `<span class="coria-exp-outcome-pill is-success">Sucesso</span>`;
+          }
+          if (outcome === "failure") {
+            return `<span class="coria-exp-outcome-pill is-failure">Falha</span>`;
+          }
+          if (outcome === "exempt") {
+            return `<span class="coria-exp-outcome-pill is-exempt">Dispensado</span>`;
+          }
+          return "";
+        };
+
         const roleRowsHtml = (displayResult.roleResults || [])
           .map(r => {
             if (!isGM && r.visibility === ROLE_VISIBILITY.GM) {
@@ -690,23 +710,131 @@ export function renderExpeditionPanelHtml({
             const text = isGM
               ? r.gmSummary || r.publicSummary || r.summary || ""
               : r.summary || r.publicSummary || "";
+            const gmSecretTag =
+              isGM && r.visibility === ROLE_VISIBILITY.GM
+                ? `<span class="coria-exp-res-secret-tag" title="Oculto para jogadores"><i class="fa-solid fa-lock"></i></span>`
+                : "";
             return `
               <li class="coria-exp-result-row ${r.visibility === ROLE_VISIBILITY.GM ? "is-secret" : ""}">
+                ${outcomeBadgeHtml(r.outcome)}
                 <strong>${escapeHtml(r.label)}</strong>
+                ${gmSecretTag}
                 <span class="coria-exp-res-text">${escapeHtml(text)}</span>
               </li>
             `;
           })
           .join("");
 
+        // GM-ONLY expanded callouts (STRICTLY NEVER emitted when !isGM!)
+        let gmExtrasHtml = "";
+        if (isGM && displayResult.gmExtras && typeof displayResult.gmExtras === "object") {
+          const gex = displayResult.gmExtras;
+          const blocks = [];
+
+          if (gex.deviation) {
+            blocks.push(`
+              <div class="coria-exp-callout is-danger">
+                <i class="fa-solid fa-compass-drafting"></i>
+                <span><strong>Desvio Secreto (1d6 = ${gex.deviation.roll} — ${escapeHtml(gex.deviation.label)}):</strong> ${escapeHtml(gex.deviation.description)}</span>
+              </div>
+            `);
+          }
+
+          if (gex.campOutcome) {
+            const tone =
+              gex.campOutcome.id === "safe_night"
+                ? "is-success"
+                : gex.campOutcome.id === "detected_encounter"
+                  ? "is-warn"
+                  : "is-danger";
+            blocks.push(`
+              <div class="coria-exp-callout ${tone}">
+                <i class="fa-solid fa-campground"></i>
+                <span><strong>${escapeHtml(gex.campOutcome.label)}:</strong> ${escapeHtml(gex.campOutcome.summary)}</span>
+              </div>
+            `);
+          }
+
+          if (gex.wildMagicSummary && gex.highestLeyLevel > 0) {
+            blocks.push(`
+              <div class="coria-exp-callout is-arcane">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span><strong>Magia Selvagem (Ley ${gex.highestLeyLevel}):</strong> ${escapeHtml(gex.wildMagicSummary.before.wildMagicRange)} → <strong>${escapeHtml(gex.wildMagicSummary.after.wildMagicRange)}</strong>${gex.wildMagicSummary.calmed ? " (Acalmada −2 níveis)" : ""}</span>
+              </div>
+            `);
+          }
+
+          for (const alert of gex.gmAlerts || []) {
+            blocks.push(`
+              <div class="coria-exp-callout is-warn">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span>${escapeHtml(alert)}</span>
+              </div>
+            `);
+          }
+
+          if (blocks.length > 0) {
+            gmExtrasHtml = `<div class="coria-exp-callouts" data-role="gmExpandedReport">${blocks.join("")}</div>`;
+          }
+        }
+
+        // Public extras (safe for all clients: supplies, public alerts, daily Arcane Plague table)
+        const pex = displayResult.publicExtras || null;
+        let publicExtrasHtml = "";
+        if (pex) {
+          const parts = [];
+          if (pex.supplyLine) {
+            parts.push(`<p class="coria-exp-sub-line"><i class="fa-solid fa-basket-shopping"></i> ${escapeHtml(pex.supplyLine)}</p>`);
+          }
+          if (!isGM && Array.isArray(pex.alerts) && pex.alerts.length > 0) {
+            for (const a of pex.alerts) {
+              parts.push(`
+                <div class="coria-exp-callout is-warn">
+                  <i class="fa-solid fa-circle-info"></i>
+                  <span>${escapeHtml(a)}</span>
+                </div>
+              `);
+            }
+          }
+          if (Array.isArray(pex.plagueRows) && pex.plagueRows.length > 0) {
+            const rowsHtml = pex.plagueRows
+              .map(row => {
+                const badge = row.exempt
+                  ? `<span class="coria-exp-outcome-pill is-exempt">Imune</span>`
+                  : row.success
+                    ? `<span class="coria-exp-outcome-pill is-success">Resistiu</span>`
+                    : `<span class="coria-exp-outcome-pill is-failure">+1 EC</span>`;
+                return `
+                  <li class="coria-exp-plague-row">
+                    ${badge}
+                    <strong>${escapeHtml(row.actorName)}</strong>
+                    <span>${escapeHtml(row.note)}</span>
+                  </li>
+                `;
+              })
+              .join("");
+            parts.push(`
+              <div class="coria-exp-plague-box">
+                <strong class="coria-exp-plague-title"><i class="fa-solid fa-biohazard"></i> Teste Diário da Praga Arcana</strong>
+                <ul class="coria-exp-plague-list">${rowsHtml}</ul>
+              </div>
+            `);
+          }
+          if (parts.length > 0) {
+            publicExtrasHtml = `<div class="coria-exp-public-extras">${parts.join("")}</div>`;
+          }
+        }
+
         return `
           <div class="coria-exp-result-box" data-role="lastResultBox">
             <div class="coria-exp-result-head">
               <strong><i class="fa-solid fa-scroll"></i> Última Resolução — Dia ${displayResult.day} · ${escapeHtml(resPeriod)} · ${escapeHtml(displayResult.actionLabel || "")}</strong>
-              <span class="coria-hex-optional">${escapeHtml(formatShortTimePt(displayResult.timestamp))}</span>
+              <span class="coria-hex-optional">${isGM ? "Relatório do Mestre" : "Relatório Público"} · ${escapeHtml(formatShortTimePt(displayResult.timestamp))}</span>
             </div>
             <p class="coria-exp-result-summary">${escapeHtml(summaryText)}</p>
             ${roleRowsHtml ? `<ul class="coria-exp-result-list">${roleRowsHtml}</ul>` : ""}
+            ${gmExtrasHtml}
+            ${publicExtrasHtml}
           </div>
         `;
       })()

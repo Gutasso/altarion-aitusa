@@ -29,6 +29,173 @@ export const MAX_EXPEDITION_HISTORY = 25;
 
 export const SECRET_ROLL_NOTICE_PT = "Rolagem enviada ao Mestre";
 
+export const SCOUT_BASE_DC = 12;
+export const MARCH_ROLE_PENALTY = -3;
+export const MARCH_PASSIVE_PERCEPTION_PENALTY = -5;
+export const MARCH_FORCED_CON_DC = 12;
+export const NIGHT_SCOUT_PENALTY = -4;
+export const NIGHT_OR_SEVERE_MAP_PENALTY = -2;
+export const NO_CARTOGRAPHER_TOOLS_PENALTY = -2;
+export const YELLOW_HEX_MAP_BONUS = 2;
+export const BURNED_FOOD_PENALTY = -4;
+export const HEAVY_ARMOR_CAMO_PENALTY = -2;
+export const FIRE_LIGHT_CAMO_PENALTY = -2;
+export const AITUSA_UNSHELTERED_CAMO_PENALTY = -2;
+export const AUTUMN_CAMO_PENALTY = -1;
+export const NO_DARKVISION_NO_LIGHT_PATROL_PENALTY = -4;
+export const VIGIL_SPELL_SLOT_BONUS = 3;
+
+export const SCOUT_DEVIATION_TABLE = Object.freeze({
+  1: Object.freeze({ roll: 1, code: "left", label: "Esquerda", description: "Desvio de 1 hex para a esquerda da rota pretendida." }),
+  2: Object.freeze({ roll: 2, code: "left", label: "Esquerda", description: "Desvio de 1 hex para a esquerda da rota pretendida." }),
+  3: Object.freeze({ roll: 3, code: "right", label: "Direita", description: "Desvio de 1 hex para a direita da rota pretendida." }),
+  4: Object.freeze({ roll: 4, code: "right", label: "Direita", description: "Desvio de 1 hex para a direita da rota pretendida." }),
+  5: Object.freeze({ roll: 5, code: "circles", label: "Círculos", description: "Grupo andou em círculos (retornou/permaneceu no ponto de partida perdendo tempo e PJ)." }),
+  6: Object.freeze({ roll: 6, code: "circles", label: "Círculos", description: "Grupo andou em círculos (retornou/permaneceu no ponto de partida perdendo tempo e PJ)." })
+});
+
+export const CAMP_OUTCOMES = Object.freeze({
+  SAFE_NIGHT: "safe_night",
+  DETECTED_ENCOUNTER: "detected_encounter",
+  AMBUSH_SURPRISE: "ambush_surprise"
+});
+
+export const CAMP_OUTCOME_META = Object.freeze({
+  [CAMP_OUTCOMES.SAFE_NIGHT]: Object.freeze({
+    id: CAMP_OUTCOMES.SAFE_NIGHT,
+    label: "Noite Segura",
+    longRestPreserved: true,
+    exhaustionPenalty: 0,
+    summary: "Camuflagem bem-sucedida: nenhuma emboscada, Descanso Longo preservado."
+  }),
+  [CAMP_OUTCOMES.DETECTED_ENCOUNTER]: Object.freeze({
+    id: CAMP_OUTCOMES.DETECTED_ENCOUNTER,
+    label: "Encontro Detectado (Sem Surpresa)",
+    longRestPreserved: true,
+    exhaustionPenalty: 0,
+    summary: "Camuflagem falhou, mas a Patrulha percebeu a ameaça a tempo! Sem Surpresa — Descanso Longo preservado após repelir o encontro."
+  }),
+  [CAMP_OUTCOMES.AMBUSH_SURPRISE]: Object.freeze({
+    id: CAMP_OUTCOMES.AMBUSH_SURPRISE,
+    label: "Emboscada com Surpresa!",
+    longRestPreserved: false,
+    exhaustionPenalty: 1,
+    summary: "Camuflagem e Patrulha falharam: Emboscada com Surpresa! Descanso Longo cancelado e +1 ponto de Exaustão aplicado ao grupo."
+  })
+});
+
+/**
+ * Canonical Eldalore biome DCs for Cartographer (Escrever Mapa), Camouflage, Hunt, Gather & Thorough Explore.
+ */
+export const BIOME_RULE_DCS = Object.freeze({
+  "bosques-de-verao": Object.freeze({
+    category: "aberto",
+    cartographerDc: 12,
+    camouflageDc: 12,
+    huntDc: 12,
+    gatherDc: 11,
+    exploreDc: 12,
+    foodMod: 0,
+    camoBiomeMod: 0
+  }),
+  "clareiras-da-primavera": Object.freeze({
+    category: "aberto",
+    cartographerDc: 12,
+    camouflageDc: 12,
+    huntDc: 12,
+    gatherDc: 11,
+    exploreDc: 12,
+    foodMod: 0,
+    camoBiomeMod: 0
+  }),
+  "trilha-feerica": Object.freeze({
+    category: "aberto",
+    cartographerDc: 12,
+    camouflageDc: 12,
+    huntDc: 12,
+    gatherDc: 11,
+    exploreDc: 12,
+    foodMod: 0,
+    camoBiomeMod: 0
+  }),
+  "matas-de-outono": Object.freeze({
+    category: "denso",
+    cartographerDc: 14,
+    camouflageDc: 14,
+    huntDc: 12,
+    gatherDc: 13,
+    exploreDc: 14,
+    foodMod: 0,
+    camoBiomeMod: AUTUMN_CAMO_PENALTY
+  }),
+  "bosques-gelados": Object.freeze({
+    category: "denso",
+    cartographerDc: 14,
+    camouflageDc: 14,
+    huntDc: 14,
+    gatherDc: 15,
+    exploreDc: 14,
+    foodMod: 0,
+    camoBiomeMod: 0
+  }),
+  "terras-queimadas": Object.freeze({
+    category: "denso",
+    cartographerDc: 14,
+    camouflageDc: 14,
+    huntDc: 16,
+    gatherDc: 17,
+    exploreDc: 14,
+    foodMod: BURNED_FOOD_PENALTY,
+    camoBiomeMod: 0
+  }),
+  "charco-feerico": Object.freeze({
+    category: "extremo",
+    cartographerDc: 16,
+    camouflageDc: 14,
+    huntDc: 14,
+    gatherDc: 13,
+    exploreDc: 16,
+    foodMod: 0,
+    camoBiomeMod: 0
+  }),
+  "coracao-das-raizes": Object.freeze({
+    category: "extremo",
+    cartographerDc: 16,
+    camouflageDc: 16,
+    huntDc: 16,
+    gatherDc: 15,
+    exploreDc: 16,
+    foodMod: 0,
+    camoBiomeMod: 0
+  }),
+  personalizado: Object.freeze({
+    category: "denso",
+    cartographerDc: 14,
+    camouflageDc: 14,
+    huntDc: 14,
+    gatherDc: 13,
+    exploreDc: 14,
+    foodMod: 0,
+    camoBiomeMod: 0
+  })
+});
+
+export function getBiomeRuleDcs(biomeId, { danger = "normal" } = {}) {
+  const key = String(biomeId || "personalizado").trim().toLowerCase();
+  const base = BIOME_RULE_DCS[key] || BIOME_RULE_DCS.personalizado;
+  const camouflageDc = String(danger || "").toLowerCase() === "extreme" ? Math.max(16, base.camouflageDc) : base.camouflageDc;
+  return {
+    ...base,
+    camouflageDc,
+    forageMoveDc: base.gatherDc + 2
+  };
+}
+
+export function getScoutDeviationInfo(d6Roll) {
+  const clamped = Math.max(1, Math.min(6, Math.round(Number(d6Roll) || 1)));
+  return SCOUT_DEVIATION_TABLE[clamped];
+}
+
 export const EXPEDITION_PERIODS = Object.freeze({
   MORNING: "morning",
   AFTERNOON: "afternoon",
@@ -605,6 +772,10 @@ export function createDefaultExpeditionGmState(sceneId = "") {
     pjBaseMax: DAILY_PJ_POOL,
     pjSpent: 0,
     nightTravelBonus: 0,
+    marchedPjToday: 0,
+    daysWithoutFood: 0,
+    morningPenalty: 0,
+    hostileExtraPjAppliedDay: 0,
     action: EXPEDITION_ACTION_IDS.TRAVEL,
     roles: {},
     aitusaSupport: null,
@@ -647,6 +818,26 @@ export function sanitizeExpeditionGmState(raw = {}, sceneId = "") {
   const pjSpentRaw = Number(raw?.pjSpent);
   const pjSpent = Number.isFinite(pjSpentRaw)
     ? Math.max(0, Math.min(maxPj, Math.round(pjSpentRaw * 2) / 2))
+    : 0;
+
+  const marchedPjRaw = Number(raw?.marchedPjToday);
+  const marchedPjToday = Number.isFinite(marchedPjRaw)
+    ? Math.max(0, Math.min(30, Math.round(marchedPjRaw * 2) / 2))
+    : 0;
+
+  const daysWithoutFoodRaw = Number(raw?.daysWithoutFood);
+  const daysWithoutFood = Number.isFinite(daysWithoutFoodRaw)
+    ? Math.max(0, Math.min(30, Math.round(daysWithoutFoodRaw)))
+    : 0;
+
+  const morningPenaltyRaw = Number(raw?.morningPenalty);
+  const morningPenalty = Number.isFinite(morningPenaltyRaw)
+    ? Math.max(-5, Math.min(0, Math.round(morningPenaltyRaw)))
+    : 0;
+
+  const hostileExtraPjRaw = Number(raw?.hostileExtraPjAppliedDay);
+  const hostileExtraPjAppliedDay = Number.isFinite(hostileExtraPjRaw)
+    ? Math.max(0, Math.min(9999, Math.round(hostileExtraPjRaw)))
     : 0;
 
   const rawAction = String(raw?.action || defaults.action).trim().toLowerCase();
@@ -705,6 +896,10 @@ export function sanitizeExpeditionGmState(raw = {}, sceneId = "") {
     pjBaseMax,
     pjSpent,
     nightTravelBonus,
+    marchedPjToday,
+    daysWithoutFood,
+    morningPenalty,
+    hostileExtraPjAppliedDay,
     action,
     roles: cleanRoles,
     aitusaSupport,
@@ -753,6 +948,14 @@ export function sanitizeResolutionResultForPlayers(rawResult) {
       aitusaAssisted: Boolean(item?.aitusaAssisted),
       summary: String(item?.publicSummary ?? item?.summary ?? "").slice(0, 500),
       outcome: item?.outcome ? String(item.outcome) : null,
+      d20:
+        item?.d20 !== null && item?.d20 !== undefined && item?.d20 !== "" && Number.isFinite(Number(item.d20))
+          ? Number(item.d20)
+          : null,
+      totalMod:
+        item?.totalMod !== null && item?.totalMod !== undefined && item?.totalMod !== "" && Number.isFinite(Number(item.totalMod))
+          ? Number(item.totalMod)
+          : null,
       rollTotal:
         item?.rollTotal !== null && item?.rollTotal !== undefined && item?.rollTotal !== "" && Number.isFinite(Number(item.rollTotal))
           ? Number(item.rollTotal)
@@ -760,9 +963,38 @@ export function sanitizeResolutionResultForPlayers(rawResult) {
       dc:
         item?.dc !== null && item?.dc !== undefined && item?.dc !== "" && Number.isFinite(Number(item.dc))
           ? Number(item.dc)
+          : null,
+      margin:
+        item?.margin !== null && item?.margin !== undefined && item?.margin !== "" && Number.isFinite(Number(item.margin))
+          ? Number(item.margin)
           : null
     };
   });
+
+  // Strict allowlist for public extras (never copies gmExtras, secret coords, Ley levels, affinity, or deviationD6!)
+  let publicExtras = null;
+  if (rawResult.publicExtras && typeof rawResult.publicExtras === "object") {
+    const pe = rawResult.publicExtras;
+    publicExtras = {
+      alerts: Array.isArray(pe.alerts) ? pe.alerts.slice(0, 12).map(a => String(a || "").slice(0, 300)) : [],
+      supplyLine: pe.supplyLine ? String(pe.supplyLine).slice(0, 300) : "",
+      plagueRows: Array.isArray(pe.plagueRows)
+        ? pe.plagueRows.slice(0, 12).map(row => ({
+            actorId: String(row?.actorId || ""),
+            actorName: String(row?.actorName || ""),
+            role: String(row?.role || ""),
+            exempt: Boolean(row?.exempt),
+            success: row?.success === null || row?.success === undefined ? null : Boolean(row.success),
+            rollTotal: Number.isFinite(Number(row?.rollTotal)) ? Number(row.rollTotal) : null,
+            dc: Number.isFinite(Number(row?.dc)) ? Number(row.dc) : null,
+            prevEc: Number.isFinite(Number(row?.prevEc)) ? Number(row.prevEc) : 0,
+            nextEc: Number.isFinite(Number(row?.nextEc)) ? Number(row.nextEc) : 0,
+            note: String(row?.note || "").slice(0, 260)
+          }))
+        : [],
+      longRestLabel: pe.longRestLabel ? String(pe.longRestLabel).slice(0, 220) : ""
+    };
+  }
 
   return {
     id: String(rawResult.id || ""),
@@ -773,7 +1005,8 @@ export function sanitizeResolutionResultForPlayers(rawResult) {
     actionLabel: String(rawResult.actionLabel || EXPEDITION_ACTIONS_BY_ID[rawResult.action]?.label || ""),
     pjDelta: Number.isFinite(Number(rawResult.pjDelta)) ? Number(rawResult.pjDelta) : 0,
     publicSummary: String(rawResult.publicSummary || "").slice(0, 800),
-    roleResults: publicRoleResults
+    roleResults: publicRoleResults,
+    ...(publicExtras ? { publicExtras } : {})
   };
 }
 
@@ -908,6 +1141,7 @@ export function computeRouteMetricsForGm({
       name: gmHex?.name || "",
       biomeId: biome.id,
       biomeLabel: biome.label,
+      danger: String(gmHex?.danger || "normal").trim().toLowerCase(),
       status: pubState.status || HEX_STATUS.UNEXPLORED,
       thoroughlyExplored: Boolean(pubState.thoroughlyExplored),
       basePj,
@@ -917,6 +1151,14 @@ export function computeRouteMetricsForGm({
       leyName: leyInfo.name
     };
   });
+
+  const ruleDcsByHex = hexDetails.map(h => getBiomeRuleDcs(h.biomeId, { danger: h.danger }));
+  const worstCartographerDc = Math.max(...ruleDcsByHex.map(d => d.cartographerDc));
+  const worstCamouflageDc = Math.max(...ruleDcsByHex.map(d => d.camouflageDc));
+  const worstHuntDc = Math.max(...ruleDcsByHex.map(d => d.huntDc));
+  const worstGatherDc = Math.max(...ruleDcsByHex.map(d => d.gatherDc));
+  const worstExploreDc = Math.max(...ruleDcsByHex.map(d => d.exploreDc));
+  const worstFoodBiomeMod = Math.min(...ruleDcsByHex.map(d => d.foodMod));
 
   const totalBasePj = hexDetails.reduce((sum, h) => sum + h.basePj, 0);
   let effectiveActionPj = totalBasePj;
@@ -943,7 +1185,16 @@ export function computeRouteMetricsForGm({
     worstScoutMod,
     highestLeyLevel,
     allCataloged,
+    worstCartographerDc,
+    worstCamouflageDc,
+    worstHuntDc,
+    worstGatherDc,
+    worstForageMoveDc: worstGatherDc + 2,
+    worstExploreDc,
+    worstFoodBiomeMod,
     hasAutumnBiome: hexDetails.some(h => h.biomeId === "matas-de-outono"),
-    hasBurnedBiome: hexDetails.some(h => h.biomeId === "terras-queimadas")
+    hasBurnedBiome: hexDetails.some(h => h.biomeId === "terras-queimadas"),
+    hasWinterBiome: hexDetails.some(h => h.biomeId === "bosques-gelados"),
+    hasSummerBiome: hexDetails.some(h => h.biomeId === "bosques-de-verao")
   };
 }

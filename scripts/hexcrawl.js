@@ -104,6 +104,11 @@ import {
   resolveExpeditionPeriod,
   undoLastResolution
 } from "./hexcrawl/expedition-state.js";
+import {
+  buildExpeditionChatCardsHtml,
+  emitExpeditionChatReports,
+  runEldaloreResolutionEngine
+} from "./hexcrawl/expedition-engine.js";
 
 const CLICK_DRAG_THRESHOLD_PX = 8;
 
@@ -416,6 +421,9 @@ export class CoriaHexcrawl {
   static ExpeditionSocket = CoriaExpeditionSocket;
   static renderExpeditionPanelHtml = renderExpeditionPanelHtml;
   static registerExpeditionResolutionEngine = registerExpeditionResolutionEngine;
+  static runEldaloreResolutionEngine = runEldaloreResolutionEngine;
+  static buildExpeditionChatCardsHtml = buildExpeditionChatCardsHtml;
+  static emitExpeditionChatReports = emitExpeditionChatReports;
   static getExpeditionGmState = getExpeditionGmState;
   static getExpeditionPublicState = getExpeditionPublicState;
   static commitExpeditionTransaction = commitResolutionTransaction;
@@ -468,6 +476,11 @@ export class CoriaHexcrawl {
     if (!this._sheetOpener) {
       this.registerHexSheetOpener(ctx => CoriaHexcrawlSheetManager.open(ctx));
     }
+
+    // Register Part 2 full Eldalore auto-resolution engine + separated Public/GM chat reports
+    this.registerExpeditionResolutionEngine(runEldaloreResolutionEngine, {
+      chatReporter: emitExpeditionChatReports
+    });
 
     this._registerSettingsMenu();
     this._registerHooks();
