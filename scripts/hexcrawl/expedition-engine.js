@@ -1138,12 +1138,7 @@ async function resolveCampAction({
     for (const p of roster.participants) {
       actorMutations.push({ actorId: p.id, exhaustionDelta: 1 });
     }
-    gmAlerts.push(
-      `EMBOSCADA COM SURPRESA (${failedPatrolLabels.join(" e ")})! Descanso Longo cancelado e +1 Exaustão aplicada a todo o grupo.`
-    );
     publicAlerts.push("Emboscada com Surpresa durante a noite! Descanso Longo interrompido e +1 Exaustão aplicada ao grupo.");
-  } else if (campOutcomeId === CAMP_OUTCOMES.DETECTED_ENCOUNTER) {
-    gmAlerts.push("Encontro detectado pela Patrulha (sem Surpresa): após repelir a ameaça, o grupo preserva o Descanso Longo.");
   }
 
   // --- 3A. PROCURAR ALIMENTOS: CAÇAR ---
@@ -1664,7 +1659,10 @@ async function resolveCampAction({
       highestLeyLevel: route.highestLeyLevel,
       campOutcome: {
         id: campOutcomeId,
-        label: campOutcomeMeta.label,
+        label:
+          campOutcomeId === CAMP_OUTCOMES.AMBUSH_SURPRISE && failedPatrolLabels.length > 0
+            ? `${campOutcomeMeta.label} (${failedPatrolLabels.join(" e ")})`
+            : campOutcomeMeta.label,
         summary: campOutcomeMeta.summary,
         camoSuccess,
         patrolOutcomes,
