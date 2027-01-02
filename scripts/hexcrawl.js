@@ -68,6 +68,26 @@ import {
 } from "./hexcrawl/hexcrawl-storage.js";
 import { CoriaHexcrawlSocket } from "./hexcrawl/hexcrawl-socket.js";
 import { computeHexRenderDescriptors, CoriaHexcrawlOverlay } from "./hexcrawl/hexcrawl-overlay.js";
+import {
+  applyHexcrawlBatchImport,
+  buildExportBatchPayload,
+  CoriaHexcrawlBatchManager,
+  exportSceneHexcrawlBatch,
+  listPopulatedSceneHexes,
+  parseHexcrawlBatchJson,
+  renderBatchDialogHtml
+} from "./hexcrawl/hexcrawl-batch.js";
+import {
+  applyBiomePresetToFormValues,
+  CoriaHexcrawlSheetManager,
+  enrichGmNotesHtml,
+  formatEditTimestampPt,
+  formatLastEditMeta,
+  formatPlayerStatusBadge,
+  renderGmHexSheetHtml,
+  renderLeyReferenceCardHtml,
+  renderPlayerHexNotebookHtml
+} from "./hexcrawl/hexcrawl-sheet.js";
 
 const CLICK_DRAG_THRESHOLD_PX = 8;
 
@@ -127,7 +147,8 @@ export function buildHexcrawlSceneControl({
   onControlToggle = () => {},
   onInspectActivate = () => {},
   onViewModeChange = () => {},
-  onCoordsToggle = () => {}
+  onCoordsToggle = () => {},
+  onOpenBatch = () => {}
 } = {}) {
   if (!isHexcrawlEnabled(scene)) return null;
 
@@ -188,6 +209,14 @@ export function buildHexcrawlSceneControl({
       toggle: true,
       active: currentCoords,
       onChange: (_event, active) => onCoordsToggle(Boolean(active))
+    };
+    tools.batchAtlas = {
+      name: "batchAtlas",
+      title: "Atlas Hexcrawl: Navegar & Importar/Exportar (JSON)",
+      icon: "fa-solid fa-file-import",
+      order: 5,
+      button: true,
+      onChange: () => onOpenBatch()
     };
   }
 
@@ -341,14 +370,65 @@ export class CoriaHexcrawl {
   static renderNotebookMirrorHtml = renderNotebookMirrorHtml;
   static computeHexRenderDescriptors = computeHexRenderDescriptors;
 
+  // Part 2 UI & Batch Import/Export helpers
+  static parseBatchJson = parseHexcrawlBatchJson;
+  static buildExportBatchPayload = buildExportBatchPayload;
+  static exportBatch = exportSceneHexcrawlBatch;
+  static importBatch = applyHexcrawlBatchImport;
+  static listPopulatedHexes = listPopulatedSceneHexes;
+  static renderBatchDialogHtml = renderBatchDialogHtml;
+  static applyBiomePresetToFormValues = applyBiomePresetToFormValues;
+  static formatPlayerStatusBadge = formatPlayerStatusBadge;
+  static formatEditTimestampPt = formatEditTimestampPt;
+  static formatLastEditMeta = formatLastEditMeta;
+  static enrichGmNotesHtml = enrichGmNotesHtml;
+  static renderLeyReferenceCardHtml = renderLeyReferenceCardHtml;
+  static renderGmHexSheetHtml = renderGmHexSheetHtml;
+  static renderPlayerHexNotebookHtml = renderPlayerHexNotebookHtml;
+  static SheetManager = CoriaHexcrawlSheetManager;
+  static BatchManager = CoriaHexcrawlBatchManager;
+
   static savePlayerNotebookEntry(scene, coord, data, opts = {}) {
     return CoriaHexcrawlSocket.savePlayerNotebookEntry(scene, coord, data, opts);
+  }
+
+  static openBatchDialog(options = {}) {
+    return CoriaHexcrawlBatchManager.open(options);
+  }
+
+  static async closeDialogs() {
+    await CoriaHexcrawlSheetManager.close();
+    await CoriaHexcrawlBatchManager.close();
+  }
+
+  static panToHex(coord, { scene = null, duration = 300 } = {}) {
+    const c = globalThis.canvas;
+    const targetScene = scene || c?.scene || null;
+    if (!c?.ready || !targetScene || !isHexcrawlEnabled(targetScene)) return false;
+    const origin = this._overlay.getSceneOrigin(targetScene, c.grid, c.dimensions);
+    const hex = resolveHexByCoord(coord, {
+      grid: c.grid,
+      dimensions: c.dimensions,
+      scene: targetScene,
+      origin
+    });
+    if (!hex?.center) return false;
+    if (typeof c.animatePan === "function") {
+      c.animatePan({ x: hex.center.x, y: hex.center.y, duration });
+      return true;
+    }
+    return false;
   }
 
   static init() {
     if (this._initialized) return;
     this._initialized = true;
     globalThis.CoriaHexcrawl = this;
+
+    // Register Part 2 interactive Hex Sheet opener (GM 2-tab sheet vs. Player-only notebook)
+    if (!this._sheetOpener) {
+      this.registerHexSheetOpener(ctx => CoriaHexcrawlSheetManager.open(ctx));
+    }
 
     this._registerHooks();
     console.log("[Altarion & Aitusa] CoriaHexcrawl engine initialized.");
@@ -363,6 +443,8 @@ export class CoriaHexcrawl {
     this._lastEnabledSceneId = null;
     this._overlay = new CoriaHexcrawlOverlay();
     CoriaHexcrawlSocket.resetForTests();
+    CoriaHexcrawlSheetManager.resetForTests();
+    CoriaHexcrawlBatchManager.resetForTests();
   }
 
   /* -------------------------------------------- */
@@ -683,7 +765,8 @@ export class CoriaHexcrawl {
           onControlToggle: active => this.setToolActive(active),
           onInspectActivate: () => this.setToolActive(true),
           onViewModeChange: mode => this.setGmViewMode(mode),
-          onCoordsToggle: active => this.setShowCoordinates(active)
+          onCoordsToggle: active => this.setShowCoordinates(active),
+          onOpenBatch: () => this.openBatchDialog({ scene: globalThis.canvas?.scene, initialTab: "atlas" })
         });
         if (ctrl) {
           controls.hexcrawl = ctrl;
@@ -721,6 +804,7 @@ export class CoriaHexcrawl {
         this._overlay.teardown();
         this._toolActive = false;
         this._lastEnabledSceneId = null;
+        this.closeDialogs();
       } catch (err) {
         console.warn("[CoriaHexcrawl] Error on canvasTearDown:", err);
       }
@@ -749,6 +833,7 @@ export class CoriaHexcrawl {
             this._toolActive = false;
             this._unbindCanvasListeners();
             this._overlay.teardown();
+            this.closeDialogs();
             this._refreshSceneControlsUi({ reset: true, switchToTokensIfDisabled: true });
           } else {
             this._overlay.invalidateOrigin();

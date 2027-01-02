@@ -11334,7 +11334,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   }
 }
 /* ==========================================================================
-   Coria Hexcrawl — SceneConfig Opt-In & Future Hex Sheet Styles
+   Coria Hexcrawl — SceneConfig Opt-In, Hex Sheet (GM & Player) & Batch Atlas
    ========================================================================== */
 
 .coria-hexcrawl-scene-config {
@@ -11372,4 +11372,1012 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
   margin: 0.35rem 0 0;
   font-size: 0.78rem;
   line-height: 1.35;
+}
+
+/* --------------------------------------------------------------------------
+   Shared ApplicationV2 Window Shell (GM Sheet, Player Notebook, Batch Atlas)
+   -------------------------------------------------------------------------- */
+
+.application.coria-hexcrawl-app {
+  --hex-bg: #11161b;
+  --hex-surface: #182027;
+  --hex-surface-alt: #1f2933;
+  --hex-border: rgba(206, 174, 108, 0.28);
+  --hex-border-soft: rgba(148, 163, 184, 0.2);
+  --hex-text: #edf2f7;
+  --hex-muted: #94a3b8;
+  --hex-gold: #eab308;
+  --hex-gold-soft: rgba(234, 179, 8, 0.16);
+  --hex-emerald: #10b981;
+  --hex-emerald-soft: rgba(16, 185, 129, 0.16);
+  --hex-amber: #f59e0b;
+  --hex-amber-soft: rgba(245, 158, 11, 0.16);
+  --hex-danger: #ef4444;
+  color: var(--hex-text);
+  background: var(--hex-bg);
+  border: 1px solid var(--hex-border);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68);
+}
+
+.application.coria-hexcrawl-app .window-header {
+  background: linear-gradient(180deg, #1b242c 0%, #13191f 100%);
+  border-bottom: 1px solid var(--hex-border);
+  color: #f8fafc;
+}
+
+.application.coria-hexcrawl-app .window-content {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--hex-bg);
+  color: var(--hex-text);
+}
+
+.coria-hex-gm-root,
+.coria-hex-player-root,
+.coria-hexcrawl-batch-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-family: "Signika", system-ui, -apple-system, sans-serif;
+}
+
+/* --------------------------------------------------------------------------
+   Coordinate Hero, Quick Navigation & 2-Tab Header
+   -------------------------------------------------------------------------- */
+
+.coria-hex-gm-topbar,
+.coria-hex-batch-header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.9rem 0;
+  background: linear-gradient(180deg, rgba(24, 34, 42, 0.96) 0%, rgba(17, 22, 27, 0.96) 100%);
+  border-bottom: 1px solid var(--hex-border);
+}
+
+.coria-hex-gm-coord-nav,
+.coria-hex-batch-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.coria-hex-batch-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.coria-hex-batch-title i {
+  color: var(--hex-gold);
+}
+
+.coria-hex-batch-counts {
+  margin-left: auto;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #fde68a;
+  background: var(--hex-gold-soft);
+  border: 1px solid rgba(234, 179, 8, 0.35);
+}
+
+.coria-hex-coord-hero {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.85rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 6px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fef08a;
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.22), rgba(16, 185, 129, 0.16));
+  border: 1px solid rgba(234, 179, 8, 0.48);
+}
+
+.coria-hex-quick-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.coria-hex-nav-select {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 0.45rem;
+  font-size: 0.8rem;
+}
+
+.coria-hex-nav-pos {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--hex-muted);
+}
+
+.coria-hex-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--hex-border-soft);
+  background: var(--hex-surface);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.coria-hex-icon-btn:hover:not(:disabled) {
+  background: var(--hex-surface-alt);
+  border-color: var(--hex-gold);
+  color: #fef08a;
+}
+
+.coria-hex-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+/* Top Tabs */
+
+.coria-hex-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+
+.coria-hex-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: var(--hex-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.coria-hex-tab-btn:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.coria-hex-tab-btn.is-active {
+  color: #fef08a;
+  background: var(--hex-bg);
+  border-color: var(--hex-border);
+  margin-bottom: -1px;
+  padding-bottom: calc(0.45rem + 1px);
+}
+
+.coria-hex-tab-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.8);
+}
+
+.coria-hex-tab-panel {
+  display: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.8rem 0.9rem;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.coria-hex-tab-panel.is-active {
+  display: flex;
+}
+
+/* --------------------------------------------------------------------------
+   Status Bar & Read-Only Badges
+   -------------------------------------------------------------------------- */
+
+.coria-hex-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.6rem;
+  border-radius: 7px;
+  background: var(--hex-surface);
+  border: 1px solid var(--hex-border-soft);
+}
+
+.coria-hex-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.coria-hex-seg-btn {
+  padding: 0.3rem 0.62rem;
+  border-radius: 5px;
+  border: 1px solid var(--hex-border-soft);
+  background: rgba(15, 23, 42, 0.55);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.coria-hex-seg-btn:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+.coria-hex-seg-btn.is-unexplored.is-active {
+  background: rgba(100, 116, 139, 0.32);
+  border-color: #94a3b8;
+  color: #f8fafc;
+}
+
+.coria-hex-seg-btn.is-explored.is-active {
+  background: rgba(245, 158, 11, 0.26);
+  border-color: #fbbf24;
+  color: #fef3c7;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
+}
+
+.coria-hex-seg-btn.is-cataloged.is-active {
+  background: rgba(16, 185, 129, 0.26);
+  border-color: #34d399;
+  color: #d1fae5;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
+}
+
+.coria-hex-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.coria-hex-checkbox input[type="checkbox"] {
+  margin: 0;
+  accent-color: #eab308;
+}
+
+.coria-hex-thorough-toggle i {
+  color: #fbbf24;
+  margin-right: 0.15rem;
+}
+
+.coria-hex-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.26rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid var(--hex-border-soft);
+}
+
+.coria-hex-status-badge.is-explored {
+  color: #fef3c7;
+  background: var(--hex-amber-soft);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.coria-hex-status-badge.is-cataloged {
+  color: #d1fae5;
+  background: var(--hex-emerald-soft);
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+.coria-hex-status-badge.is-unexplored {
+  color: #cbd5e1;
+  background: rgba(100, 116, 139, 0.22);
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
+.coria-hex-thorough-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fef3c7;
+  background: rgba(217, 119, 6, 0.24);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+}
+
+/* --------------------------------------------------------------------------
+   Form Layout & Controls
+   -------------------------------------------------------------------------- */
+
+.coria-hex-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.coria-hex-grid-4 {
+  display: grid;
+  grid-template-columns: 0.95fr 0.85fr 1fr 1.25fr;
+  gap: 0.55rem;
+}
+
+.coria-hex-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.coria-hex-field-grow {
+  flex: 1 1 auto;
+}
+
+.coria-hex-field label,
+.coria-hex-section-head label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.coria-hex-optional,
+.coria-hex-inline-hint {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--hex-muted);
+}
+
+.coria-hex-secret-tag {
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fde68a;
+  background: rgba(234, 179, 8, 0.18);
+  border: 1px solid rgba(234, 179, 8, 0.38);
+}
+
+.coria-hex-input,
+.coria-hex-select,
+.coria-hex-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.36rem 0.55rem;
+  border-radius: 5px;
+  border: 1px solid var(--hex-border-soft);
+  background: #0d1217;
+  color: #f1f5f9;
+  font-family: inherit;
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.coria-hex-input:focus,
+.coria-hex-select:focus,
+.coria-hex-textarea:focus {
+  outline: none;
+  border-color: var(--hex-gold);
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.2);
+}
+
+.coria-hex-textarea {
+  resize: vertical;
+  min-height: 82px;
+}
+
+.coria-hex-notebook-textarea {
+  flex: 1 1 auto;
+  min-height: 170px;
+}
+
+.coria-hex-biome-note {
+  font-size: 0.75rem;
+  color: var(--hex-muted);
+  margin-top: -0.25rem;
+  line-height: 1.35;
+}
+
+.coria-hex-biome-note:empty {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Sections: Ley Disorder 0–5, 7 Sub-hexes & Enriched GM Notes
+   -------------------------------------------------------------------------- */
+
+.coria-hex-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 7px;
+  background: var(--hex-surface);
+  border: 1px solid var(--hex-border-soft);
+}
+
+.coria-hex-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.coria-hex-ley-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.coria-hex-ley-pill {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--hex-border-soft);
+  background: #0d1217;
+  color: #cbd5e1;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.coria-hex-ley-pill:hover {
+  border-color: var(--hex-ley-color, #eab308);
+  color: #ffffff;
+}
+
+.coria-hex-ley-pill.is-active {
+  background: var(--hex-ley-color, #eab308);
+  border-color: var(--hex-ley-color, #eab308);
+  color: #090d12;
+  transform: scale(1.05);
+}
+
+.coria-hex-ley-card {
+  padding: 0.48rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(10, 15, 20, 0.72);
+  border-left: 3px solid var(--hex-ley-color, #38bdf8);
+}
+
+.coria-hex-ley-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+}
+
+.coria-hex-ley-name {
+  color: var(--hex-ley-color, #38bdf8);
+}
+
+.coria-hex-ley-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  color: #cbd5e1;
+}
+
+.coria-hex-ley-effects {
+  margin: 0.28rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--hex-muted);
+}
+
+/* Compact 7 Sub-hexes */
+
+.coria-hex-subhex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.coria-hex-subhex-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.coria-hex-subhex-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.coria-hex-subhex-check input[type="checkbox"] {
+  margin: 0;
+  accent-color: #10b981;
+}
+
+.coria-hex-subhex-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.coria-hex-subhex-input {
+  padding: 0.26rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+/* Notes Edit / Enriched Preview */
+
+.coria-hex-mode-pills {
+  display: inline-flex;
+  gap: 0.2rem;
+}
+
+.coria-hex-pill-btn {
+  padding: 0.16rem 0.52rem;
+  border-radius: 4px;
+  border: 1px solid var(--hex-border-soft);
+  background: #0d1217;
+  color: var(--hex-muted);
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.coria-hex-pill-btn.is-active {
+  background: var(--hex-gold-soft);
+  border-color: rgba(234, 179, 8, 0.5);
+  color: #fef08a;
+}
+
+.coria-hex-notes-preview {
+  min-height: 98px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0.5rem 0.65rem;
+  border-radius: 5px;
+  border: 1px solid var(--hex-border-soft);
+  background: #0d1217;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: #e2e8f0;
+}
+
+.coria-hex-notes-preview p:first-child {
+  margin-top: 0;
+}
+
+.coria-hex-notes-preview p:last-child {
+  margin-bottom: 0;
+}
+
+.coria-hex-notes-empty {
+  color: var(--hex-muted);
+}
+
+/* --------------------------------------------------------------------------
+   REQ-5: Clean Player-Only Notebook Shell
+   -------------------------------------------------------------------------- */
+
+.coria-hex-player-root {
+  padding: 0.85rem 0.95rem;
+  gap: 0.7rem;
+}
+
+.coria-hex-player-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--hex-border);
+}
+
+.coria-hex-player-badges,
+.coria-hex-gm-nb-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.coria-hex-live-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.coria-hex-link-btn {
+  border: none;
+  background: transparent;
+  color: #fef08a;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Footer & Buttons
+   -------------------------------------------------------------------------- */
+
+.coria-hex-footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--hex-border-soft);
+}
+
+.coria-hex-footer-meta {
+  font-size: 0.74rem;
+  color: var(--hex-muted);
+}
+
+.coria-hex-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.coria-hex-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  padding: 0.42rem 0.85rem;
+  border-radius: 6px;
+  border: 1px solid var(--hex-border-soft);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.coria-hex-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.coria-hex-btn-primary {
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+  border-color: #fbbf24;
+  color: #fffbeb;
+}
+
+.coria-hex-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+}
+
+.coria-hex-btn-secondary {
+  background: var(--hex-surface-alt);
+  border-color: var(--hex-border);
+  color: #f1f5f9;
+}
+
+.coria-hex-btn-secondary:hover:not(:disabled) {
+  border-color: var(--hex-gold);
+  color: #fef08a;
+}
+
+.coria-hex-btn-ghost {
+  background: transparent;
+  border-color: var(--hex-border-soft);
+  color: #cbd5e1;
+}
+
+.coria-hex-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+}
+
+.coria-hex-btn-danger {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.42);
+  color: #fca5a5;
+}
+
+.coria-hex-btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fee2e2;
+}
+
+/* --------------------------------------------------------------------------
+   REQ-6: GM Batch Import/Export & Atlas Navigator Modal
+   -------------------------------------------------------------------------- */
+
+.coria-hex-atlas-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.coria-hex-jump-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+}
+
+.coria-hex-jump-input {
+  width: 112px;
+  text-transform: uppercase;
+}
+
+.coria-hex-atlas-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.coria-hex-atlas-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.coria-hex-atlas-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  padding: 0.38rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--hex-border-soft);
+  background: var(--hex-surface);
+  color: #edf2f7;
+  text-align: left;
+  font-family: inherit;
+  font-size: 0.81rem;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.coria-hex-atlas-open:hover {
+  border-color: var(--hex-gold);
+  background: var(--hex-surface-alt);
+}
+
+.coria-hex-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: #64748b;
+}
+
+.coria-hex-status-dot.is-explored {
+  background: #fbbf24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+}
+
+.coria-hex-status-dot.is-cataloged {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+}
+
+.coria-hex-coord-pill {
+  flex: 0 0 auto;
+  min-width: 2.3rem;
+  text-align: center;
+  padding: 0.1rem 0.38rem;
+  border-radius: 4px;
+  font-weight: 800;
+  font-size: 0.76rem;
+  color: #fef08a;
+  background: rgba(234, 179, 8, 0.14);
+}
+
+.coria-hex-atlas-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.coria-hex-atlas-biome {
+  flex: 0 0 auto;
+  font-size: 0.73rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 4px;
+  border-left: 3px solid var(--hex-biome-color, #94a3b8);
+  background: rgba(15, 23, 42, 0.6);
+  color: #cbd5e1;
+}
+
+.coria-hex-ley-mini {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  color: var(--hex-ley-color, #38bdf8);
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.coria-hex-thorough-mini {
+  color: #fbbf24;
+  font-size: 0.74rem;
+}
+
+.coria-hex-nb-mini {
+  color: #34d399;
+  font-size: 0.74rem;
+}
+
+.coria-hex-empty {
+  padding: 1.4rem 1rem;
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--hex-muted);
+  border: 1px dashed var(--hex-border-soft);
+  border-radius: 7px;
+}
+
+.coria-hex-import-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.coria-hex-file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.38rem 0.75rem;
+  border-radius: 6px;
+  border: 1px solid var(--hex-border);
+  background: var(--hex-surface-alt);
+  color: #fef08a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.coria-hex-file-btn:hover {
+  border-color: var(--hex-gold);
+}
+
+.coria-hex-json-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.77rem;
+  line-height: 1.4;
+  min-height: 185px;
+}
+
+.coria-hex-import-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  background: var(--hex-surface);
+  border: 1px solid var(--hex-border-soft);
+}
+
+.coria-hex-radio-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.coria-hex-radio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.coria-hex-radio-pill input[type="radio"] {
+  margin: 0;
+  accent-color: #eab308;
+}
+
+.coria-hex-check-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.coria-hex-validation-banner {
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--hex-surface);
+  border: 1px solid var(--hex-border-soft);
+  color: var(--hex-muted);
+}
+
+.coria-hex-validation-banner.is-ok {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #a7f3d0;
+}
+
+.coria-hex-validation-banner.is-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+.coria-hex-export-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  padding: 0.48rem 0.65rem;
+  border-radius: 6px;
+  background: var(--hex-surface);
+  border: 1px solid var(--hex-border-soft);
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.coria-hex-export-opt {
+  padding: 0.1rem 0;
 }

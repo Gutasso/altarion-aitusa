@@ -508,8 +508,10 @@ test("REQ-1 & REQ-3: SceneControls exposes Hexcrawl group to all users and Raio-
     "xrayStatus",
     "xrayBiome",
     "xrayLey",
-    "toggleCoords"
+    "toggleCoords",
+    "batchAtlas"
   ]);
+  assert.equal(gmCtrl.tools.batchAtlas.button, true);
   assert.equal(gmCtrl.tools.xrayStatus.active, true);
   assert.equal(gmCtrl.tools.xrayBiome.active, false);
 
