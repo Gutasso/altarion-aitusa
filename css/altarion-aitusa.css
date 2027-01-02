@@ -12771,6 +12771,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 }
 
 .coria-exp-section {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -13076,6 +13077,7 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
 /* --- ZONE 2C: Strictly GM-Only Control Panel --- */
 
 .coria-exp-gm-panel {
+  flex: 0 0 auto;
   border-radius: 8px;
   background: rgba(20, 26, 33, 0.95);
   border: 1px solid rgba(234, 179, 8, 0.42);

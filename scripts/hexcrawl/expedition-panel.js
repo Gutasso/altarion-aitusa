@@ -479,18 +479,46 @@ export function renderExpeditionPanelHtml({
       camp.heavyArmorCountOverride !== null ? camp.heavyArmorCountOverride : safeRoster.detectedHeavyArmorCount;
     const detectedNames = safeRoster.heavyArmorMembers.map(m => m.shortName).join(", ");
 
-    const npcAlliesHtml = safeRoster.npcOptions.length
-      ? safeRoster.npcOptions
-          .map(
-            npc => `
-            <label class="coria-hex-checkbox coria-exp-ally-check">
-              <input type="checkbox" data-action="toggleAllyNpc" data-actor-id="${escapeHtml(npc.id)}" ${npc.included ? "checked" : ""} />
-              <span>${escapeHtml(npc.name)}${npc.isPassiflora ? " <em>(Regras canônicas)</em>" : ""}</span>
-            </label>
-          `
-          )
-          .join("")
-      : `<span class="coria-hex-optional">Nenhum NPC disponível no mundo.</span>`;
+    const passifloraOpt = safeRoster.npcOptions.find(n => n.isPassiflora) || null;
+    const otherActiveAllies = safeRoster.npcOptions.filter(n => !n.isPassiflora && n.included);
+    const otherAvailableNpcs = safeRoster.npcOptions.filter(n => !n.isPassiflora && !n.included);
+
+    const npcAlliesHtml = `
+      ${
+        passifloraOpt
+          ? `<label class="coria-hex-checkbox coria-exp-ally-check">
+              <input type="checkbox" data-action="toggleAllyNpc" data-actor-id="${escapeHtml(passifloraOpt.id)}" ${passifloraOpt.included ? "checked" : ""} />
+              <span><strong>${escapeHtml(passifloraOpt.name)}</strong> <em>(Regras canônicas de Eldalore)</em></span>
+            </label>`
+          : ""
+      }
+      ${
+        otherActiveAllies.length > 0
+          ? `<div class="coria-exp-hex-chips">
+              ${otherActiveAllies
+                .map(
+                  npc => `<span class="coria-exp-hex-chip">
+                    <span>${escapeHtml(npc.name)}</span>
+                    <button type="button" class="coria-exp-chip-x" data-action="removeAllyNpc" data-actor-id="${escapeHtml(npc.id)}" title="Remover aliado do grupo">&times;</button>
+                  </span>`
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
+      ${
+        otherAvailableNpcs.length > 0
+          ? `<select class="coria-hex-select coria-exp-sel-xs" data-action="addAllyNpc" aria-label="Adicionar outro NPC aliado">
+              <option value="">+ Adicionar outro NPC aliado...</option>
+              ${otherAvailableNpcs
+                .map(npc => `<option value="${escapeHtml(npc.id)}">${escapeHtml(npc.name)}</option>`)
+                .join("")}
+            </select>`
+          : !passifloraOpt && otherActiveAllies.length === 0
+            ? `<span class="coria-hex-optional">Nenhum NPC disponível no mundo.</span>`
+            : ""
+      }
+    `;
 
     gmControlPanelHtml = `
       <details class="coria-exp-gm-panel" data-role="gmControlPanel" ${gmControlsOpen ? "open" : ""}>
@@ -1104,24 +1132,38 @@ function getExpeditionPanelAppClass() {
         });
       });
 
-      for (const cb of root.querySelectorAll('[data-action="toggleAllyNpc"]')) {
-        cb.addEventListener("change", async () => {
-          const actorId = String(cb.dataset.actorId || "");
-          const include = Boolean(cb.checked);
-          await CoriaExpeditionSocket.mutateAsGm(scene, draft => {
-            draft.allyConfigInitialized = true;
-            const set = new Set(draft.allyActorIds || []);
-            if (include) set.add(actorId);
-            else {
-              set.delete(actorId);
-              for (const [rid, occ] of Object.entries(draft.roles || {})) {
-                if (occ === actorId) delete draft.roles[rid];
-              }
-              delete draft.readyByParticipantId[actorId];
+      const mutateAllyInclusion = async (actorId, include) => {
+        if (!actorId) return;
+        await CoriaExpeditionSocket.mutateAsGm(scene, draft => {
+          draft.allyConfigInitialized = true;
+          const set = new Set(draft.allyActorIds || []);
+          if (include) set.add(actorId);
+          else {
+            set.delete(actorId);
+            for (const [rid, occ] of Object.entries(draft.roles || {})) {
+              if (occ === actorId) delete draft.roles[rid];
             }
-            draft.allyActorIds = Array.from(set);
-          });
+            delete draft.readyByParticipantId[actorId];
+          }
+          draft.allyActorIds = Array.from(set);
         });
+      };
+
+      for (const cb of root.querySelectorAll('[data-action="toggleAllyNpc"]')) {
+        cb.addEventListener("change", () =>
+          mutateAllyInclusion(String(cb.dataset.actorId || ""), Boolean(cb.checked))
+        );
+      }
+
+      root.querySelector('[data-action="addAllyNpc"]')?.addEventListener("change", ev => {
+        const actorId = String(ev.currentTarget.value || "");
+        if (actorId) mutateAllyInclusion(actorId, true);
+      });
+
+      for (const btn of root.querySelectorAll('[data-action="removeAllyNpc"]')) {
+        btn.addEventListener("click", () =>
+          mutateAllyInclusion(String(btn.dataset.actorId || ""), false)
+        );
       }
 
       for (const input of root.querySelectorAll('[data-action="setSupply"]')) {

@@ -190,6 +190,7 @@ function createMockActor({
     name,
     type,
     img: `icons/${id}.png`,
+    hasPlayerOwner: Boolean(ownerUserId),
     ownership,
     system: {
       attributes: {
@@ -387,12 +388,31 @@ test("REQ-1: Dynamic participant loader excludes *_Backup/*_Bakcup, separates Ai
     id: "act-fred",
     name: "Fred",
     type: "character",
+    ownerUserId: "usr-fred",
     skills: { sur: 6, prc: 5 }
   });
-  actors.all.push(fred);
+  fred.hasPlayerOwner = true;
+  const lairAction = createMockActor({
+    id: "act-lair",
+    name: "Lair Action",
+    type: "character"
+  });
+  lairAction.hasPlayerOwner = false;
+  lairAction.folder = { name: "Bosses" };
+  const oOlho = createMockActor({
+    id: "act-olho",
+    name: "O Olho",
+    type: "character"
+  });
+  oOlho.hasPlayerOwner = false;
+  oOlho.folder = { name: "Especiais" };
+
+  actors.all.push(fred, lairAction, oOlho);
   const refreshed = collectExpeditionParticipants({ allyActorIds: [], g: fakeGame });
   assert.equal(refreshed.byId[actors.flinn.id].skills.sur, 7);
   assert.ok(refreshed.byId[fred.id], "New PC Fred must appear dynamically without hardcoding");
+  assert.equal(refreshed.byId[lairAction.id], undefined, "GM utility character 'Lair Action' must be excluded");
+  assert.equal(refreshed.byId[oOlho.id], undefined, "GM utility character 'O Olho' must be excluded");
 });
 
 /* -------------------------------------------- */

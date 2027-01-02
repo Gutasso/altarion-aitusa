@@ -292,9 +292,41 @@ export function buildParticipantDescriptor(actor, { kind = "pc", g = globalThis.
   };
 }
 
+function isActivePartyPlayerCharacter(actor, g = globalThis.game) {
+  if (!actor || actor.type !== "character" || isIgnoredBackupActor(actor)) return false;
+  if (isAitusaActor(actor, g)) return false;
+
+  // Exclude GM-only special/boss utility sheets accidentally stored as type "character" (e.g. "Lair Action", "O Olho")
+  const folderName = normalizeName(actor.folder?.name || "");
+  if (folderName === "backup" || folderName === "bosses" || folderName === "especiais") {
+    return false;
+  }
+
+  // Primary Foundry v13 signal: actor has at least one non-GM player owner
+  if (actor.hasPlayerOwner === true) return true;
+  if (actor.hasPlayerOwner === false) return false;
+
+  const users = getCollectionArray(g?.users);
+  const gmIds = new Set(users.filter(u => u?.isGM && u.id).map(u => String(u.id)));
+  const nonGmUsers = users.filter(u => u && !u.isGM);
+  if (nonGmUsers.some(u => doesUserOwnActor(u, actor))) return true;
+
+  const OWNER = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+  const own = actor.ownership || {};
+  for (const [uid, lvl] of Object.entries(own)) {
+    if (uid === "default" || gmIds.has(String(uid))) continue;
+    if (Number(lvl) >= OWNER) return true;
+  }
+
+  // Fallback for minimal test doubles without explicit ownership
+  const normName = normalizeName(actor.name);
+  if (/^lair\b/.test(normName)) return false;
+  return nonGmUsers.length === 0;
+}
+
 /**
  * Dynamically collect active party participants, Aitusa companion, and available NPC ally candidates.
- * Strictly ignores every Backup actor (`*_Backup`, `*_Bakcup`).
+ * Strictly ignores every Backup actor (`*_Backup`, `*_Bakcup`) and GM-only utility characters (`hasPlayerOwner === false`).
  */
 export function collectExpeditionParticipants({ allyActorIds = [], g = globalThis.game } = {}) {
   const allActors = getCollectionArray(g?.actors).filter(a => a && a.id && !isIgnoredBackupActor(a));
@@ -313,7 +345,7 @@ export function collectExpeditionParticipants({ allyActorIds = [], g = globalThi
     if (isAltarionActor(actor, g)) {
       altarionActor = actor;
     }
-    if (actor.type === "character") {
+    if (isActivePartyPlayerCharacter(actor, g)) {
       pcs.push(buildParticipantDescriptor(actor, { kind: "pc", g }));
     } else if (actor.type === "npc") {
       availableNpcs.push(actor);
