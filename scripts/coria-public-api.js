@@ -588,6 +588,11 @@ export class CoriaPublicApiManager {
           },
           hasStatus: (actor, statusId) =>
             Boolean(globalThis.AltarionAutomationManager?.hasStatus?.(actor, statusId))
+        },
+        hexcrawl: {
+          get engine() {
+            return globalThis.CoriaHexcrawl || null;
+          }
         }
       };
     }

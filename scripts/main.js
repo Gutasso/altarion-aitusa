@@ -26,6 +26,7 @@ import { CoriaGeminiSidebar } from "./coria-gemini-sidebar.js";
 import { CoriaHubHandoutsEnhancer } from "./ui/hub-handouts-ui.js";
 import { isIgnoredBackupActor, shouldThisClientRunAutoSync, reconcilePartyUserAssignments } from "./sync-guard.js";
 import { CoriaPublicApiManager } from "./coria-public-api.js";
+import { CoriaHexcrawl } from "./hexcrawl.js";
 
 function setupCoriaHubFloatingButtonGuard() {
   if (globalThis._coriaHubFloatingGuardBound) return;
@@ -487,6 +488,7 @@ Hooks.once("init", () => {
   CoriaGeminiSidebar.init();
   CoriaHubHandoutsEnhancer.init();
   setupCoriaHubFloatingButtonGuard();
+  CoriaHexcrawl.init();
   CoriaPublicApiManager.init();
 });
 

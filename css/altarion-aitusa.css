@@ -11333,3 +11333,43 @@ body.coria-workshop-fullscreen-open #coria-gm-dock-wrapper {
     margin-left: 0 !important;
   }
 }
+/* ==========================================================================
+   Coria Hexcrawl — SceneConfig Opt-In & Future Hex Sheet Styles
+   ========================================================================== */
+
+.coria-hexcrawl-scene-config {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid rgba(180, 145, 75, 0.38);
+  border-radius: 6px;
+  background: rgba(16, 28, 22, 0.14);
+}
+
+.coria-hexcrawl-scene-config legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--color-text-primary, inherit);
+}
+
+.coria-hexcrawl-scene-config legend i {
+  color: #eab308;
+}
+
+.coria-hexcrawl-scene-config.is-non-hex {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.coria-hexcrawl-scene-config .form-group {
+  margin-bottom: 0;
+}
+
+.coria-hexcrawl-scene-config .coria-hexcrawl-config-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
