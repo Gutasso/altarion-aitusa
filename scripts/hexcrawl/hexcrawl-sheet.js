@@ -239,33 +239,35 @@ export function renderPlayerHexNotebookHtml({
         </div>
       </div>
 
-      <div class="coria-hex-field">
-        <label for="coria-hex-player-title-${escapeHtml(cleanCoord)}">Título / Marcação do Grupo <span class="coria-hex-optional">(opcional)</span></label>
-        <input
-          type="text"
-          id="coria-hex-player-title-${escapeHtml(cleanCoord)}"
-          class="coria-hex-input"
-          name="notebookTitle"
-          maxlength="${MAX_NOTEBOOK_TITLE_LENGTH}"
-          value="${escapeHtml(entry.title)}"
-          placeholder="Ex.: Clareira da Passiflora, Ruína Coberta de Musgo..."
-          autocomplete="off"
-        />
-      </div>
+      <div class="coria-hex-player-body">
+        <div class="coria-hex-field">
+          <label for="coria-hex-player-title-${escapeHtml(cleanCoord)}">Título / Marcação do Grupo <span class="coria-hex-optional">(opcional)</span></label>
+          <input
+            type="text"
+            id="coria-hex-player-title-${escapeHtml(cleanCoord)}"
+            class="coria-hex-input"
+            name="notebookTitle"
+            maxlength="${MAX_NOTEBOOK_TITLE_LENGTH}"
+            value="${escapeHtml(entry.title)}"
+            placeholder="Ex.: Clareira da Passiflora, Ruína Coberta de Musgo..."
+            autocomplete="off"
+          />
+        </div>
 
-      <div class="coria-hex-field coria-hex-field-grow">
-        <label for="coria-hex-player-notes-${escapeHtml(cleanCoord)}">Anotações de Campo / Cartógrafo</label>
-        <textarea
-          id="coria-hex-player-notes-${escapeHtml(cleanCoord)}"
-          class="coria-hex-textarea coria-hex-notebook-textarea"
-          name="notebookNotes"
-          rows="9"
-          maxlength="${MAX_NOTEBOOK_NOTES_LENGTH}"
-          placeholder="Registre aqui pontos de referência, encontros, trilhas, pistas ou notas do cartógrafo..."
-        >${escapeHtml(entry.notes)}</textarea>
-      </div>
+        <div class="coria-hex-field coria-hex-field-grow">
+          <label for="coria-hex-player-notes-${escapeHtml(cleanCoord)}">Anotações de Campo / Cartógrafo</label>
+          <textarea
+            id="coria-hex-player-notes-${escapeHtml(cleanCoord)}"
+            class="coria-hex-textarea coria-hex-notebook-textarea"
+            name="notebookNotes"
+            rows="6"
+            maxlength="${MAX_NOTEBOOK_NOTES_LENGTH}"
+            placeholder="Registre aqui pontos de referência, encontros, trilhas, pistas ou notas do cartógrafo..."
+          >${escapeHtml(entry.notes)}</textarea>
+        </div>
 
-      <div class="coria-hex-live-banner" data-role="notebookSyncNotice" hidden></div>
+        <div class="coria-hex-live-banner" data-role="notebookSyncNotice" hidden></div>
+      </div>
 
       <div class="coria-hex-footer">
         <span class="coria-hex-footer-meta" data-role="notebookLastEdit">${escapeHtml(lastEditText)}</span>
@@ -399,8 +401,9 @@ export function renderGmHexSheetHtml({
       </div>
 
       <!-- TAB 1: VISÃO DO MESTRE -->
-      <section class="coria-hex-tab-panel ${safeTab === "gm" ? "is-active" : ""}" data-tab-panel="gm">
-        <div class="coria-hex-status-bar">
+      <section class="coria-hex-tab-panel coria-hex-gm-panel ${safeTab === "gm" ? "is-active" : ""}" data-tab-panel="gm">
+        <div class="coria-hex-panel-body">
+          <div class="coria-hex-status-bar">
           <div class="coria-hex-segmented" role="radiogroup" aria-label="Status público do hex">
             <input type="hidden" name="publicStatus" value="${escapeHtml(pub.status)}" />
             <button type="button" class="coria-hex-seg-btn is-unexplored ${pub.status === HEX_STATUS.UNEXPLORED ? "is-active" : ""}" data-status-btn="${HEX_STATUS.UNEXPLORED}">
@@ -459,7 +462,7 @@ export function renderGmHexSheetHtml({
 
         <div class="coria-hex-grid-4">
           <div class="coria-hex-field">
-            <label for="coria-hex-gm-pj">Custo (PJ) <span class="coria-hex-inline-hint" data-role="exploreCostHint">Explorar: ${exploreCost} PJ</span></label>
+            <label for="coria-hex-gm-pj">Custo (PJ) <span class="coria-hex-inline-hint" data-role="exploreCostHint">2×: ${exploreCost} PJ</span></label>
             <input
               type="number"
               id="coria-hex-gm-pj"
@@ -548,6 +551,7 @@ export function renderGmHexSheetHtml({
             ${enrichedNotesHtml}
           </div>
         </div>
+        </div>
 
         <div class="coria-hex-footer">
           <button type="button" class="coria-hex-btn coria-hex-btn-danger" data-action="clearGmHex" ${hasSavedGmData || pub.status !== HEX_STATUS.UNEXPLORED || pub.thoroughlyExplored ? "" : "disabled"}>
@@ -560,43 +564,45 @@ export function renderGmHexSheetHtml({
       </section>
 
       <!-- TAB 2: CADERNO DOS JOGADORES (VISÃO & EDIÇÃO DO MESTRE) -->
-      <section class="coria-hex-tab-panel ${safeTab === "notebook" ? "is-active" : ""}" data-tab-panel="notebook">
-        <div class="coria-hex-gm-nb-status">
-          <span class="coria-hex-status-badge ${badge.cssClass}" data-role="gmNotebookStatusBadge">
-            <i class="${badge.icon}"></i>
-            <span>${escapeHtml(badge.label)}</span>
-          </span>
-          ${
-            badge.thoroughlyExplored
-              ? `<span class="coria-hex-thorough-badge"><i class="fa-solid fa-star"></i> Exploração Minuciosa</span>`
-              : ""
-          }
-        </div>
+      <section class="coria-hex-tab-panel coria-hex-gm-panel ${safeTab === "notebook" ? "is-active" : ""}" data-tab-panel="notebook">
+        <div class="coria-hex-panel-body">
+          <div class="coria-hex-gm-nb-status">
+            <span class="coria-hex-status-badge ${badge.cssClass}" data-role="gmNotebookStatusBadge">
+              <i class="${badge.icon}"></i>
+              <span>${escapeHtml(badge.label)}</span>
+            </span>
+            ${
+              badge.thoroughlyExplored
+                ? `<span class="coria-hex-thorough-badge"><i class="fa-solid fa-star"></i> Exploração Minuciosa</span>`
+                : ""
+            }
+          </div>
 
-        <div class="coria-hex-field">
-          <label for="coria-hex-gm-nb-title">Título / Marcação do Grupo</label>
-          <input
-            type="text"
-            id="coria-hex-gm-nb-title"
-            class="coria-hex-input"
-            name="notebookTitle"
-            maxlength="${MAX_NOTEBOOK_TITLE_LENGTH}"
-            value="${escapeHtml(entry.title)}"
-            placeholder="Título definido pelos jogadores para este hex..."
-            autocomplete="off"
-          />
-        </div>
+          <div class="coria-hex-field">
+            <label for="coria-hex-gm-nb-title">Título / Marcação do Grupo</label>
+            <input
+              type="text"
+              id="coria-hex-gm-nb-title"
+              class="coria-hex-input"
+              name="notebookTitle"
+              maxlength="${MAX_NOTEBOOK_TITLE_LENGTH}"
+              value="${escapeHtml(entry.title)}"
+              placeholder="Título definido pelos jogadores para este hex..."
+              autocomplete="off"
+            />
+          </div>
 
-        <div class="coria-hex-field coria-hex-field-grow">
-          <label for="coria-hex-gm-nb-notes">Anotações de Campo / Cartógrafo</label>
-          <textarea
-            id="coria-hex-gm-nb-notes"
-            class="coria-hex-textarea coria-hex-notebook-textarea"
-            name="notebookNotes"
-            rows="11"
-            maxlength="${MAX_NOTEBOOK_NOTES_LENGTH}"
-            placeholder="Anotações livres registradas pelo Parva e pelo grupo..."
-          >${escapeHtml(entry.notes)}</textarea>
+          <div class="coria-hex-field coria-hex-field-grow">
+            <label for="coria-hex-gm-nb-notes">Anotações de Campo / Cartógrafo</label>
+            <textarea
+              id="coria-hex-gm-nb-notes"
+              class="coria-hex-textarea coria-hex-notebook-textarea"
+              name="notebookNotes"
+              rows="11"
+              maxlength="${MAX_NOTEBOOK_NOTES_LENGTH}"
+              placeholder="Anotações livres registradas pelo Parva e pelo grupo..."
+            >${escapeHtml(entry.notes)}</textarea>
+          </div>
         </div>
 
         <div class="coria-hex-footer">
@@ -633,8 +639,8 @@ function getPlayerNotebookAppClass() {
         resizable: true
       },
       position: {
-        width: 480,
-        height: 440
+        width: 530,
+        height: 470
       }
     };
 
@@ -732,8 +738,12 @@ function getPlayerNotebookAppClass() {
           const notesArea = root.querySelector('textarea[name="notebookNotes"]');
           const metaEl = root.querySelector('[data-role="notebookLastEdit"]');
           const noticeEl = root.querySelector('[data-role="notebookSyncNotice"]');
+          const isOwnEcho =
+            this._saving ||
+            (Boolean(clean.updatedById) && clean.updatedById === globalThis.game?.user?.id);
 
-          if (!this._isDirty) {
+          if (!this._isDirty || isOwnEcho) {
+            if (isOwnEcho) this._isDirty = false;
             if (titleInput) titleInput.value = clean.title;
             if (notesArea) notesArea.value = clean.notes;
             if (metaEl) metaEl.textContent = formatLastEditMeta(clean);
@@ -844,8 +854,8 @@ function getGmHexSheetAppClass() {
         resizable: true
       },
       position: {
-        width: 650,
-        height: 700
+        width: 670,
+        height: 740
       }
     };
 
@@ -1078,7 +1088,7 @@ function getGmHexSheetAppClass() {
       const updateExploreHint = () => {
         const pj = Number(pjInput?.value || 0);
         if (exploreHint && Number.isFinite(pj) && pj > 0) {
-          exploreHint.textContent = `Explorar: ${Number((pj * 2).toFixed(1))} PJ`;
+          exploreHint.textContent = `2×: ${Number((pj * 2).toFixed(1))} PJ`;
         }
       };
 

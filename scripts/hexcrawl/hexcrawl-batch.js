@@ -721,7 +721,7 @@ export function renderBatchDialogHtml({
         <div class="coria-hex-atlas-toolbar">
           <input type="search" class="coria-hex-input" name="atlasFilter" placeholder="Filtrar por coordenada (F12), nome, bioma ou Ley..." autocomplete="off" />
           <div class="coria-hex-jump-box">
-            <input type="text" class="coria-hex-input coria-hex-jump-input" name="jumpCoord" placeholder="Ir para (ex.: F12)" maxlength="8" autocomplete="off" />
+            <input type="text" class="coria-hex-input coria-hex-jump-input" name="jumpCoord" placeholder="Ex.: F12" maxlength="8" autocomplete="off" />
             <button type="button" class="coria-hex-btn coria-hex-btn-secondary" data-action="jumpToCoord">Abrir</button>
           </div>
         </div>
