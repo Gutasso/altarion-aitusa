@@ -491,7 +491,11 @@ test("REQ-1 & REQ-3: SceneControls exposes Hexcrawl group to all users and Raio-
   assert.equal(playerCtrl.activeTool, "inspect");
   assert.equal(Boolean(playerCtrl.tools.inspect.toggle), false, "activeTool must NOT be a toggle in Foundry v13");
   assert.equal(typeof playerCtrl.tools.inspect.onChange, "function");
-  assert.deepEqual(Object.keys(playerCtrl.tools), ["inspect"], "Non-GM players must NEVER receive GM Raio-X tools");
+  assert.deepEqual(
+    Object.keys(playerCtrl.tools),
+    ["inspect", "expedition"],
+    "Non-GM players receive only inspect + expedition and NEVER GM Raio-X tools"
+  );
 
   let activeMode = RAIO_X_MODES.STATUS;
   let coordsOn = false;
@@ -505,6 +509,7 @@ test("REQ-1 & REQ-3: SceneControls exposes Hexcrawl group to all users and Raio-
   });
   assert.deepEqual(Object.keys(gmCtrl.tools), [
     "inspect",
+    "expedition",
     "xrayStatus",
     "xrayBiome",
     "xrayLey",

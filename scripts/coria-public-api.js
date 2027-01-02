@@ -592,7 +592,10 @@ export class CoriaPublicApiManager {
         hexcrawl: {
           get engine() {
             return globalThis.CoriaHexcrawl || null;
-          }
+          },
+          openExpeditionPanel: opts => globalThis.CoriaHexcrawl?.openExpeditionPanel?.(opts),
+          registerExpeditionResolutionEngine: fn =>
+            globalThis.CoriaHexcrawl?.registerExpeditionResolutionEngine?.(fn)
         }
       };
     }

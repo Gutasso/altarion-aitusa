@@ -88,6 +88,22 @@ import {
   renderLeyReferenceCardHtml,
   renderPlayerHexNotebookHtml
 } from "./hexcrawl/hexcrawl-sheet.js";
+import { CoriaExpeditionSocket } from "./hexcrawl/expedition-socket.js";
+import {
+  CoriaExpeditionPanelManager,
+  createExpeditionMenuLauncherClass,
+  renderExpeditionPanelHtml
+} from "./hexcrawl/expedition-panel.js";
+import {
+  commitResolutionTransaction,
+  getExpeditionGmState,
+  getExpeditionPublicState,
+  invalidateExpeditionCacheFromJournal,
+  registerExpeditionResolutionEngine,
+  resetExpeditionStateCachesForTests,
+  resolveExpeditionPeriod,
+  undoLastResolution
+} from "./hexcrawl/expedition-state.js";
 
 const CLICK_DRAG_THRESHOLD_PX = 8;
 
@@ -148,7 +164,8 @@ export function buildHexcrawlSceneControl({
   onInspectActivate = () => {},
   onViewModeChange = () => {},
   onCoordsToggle = () => {},
-  onOpenBatch = () => {}
+  onOpenBatch = () => {},
+  onOpenExpedition = () => {}
 } = {}) {
   if (!isHexcrawlEnabled(scene)) return null;
 
@@ -164,6 +181,14 @@ export function buildHexcrawlSceneControl({
       onChange: (_event, active) => {
         if (active) onInspectActivate();
       }
+    },
+    expedition: {
+      name: "expedition",
+      title: "Painel de Expedição & Acampamento",
+      icon: "fa-solid fa-campground",
+      order: 1,
+      button: true,
+      onChange: () => onOpenExpedition()
     }
   };
 
@@ -172,7 +197,7 @@ export function buildHexcrawlSceneControl({
       name: "xrayStatus",
       title: "Raio-X do Mestre: Status dos Jogadores (Padrão)",
       icon: "fa-solid fa-eye",
-      order: 1,
+      order: 2,
       toggle: true,
       active: currentMode === RAIO_X_MODES.STATUS,
       onChange: () => onViewModeChange(RAIO_X_MODES.STATUS)
@@ -181,7 +206,7 @@ export function buildHexcrawlSceneControl({
       name: "xrayBiome",
       title: "Raio-X do Mestre: Biomas",
       icon: "fa-solid fa-tree",
-      order: 2,
+      order: 3,
       toggle: true,
       active: currentMode === RAIO_X_MODES.BIOME,
       onChange: () =>
@@ -193,7 +218,7 @@ export function buildHexcrawlSceneControl({
       name: "xrayLey",
       title: "Raio-X do Mestre: Nível de Desordem Ley (0–5)",
       icon: "fa-solid fa-bolt",
-      order: 3,
+      order: 4,
       toggle: true,
       active: currentMode === RAIO_X_MODES.LEY,
       onChange: () =>
@@ -205,7 +230,7 @@ export function buildHexcrawlSceneControl({
       name: "toggleCoords",
       title: "Raio-X do Mestre: Exibir Coordenadas (A1, F12)",
       icon: "fa-solid fa-hashtag",
-      order: 4,
+      order: 5,
       toggle: true,
       active: currentCoords,
       onChange: (_event, active) => onCoordsToggle(Boolean(active))
@@ -214,7 +239,7 @@ export function buildHexcrawlSceneControl({
       name: "batchAtlas",
       title: "Atlas Hexcrawl: Navegar & Importar/Exportar (JSON)",
       icon: "fa-solid fa-file-import",
-      order: 5,
+      order: 6,
       button: true,
       onChange: () => onOpenBatch()
     };
@@ -387,6 +412,15 @@ export class CoriaHexcrawl {
   static renderPlayerHexNotebookHtml = renderPlayerHexNotebookHtml;
   static SheetManager = CoriaHexcrawlSheetManager;
   static BatchManager = CoriaHexcrawlBatchManager;
+  static ExpeditionPanel = CoriaExpeditionPanelManager;
+  static ExpeditionSocket = CoriaExpeditionSocket;
+  static renderExpeditionPanelHtml = renderExpeditionPanelHtml;
+  static registerExpeditionResolutionEngine = registerExpeditionResolutionEngine;
+  static getExpeditionGmState = getExpeditionGmState;
+  static getExpeditionPublicState = getExpeditionPublicState;
+  static commitExpeditionTransaction = commitResolutionTransaction;
+  static resolveExpeditionPeriod = resolveExpeditionPeriod;
+  static undoLastExpeditionResolution = undoLastResolution;
 
   static savePlayerNotebookEntry(scene, coord, data, opts = {}) {
     return CoriaHexcrawlSocket.savePlayerNotebookEntry(scene, coord, data, opts);
@@ -396,9 +430,14 @@ export class CoriaHexcrawl {
     return CoriaHexcrawlBatchManager.open(options);
   }
 
+  static openExpeditionPanel(options = {}) {
+    return CoriaExpeditionPanelManager.open(options);
+  }
+
   static async closeDialogs() {
     await CoriaHexcrawlSheetManager.close();
     await CoriaHexcrawlBatchManager.close();
+    await CoriaExpeditionPanelManager.close();
   }
 
   static panToHex(coord, { scene = null, duration = 300 } = {}) {
@@ -430,8 +469,27 @@ export class CoriaHexcrawl {
       this.registerHexSheetOpener(ctx => CoriaHexcrawlSheetManager.open(ctx));
     }
 
+    this._registerSettingsMenu();
     this._registerHooks();
     console.log("[Altarion & Aitusa] CoriaHexcrawl engine initialized.");
+  }
+
+  static _registerSettingsMenu() {
+    try {
+      if (typeof globalThis.game?.settings?.registerMenu !== "function") return;
+      const MenuType = createExpeditionMenuLauncherClass();
+      if (!MenuType) return;
+      globalThis.game.settings.registerMenu(MODULE_ID, "expeditionPanel", {
+        name: "Painel de Expedição & Acampamento (Eldalore)",
+        label: "Abrir Painel de Expedição",
+        hint: "Abre a interface colaborativa de exploração, funções, Pontos de Jornada (PJ) e acampamento da cena hexagonal ativa.",
+        icon: "fa-solid fa-campground",
+        type: MenuType,
+        restricted: false
+      });
+    } catch (_e) {
+      // ignore if already registered or settings unavailable in test stub
+    }
   }
 
   static resetForTests() {
@@ -443,8 +501,11 @@ export class CoriaHexcrawl {
     this._lastEnabledSceneId = null;
     this._overlay = new CoriaHexcrawlOverlay();
     CoriaHexcrawlSocket.resetForTests();
+    CoriaExpeditionSocket.resetForTests();
+    resetExpeditionStateCachesForTests();
     CoriaHexcrawlSheetManager.resetForTests();
     CoriaHexcrawlBatchManager.resetForTests();
+    CoriaExpeditionPanelManager.resetForTests();
   }
 
   /* -------------------------------------------- */
@@ -739,8 +800,11 @@ export class CoriaHexcrawl {
   static _registerHooks() {
     if (typeof globalThis.Hooks?.on !== "function") return;
 
-    // 1. Bind socket relay on ready
-    const bindSock = () => CoriaHexcrawlSocket.bindSocket();
+    // 1. Bind socket relays on ready (Hexcrawl Notebook + Collaborative Expedition Panel)
+    const bindSock = () => {
+      CoriaHexcrawlSocket.bindSocket();
+      CoriaExpeditionSocket.bindSocket();
+    };
     if (globalThis.game?.ready) bindSock();
     else globalThis.Hooks.once("ready", bindSock);
 
@@ -753,7 +817,7 @@ export class CoriaHexcrawl {
       }
     });
 
-    // 3. Dedicated SceneControls group ("Hexcrawl") + GM-only Raio-X filters
+    // 3. Dedicated SceneControls group ("Hexcrawl") + Expedition Panel + GM-only Raio-X filters
     globalThis.Hooks.on("getSceneControlButtons", controls => {
       try {
         if (!controls || typeof controls !== "object") return;
@@ -766,7 +830,8 @@ export class CoriaHexcrawl {
           onInspectActivate: () => this.setToolActive(true),
           onViewModeChange: mode => this.setGmViewMode(mode),
           onCoordsToggle: active => this.setShowCoordinates(active),
-          onOpenBatch: () => this.openBatchDialog({ scene: globalThis.canvas?.scene, initialTab: "atlas" })
+          onOpenBatch: () => this.openBatchDialog({ scene: globalThis.canvas?.scene, initialTab: "atlas" }),
+          onOpenExpedition: () => this.openExpeditionPanel({ scene: globalThis.canvas?.scene })
         });
         if (ctrl) {
           controls.hexcrawl = ctrl;
@@ -873,13 +938,25 @@ export class CoriaHexcrawl {
 
         if (role === "gm-atlas" && globalThis.game?.user?.isGM) {
           this._overlay.scheduleRender();
+          invalidateExpeditionCacheFromJournal(activeSceneId, { isGM: true });
           globalThis.Hooks.callAll("coria.hexcrawlUpdated", {
             kind: "atlas",
             sceneId: activeSceneId
           });
+          globalThis.Hooks.callAll("coria.expeditionUpdated", {
+            kind: "journal",
+            sceneId: activeSceneId
+          });
         } else if (role === "player-notebook") {
+          if (!globalThis.game?.user?.isGM) {
+            invalidateExpeditionCacheFromJournal(activeSceneId, { isGM: false });
+          }
           globalThis.Hooks.callAll("coria.hexcrawlUpdated", {
             kind: "notebook",
+            sceneId: activeSceneId
+          });
+          globalThis.Hooks.callAll("coria.expeditionUpdated", {
+            kind: "journal",
             sceneId: activeSceneId
           });
         }
